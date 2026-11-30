@@ -177,6 +177,17 @@ describe('a day at the till', () => {
     expect(ops.state.products[0].stock).toBe(0);
   });
 
+  it('says how to approve a refund when nobody who approves has a PIN yet', async () => {
+    const { ops } = setup();
+    ops.openShift('mall', 0);
+    const order = ops.createOrder({ lines: [{ kind: 'session', refId: 'photobox', label: 'Photo strip', unitPrice: 35_000, qty: 1, mode: 'strip' }], presetId: null, voucherCode: '', channel: 'cashier', branchId: 'mall', boothId: null });
+    ops.pay(order.id, 'cash', 35_000);
+    const line = ops.order(order.id).lines[0];
+    await expect(ops.refund(order.id, line.id, 'Cetakan gelap', '1234')).rejects.toThrow('Atur PIN di Tim dan akses');
+    // Not a wrong PIN: nothing counts toward the pause.
+    expect(ops.state.activity.some((entry) => entry.kind === 'auth.pin-locked')).toBe(false);
+  });
+
   it('stops a cashier from refunding or managing staff', async () => {
     const { ops } = setup();
     await ops.saveStaff({ name: 'Budi', role: 'cashier', branchIds: ['mall'], email: '', phone: '', onDuty: true, active: true }, '1357');

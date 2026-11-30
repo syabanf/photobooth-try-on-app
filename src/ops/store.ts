@@ -15,9 +15,9 @@ import { DEFAULT_PAYMENTS, withPaymentDefaults } from './payments';
 const DEFAULT_BRANDING: Branding = {
   brandName: '',
   logo: '',
-  accent: '#f04e30',
-  ink: '#101112',
-  background: '#f1f0f1',
+  accent: '#1e4a3c',
+  ink: '#10261f',
+  background: '#f2f0e8',
   welcome: 'Sentuh untuk mulai',
   thanks: 'Pindai untuk ambil foto Anda',
   instagram: '',
@@ -198,7 +198,10 @@ export class OpsStore {
     const faces = (saved.faces ?? []).map((face) => (face.ticketId === undefined || face.name === undefined ? { ...face, ticketId: face.ticketId ?? null, name: face.name ?? '' } : face));
     // Releases and support sessions belonged to a platform for many businesses; Dusun Bambu has none.
     const { releases: _releases, support: _support, ...kept } = saved as Partial<OpsState> & { releases?: unknown; support?: unknown };
-    return { ...starter('', `owner-${this.accountId}`), ...kept, faces, settings: { ...DEFAULT_SETTINGS, ...saved.settings, payments }, branding: { ...DEFAULT_BRANDING, ...saved.branding } };
+    // Screens still on the colours every workspace started with take Dusun Bambu's; chosen colours stay.
+    const branding = { ...DEFAULT_BRANDING, ...saved.branding };
+    if (branding.accent === '#f04e30' && branding.ink === '#101112' && branding.background === '#f1f0f1') Object.assign(branding, { accent: DEFAULT_BRANDING.accent, ink: DEFAULT_BRANDING.ink, background: DEFAULT_BRANDING.background });
+    return { ...starter('', `owner-${this.accountId}`), ...kept, faces, settings: { ...DEFAULT_SETTINGS, ...saved.settings, payments }, branding };
   }
 
   private readList(field: RecordField): Stored[] {

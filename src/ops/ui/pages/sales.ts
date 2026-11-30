@@ -25,7 +25,7 @@ export function renderSales(context: PageContext): HTMLElement {
   const query = view.search.trim().toLowerCase();
   const matches = (...texts: string[]) => !query || texts.some((text) => text.toLowerCase().includes(query));
 
-  const root = page('Transaksi', 'Penjualan, sesi, refund, shift dan log aktivitas. Staf hanya melihat cabang tempat mereka bekerja.');
+  const root = page('Transaksi', 'Penjualan, sesi, refund, shift dan log aktivitas. Ketuk pesanan untuk melihat detail, mencetak struk atau me-refund. Staf hanya melihat cabang tempat mereka bekerja.');
   const filters = el('div', 'ops-filters');
   const branch = el('select', 'input select');
   branch.add(new Option('Semua cabang', ''));
@@ -67,7 +67,7 @@ export function renderSales(context: PageContext): HTMLElement {
     root.body.append(
       table(
         [
-          { label: 'Pesanan', cell: (order) => order.number },
+          { label: 'Pesanan', className: 'nowrap', cell: (order) => order.number },
           { label: 'Waktu', cell: (order) => dateTime(order.paidAt ?? order.createdAt) },
           { label: 'Tempat', cell: (order) => (order.channel === 'booth' ? ops.boothName(order.boothId) : `Kasir · ${ops.branchName(order.branchId)}`) },
           { label: 'Item', cell: (order) => order.lines.map((line) => `${line.qty}× ${line.label}`).join(', ') },

@@ -6,7 +6,7 @@ import { uuid } from '../uuid';
 import type { Account, Invite, Member, Sites } from '../account/model';
 import { deleteShot } from '../gallery';
 import { deleteBlob, putBlob } from './blobs';
-import { can, checkPin, findApprover, hashPin, PERMISSIONS, ROLES, seesBranch, setRoleOverrides, type Permission } from './access';
+import { approves, can, checkPin, findApprover, hashPin, PERMISSIONS, ROLES, seesBranch, setRoleOverrides, type Permission } from './access';
 import { DEFAULT_CAPTURE, DEFAULT_PREVIEW, printImage, SimulatedCloud, SimulatedGateway, type CameraDriver, type CameraState, type PaymentGateway } from './adapters';
 import { StaticQrisGateway } from './static-qris';
 import { amountDue, changeFor, formatRupiah, lineNet, orderNumber, priceLines, refundMethod } from './cart';
@@ -155,6 +155,13 @@ export class Ops {
     if (!(await this.pinCheck(() => checkPin(person, pin)))) throw new Error('PIN salah.');
     localStorage.setItem(this.actorKey, person.id);
     this.commit('staff.switch', `${person.name} mengambil alih perangkat ini.`, () => {});
+  }
+
+  /** A venue where nobody who approves has a PIN yet cannot approve: say how to fix it instead of "wrong PIN". */
+  private requireApprover(): void {
+    if (!this.state.staff.some((person) => approves(person) && person.pinHash)) {
+      throw new Error('Belum ada pemilik, admin atau supervisor yang punya PIN. Atur PIN di Tim dan akses, Pengguna, lalu ulangi.');
+    }
   }
 
   /**
@@ -604,6 +611,7 @@ export class Ops {
     const { order, payment } = this.findPayment(orderId, paymentId);
     if (payment.status !== 'pending') throw new Error(`Pembayaran ini ${PAYMENT_STATUS_LABELS[payment.status].toLowerCase()}.`);
     if (!bankReference.trim()) throw new Error('Isi nomor referensi dari aplikasi bank atau e-wallet.');
+    this.requireApprover();
     const approver = await this.pinCheck(() => findApprover(this.state.staff, pin));
     if (!approver) throw new Error('PIN itu bukan milik supervisor.');
     // The gateway, or a second tap, may have settled it during the PIN check.
@@ -730,6 +738,7 @@ export class Ops {
     if (order.status !== 'paid' || !line) throw new Error('Hanya item yang sudah lunas yang bisa di-refund.');
     if (line.refunded) throw new Error('Item itu sudah di-refund.');
     if (!reason.trim()) throw new Error('Isi alasan.');
+    this.requireApprover();
     const approver = await this.pinCheck(() => findApprover(this.state.staff, pin));
     if (!approver) throw new Error('PIN itu bukan milik supervisor.');
     // Checked again after the slow PIN check, so a double tap refunds the line once.

@@ -24,32 +24,39 @@
   --font-sans: 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
 
   /* project supplies */
-  --accent: #f04e30;
-  --accent-strong: #d63b1e;
-  --accent-soft: #fdebe6;
+  /* Dusun Bambu: the logo's deep green leads, its cream answers it on dark surfaces. */
+  --accent: #1e4a3c;
+  --accent-strong: #163a2f;
+  --accent-soft: #e3ece7;
+  --cream: #e6deb0;
+  --cream-soft: #f4efd9;
   --info: #2563eb;
   --info-soft: #e8effd;
 
   /* neutral ladder */
-  --ink: #101112;
-  --ink-2: #1b1c1e;
-  --ink-3: #26282b;
+  --ink: #10261f;
+  --ink-2: #18322a;
+  --ink-3: #213d33;
   --on-ink: #ffffff;
-  --on-ink-muted: #8b8b8b;
-  --surface: #f1f0f1;
-  --surface-2: #f5f4f6;
+  --on-ink-muted: #9fb3aa;
+  --surface: #f2f0e8;
+  --surface-2: #f7f5ee;
   --card: #ffffff;
-  --border: #e6e5e7;
+  --border: #e5e1d3;
   --silver: #c0c0c0;
   --chart-muted: #d4d3d6;
-  --muted: #8b8b8b;
+  /* 4.6:1 on the cream canvas, so small secondary text reads on a bright venue tablet. */
+  --muted: #6b6b6b;
   --body: #333333;
-  --foreground: #101112;
+  --foreground: #14201b;
 
   --success: #059669;
   --success-soft: #d1fae5;
   --warning: #d97706;
   --warning-soft: #fef3c7;
+  /* Errors keep their own red: the brand green would read as success. */
+  --danger: #c2412d;
+  --danger-soft: #fbe9e5;
 
   --radius-card: 24px;
   --radius-hero: 28px;
@@ -585,8 +592,8 @@ p {
 .badge[data-kind='ok']::before { background: var(--success); }
 .badge[data-kind='warn'] { background: var(--warning-soft); color: var(--warning); box-shadow: none; }
 .badge[data-kind='warn']::before { background: var(--warning); }
-.badge[data-kind='error'] { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
-.badge[data-kind='error']::before { background: var(--accent); }
+.badge[data-kind='error'] { background: var(--danger-soft); color: var(--danger); box-shadow: none; }
+.badge[data-kind='error']::before { background: var(--danger); }
 
 /* ---------- buttons ---------- */
 
@@ -2045,18 +2052,18 @@ p {
   margin-top: -8px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--danger);
 }
 
 .form-stack > .field-error[data-error-for='form'] {
   margin-top: 0;
   padding: 10px 14px;
   border-radius: 16px;
-  background: var(--accent-soft);
+  background: var(--danger-soft);
 }
 
 .input[aria-invalid='true'] {
-  border-color: var(--accent);
+  border-color: var(--danger);
 }
 
 .select {
@@ -2119,11 +2126,11 @@ p {
 }
 
 .btn-danger {
-  color: var(--accent);
+  color: var(--danger);
 }
 
 .btn-danger:hover {
-  background: var(--accent-soft);
+  background: var(--danger-soft);
 }
 
 .dialog-foot > .btn-danger {
@@ -3529,7 +3536,7 @@ p {
   transform: translateX(-50%);
 }
 
-.ops-notice[data-kind='error'] { background: var(--accent); }
+.ops-notice[data-kind='error'] { background: var(--danger); }
 .ops-notice[data-kind='warn'] { background: var(--warning); }
 .ops-notice[data-kind='ok'] { background: var(--success); }
 
@@ -6949,7 +6956,7 @@ body.display-mode {
 }
 
 .compare-value .is-down {
-  color: var(--accent);
+  color: var(--danger);
 }
 
 .heat-scroll {
@@ -6978,4 +6985,37 @@ body.display-mode {
   font-weight: 600;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Dusun Bambu on dark green: cream marks where you are and the camera ---------- */
+
+.rail-action,
+.bar-action,
+.rail-item[data-active='true'] {
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--cream) 55%, transparent);
+}
+
+.rail-action:hover,
+.bar-action:hover {
+  background: var(--cream-soft);
+}
+
+/* On the big dark-green cards the green accent would vanish, so the cream takes its place there. */
+.auth-hero,
+.hero-card,
+.setup-hero {
+  --accent: var(--cream);
+  --accent-strong: #d9cf9b;
+}
+
+.auth-hero .btn-primary,
+.hero-card .btn-primary,
+.setup-hero .btn-primary {
+  color: var(--ink);
+}
+
+.nowrap {
+  white-space: nowrap;
 }

@@ -569,16 +569,31 @@ export function printReceipt(ops: Ops, order: Order): Promise<void> {
   });
 }
 
+/** A difference this large asks the cashier to count again before the shift closes for good. */
+const RECOUNT_ABOVE = 50_000;
+
+/**
+ * A blind count: the cashier types what is in the drawer before seeing what should be there, so the
+ * expected amount cannot be copied in. A large difference asks for a recount and the same amount again.
+ */
 function closeShiftDialog(ops: Ops, shiftId: string): void {
-  const shift = ops.state.shifts.find((entry) => entry.id === shiftId)!;
-  const preview = shiftSlip(shift, ops.state.orders, ops.state.refunds);
+  let recounted: number | null = null;
   formDialog({
     title: 'Tutup shift',
-    description: `Seharusnya di laci: ${money(preview.expectedCash)} (modal awal ${money(preview.openingCash)} + tunai ${money(preview.byMethod.cash)} − refund tunai ${money(preview.refundsByMethod.cash)}).`,
+    description: 'Hitung semua uang tunai di laci, termasuk modal awal, lalu ketik jumlahnya. Jumlah seharusnya muncul di slip setelah shift ditutup.',
     submitLabel: 'Tutup shift',
-    fields: [{ name: 'counted', label: 'Uang di laci', value: '', type: 'number' }],
+    fields: [{ name: 'counted', label: 'Uang di laci', value: '', placeholder: 'Contoh: 340.000', hint: 'Shift yang sudah ditutup tidak bisa dibuka lagi.' }],
     async submit(values) {
-      const slip = ops.closeShift(shiftId, parseAmount(String(values.counted)));
+      const text = String(values.counted).trim();
+      if (!/\d/.test(text)) throw new Error('Ketik jumlah uang yang Anda hitung di laci.');
+      const counted = parseAmount(text);
+      const shift = ops.state.shifts.find((entry) => entry.id === shiftId)!;
+      const variance = counted - shiftSlip(shift, ops.state.orders, ops.state.refunds).expectedCash;
+      if (Math.abs(variance) > RECOUNT_ABOVE && recounted !== counted) {
+        recounted = counted;
+        throw new Error(`${money(counted)} ${variance < 0 ? 'kurang' : 'lebih'} ${money(Math.abs(variance))} dari jumlah seharusnya. Hitung ulang laci, lalu tekan Tutup shift lagi kalau jumlahnya tetap ${money(counted)}.`);
+      }
+      const slip = ops.closeShift(shiftId, counted);
       setTimeout(() => showSlip(ops, slip, shiftId));
     },
   });
