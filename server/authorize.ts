@@ -140,7 +140,15 @@ const FIELDS: Record<string, Permission | 'free'> = {
 const KEPT = new Set(['orders', 'refunds', 'shifts']);
 
 const parse = (value: string | null): Record<string, unknown> | null => (value === null ? null : (JSON.parse(value) as Record<string, unknown>));
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Equal values, whatever order their keys come in: Postgres jsonb sorts keys its own way. */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((key) => key in right && same(left[key], right[key]));
+}
 
 /** Null when the change may land; otherwise why not, in words for the person at the screen. */
 export function authorize({ prefix, writes, before, actor, approval }: Check): string | null {

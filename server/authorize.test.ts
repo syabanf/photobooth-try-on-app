@@ -43,6 +43,11 @@ describe('authorize', () => {
     expect(check([[P, doc({ staff: [{ id: 'cashier', name: 'Budi', role: 'owner' }] })]], 'cashier')).toMatch('pengelola tim');
   });
 
+  it('treats a document saved back with its keys in another order as unchanged', () => {
+    const reordered = JSON.stringify({ settings: { queuePrefix: 'A' }, products: [{ price: 10, stock: 3, id: 'mug' }], staff: [{ name: 'Budi', id: 'cashier' }], counters: { order: 1 }, format: 2 });
+    expect(check([[`${P}:rec:orders:o1`, JSON.stringify({ id: 'o1', channel: 'cashier' })], [P, reordered]], 'cashier')).toBeNull();
+  });
+
   it('lets anyone fill in their own name at sign-in, nobody else’s', () => {
     expect(check([[P, doc({ staff: [{ id: 'cashier', name: 'Budi Santoso' }] })], activity('auth.signin', 'cashier')], 'cashier')).toBeNull();
     expect(check([[P, doc({ staff: [{ id: 'cashier', name: 'Budi' }, { id: 'x', name: 'Siapa' }] })]], 'cashier')).toMatch('pengelola tim');
