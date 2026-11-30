@@ -33,11 +33,15 @@ import { mountShareDialog } from './share-dialog';
 import { composeBooth, runBoothSession, shotsFor } from './photobooth';
 import { readStoredKey, storeKey } from './decart-key';
 import type { RealTimeClient } from '@decartai/sdk';
-import { browserStore, createLocalBackend } from './account/backend';
+import { browserStore, createLocalBackend, type AccountBackend } from './account/backend';
+import { createServerBackend, hasServer } from './account/server-backend';
+import { useBlobServer } from './ops/blobs';
+import { openServerRecords } from './ops/server-store';
+import { APP_VERSION } from './version';
 import { openRecords } from './ops/big-store';
 import type { Account } from './account/model';
 import { mountAccountButton, signedIn } from './auth-screen';
-import { ROLES } from './ops/access';
+import { ROLES, setRoleOverrides } from './ops/access';
 import { mountSitesView, type SitesView } from './sites-view';
 import { mountDashboard, type DashboardView } from './dashboard-view';
 import { OpsStore } from './ops/store';
@@ -218,7 +222,9 @@ const gallery = mountGalleryView({
   pointLabel: (id) => sites?.pointLabel(id) ?? null,
 });
 
-const backend = createLocalBackend(browserStore());
+/** The booth server when the page came from it; otherwise this browser keeps everything. */
+let backend: AccountBackend;
+let onServer = false;
 /** Set once someone signs in; the camera and the models wait for that. */
 let sites: SitesView | null = null;
 let dashboard: DashboardView | null = null;
@@ -935,12 +941,26 @@ function homeView(ops: Ops): View {
 let heartbeats = false;
 
 async function startBusiness(account: Account): Promise<Ops> {
-  const records = await openRecords(() => notice('Perangkat ini gagal menyimpan perubahan terakhir. Biarkan jendela ini terbuka dan hubungi bantuan.', 'error'));
+  let redraw = () => {};
+  const server = onServer
+    ? await openServerRecords(APP_VERSION, {
+        onFailure: (message) => notice(message, 'error'),
+        onVersion: () => notice('Server booth sudah memakai versi baru. Muat ulang halaman ini supaya data tetap cocok.', 'warn'),
+        onRoles: (overrides) => {
+          setRoleOverrides(overrides);
+          redraw();
+        },
+      })
+    : null;
+  if (server) useBlobServer();
+  const records = server ?? (await openRecords(() => notice('Perangkat ini gagal menyimpan perubahan terakhir. Biarkan jendela ini terbuka dan hubungi bantuan.', 'error')));
   const store = new OpsStore(records, account.id, account.business);
   const ops = new Ops(store, account, {
     toast: (message, kind) => notice(message, kind),
     devicePointId: () => sites?.devicePointId() ?? null,
   });
+  ops.server = server;
+  redraw = () => store.emit();
   ops.sites = await backend.sites();
   const router = mountOpsRouter(ops, showView);
   const session = mountSessionPanel(ops, {
@@ -994,24 +1014,24 @@ async function startBusiness(account: Account): Promise<Ops> {
     void boot();
   });
 
-  // Telemetry, alerts and sync every 30 seconds; the retention purge on start and every 6 hours.
+  // Telemetry and alerts every 30 seconds; the retention purge on start and every 6 hours.
   const tick = async () => {
     ops.sites = await backend.sites();
     const id = sites?.devicePointId();
     if (id && heartbeats) ops.heartbeat(id, ops.camera?.state() ?? { connected: state.cameraLive, battery: null, applied: null });
     else ops.checkAlerts();
     ops.expirePayments();
-    void ops.outbox.flush();
   };
   void tick();
   setInterval(() => void tick(), 30_000);
-  window.addEventListener('online', () => void ops.outbox.retryNow());
   void ops.purgeExpired();
   setInterval(() => void ops.purgeExpired(), 6 * 3_600_000);
   return ops;
 }
 
 async function start(): Promise<void> {
+  onServer = await hasServer();
+  backend = onServer ? createServerBackend() : createLocalBackend(browserStore());
   const session = await signedIn(backend);
   const { account } = session;
   document.querySelector<HTMLElement>('.shell')!.hidden = false;
@@ -1031,6 +1051,7 @@ async function start(): Promise<void> {
   const ops = await startBusiness(account);
   ops.accounts = backend;
   try {
+    if (backend.me) ops.useServer(await backend.me());
     ops.adoptSession(session.member);
   } catch (error) {
     // Removed from the team since the last visit: back to the sign-in screen.

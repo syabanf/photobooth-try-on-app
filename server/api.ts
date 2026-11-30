@@ -1,0 +1,367 @@
+// The booth server's API for Dusun Bambu: sign-in and team access, the business records with their
+// permission check, live changes to every device, PIN take-over and approvals, roles, and pictures.
+// Every request after sign-in carries the httpOnly session cookie; the server, never the page,
+// decides who is acting and what they may do.
+
+import { randomBytes } from 'node:crypto';
+import { createReadStream, existsSync, mkdirSync } from 'node:fs';
+import { rm, writeFile } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { join } from 'node:path';
+import { createLocalBackend, type KeyWrite } from '../src/account/backend';
+import { AccountError } from '../src/account/model';
+import { checkPin, findApprover, PERMISSIONS, permissionsOf, ROLES, setRoleOverrides, type Permission } from '../src/ops/access';
+import type { Role, Staff } from '../src/ops/model';
+import { AccountTables } from './account-tables';
+import { authorize, type Actor } from './authorize';
+import type { Db } from './db';
+import { RecordStore } from './records';
+
+const COOKIE = 'booth_session';
+const SESSION_DAYS = 30;
+const PIN_TRIES = 5;
+const PIN_PAUSE_MS = 5 * 60_000;
+const APPROVAL_MS = 60_000;
+const MAX_BODY = 16 * 1024 * 1024;
+const MAX_BLOB = 15 * 1024 * 1024;
+
+/** Account methods anyone may call, signed in or not; the account rules check the rest themselves. */
+const OPEN = new Set(['session', 'current', 'business', 'needsOwner', 'setupOwner', 'signIn', 'signOut', 'inviteFor', 'acceptInvite', 'confirmMember', 'changePassword', 'members', 'sites']);
+/** Account methods that also need a permission of the person acting. */
+const GUARDED: Record<string, Permission> = {
+  invite: 'staff.manage',
+  resetAccess: 'staff.manage',
+  setAccess: 'staff.manage',
+  signInLog: 'staff.manage',
+  saveLocation: 'settings.manage',
+  deleteLocation: 'settings.manage',
+  savePoint: 'settings.manage',
+  deletePoint: 'settings.manage',
+};
+
+interface Session {
+  token: string;
+  userId: string;
+  actorId: string;
+  expires: number;
+}
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly extra: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}
+
+/** One lock per area, so two saves never interleave. */
+function serial() {
+  let tail: Promise<unknown> = Promise.resolve();
+  return <T>(work: () => Promise<T>): Promise<T> => {
+    const run = tail.then(work, work);
+    tail = run.catch(() => undefined);
+    return run;
+  };
+}
+
+async function readBody(req: IncomingMessage, limit = MAX_BODY): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw new HttpError(413, 'Terlalu besar.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+const json = async <T>(req: IncomingMessage): Promise<T> => JSON.parse((await readBody(req)).toString('utf8') || '{}') as T;
+
+function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+  res.end(JSON.stringify(body));
+}
+
+function cookieOf(req: IncomingMessage): string | null {
+  const match = /(?:^|;\s*)booth_session=([a-f0-9]{64})/.exec(req.headers.cookie ?? '');
+  return match ? match[1] : null;
+}
+
+export interface Api {
+  handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean>;
+  close(): void;
+}
+
+export async function createApi(db: Db, dataDir: string, version: string): Promise<Api> {
+  const accountLock = serial();
+  const recordLock = serial();
+  const sessions = new Map<string, Session>();
+  const approvals = new Map<string, { approverId: string; until: number }>();
+  const streams = new Set<ServerResponse>();
+  let records: RecordStore | null = null;
+
+  const roleOf = (userId: string) => records?.staff().find((person) => person.id === userId)?.role ?? (userId.startsWith('owner-') ? 'owner' : 'operator');
+  const tables = await AccountTables.load(db, roleOf);
+  const workspaceId = async () => (await db.query('select id from workspace limit 1')).rows[0]?.id as string | undefined;
+  const loadRecords = async () => {
+    const id = await workspaceId();
+    if (!id || records?.prefix === `vto:ops:${id}`) return;
+    records = await RecordStore.load(db, id);
+    records.onChange((change) => {
+      const line = `event: change\ndata: ${JSON.stringify(change)}\n\n`;
+      for (const stream of streams) stream.write(line);
+    });
+  };
+  await loadRecords();
+
+  // Roles: the defaults ship with the app, and the owner's changes live in role_permissions.
+  async function loadRoles(): Promise<Partial<Record<Role, Permission[]>>> {
+    const rows = (await db.query('select role_id, permission from role_permissions')).rows;
+    if (rows.length === 0) {
+      await db.tx(async (query) => {
+        for (const [role, entry] of Object.entries(ROLES)) {
+          await query('insert into roles (id, label, detail) values ($1, $2, $3) on conflict (id) do nothing', [role, entry.label, entry.detail]);
+          for (const permission of entry.can) await query('insert into role_permissions (role_id, permission) values ($1, $2) on conflict do nothing', [role, permission]);
+        }
+      });
+      return loadRoles();
+    }
+    const byRole: Partial<Record<Role, Permission[]>> = {};
+    for (const row of rows) (byRole[row.role_id as Role] ??= []).push(row.permission as Permission);
+    const overrides = Object.fromEntries(Object.entries(byRole).filter(([role]) => role !== 'owner')) as Partial<Record<Role, Permission[]>>;
+    setRoleOverrides(overrides);
+    return overrides;
+  }
+  let overrides = await loadRoles();
+
+  async function sessionOf(req: IncomingMessage): Promise<Session | null> {
+    const token = cookieOf(req);
+    if (!token) return null;
+    let session = sessions.get(token);
+    if (!session) {
+      const row = (await db.query('select user_id, actor_id, extract(epoch from expires_at) * 1000 as expires from sessions where token = $1', [token])).rows[0];
+      if (!row) return null;
+      session = { token, userId: row.user_id, actorId: row.actor_id, expires: Number(row.expires) };
+      sessions.set(token, session);
+    }
+    if (session.expires < Date.now()) {
+      sessions.delete(token);
+      await db.query('delete from sessions where token = $1', [token]);
+      return null;
+    }
+    return session;
+  }
+
+  function actorOf(session: Session): Actor & { staff: Staff | null } {
+    const staff = (records?.staff().find((person) => person.id === session.actorId) as Staff | undefined) ?? null;
+    const role = (staff?.active === false ? null : (staff?.role ?? (session.actorId.startsWith('owner-') ? 'owner' : null))) as Role | null;
+    return { id: session.actorId, staff, permissions: new Set(role ? permissionsOf(role) : []) };
+  }
+
+  async function signedIn(req: IncomingMessage): Promise<Session> {
+    const session = await sessionOf(req);
+    if (!session) throw new HttpError(401, 'Masuk lagi untuk melanjutkan.');
+    return session;
+  }
+
+  function demand(session: Session, permission: Permission): void {
+    if (!actorOf(session).permissions.has(permission)) throw new HttpError(403, 'Anda tidak punya izin untuk ini.');
+  }
+
+  /** The account rules, run for one request over the tables, with this request's session. */
+  async function account(req: IncomingMessage, res: ServerResponse, method: string, args: unknown[]): Promise<unknown> {
+    const session = await sessionOf(req);
+    if (!OPEN.has(method) && !GUARDED[method]) throw new HttpError(404, 'Tidak ada.');
+    if (GUARDED[method]) demand(session ?? (await signedIn(req)), GUARDED[method]);
+    const id = await workspaceId();
+    const box: { current: { accountId: string; userId: string } | null; opened?: { accountId: string; userId: string }; closed?: boolean } = { current: session && id ? { accountId: id, userId: session.userId } : null };
+    const backend = createLocalBackend(tables.store(box), Date.now, req.headers['user-agent'] ?? '') as unknown as Record<string, (...input: unknown[]) => Promise<unknown>>;
+    const result = await accountLock(async () => {
+      const value = await backend[method](...args);
+      await tables.flush();
+      return value;
+    });
+    if (box.opened) {
+      const token = randomBytes(32).toString('hex');
+      const expires = Date.now() + SESSION_DAYS * 86_400_000;
+      await db.query('insert into sessions (token, user_id, actor_id, expires_at) values ($1, $2, $2, to_timestamp($3 / 1000.0))', [token, box.opened.userId, expires]);
+      sessions.set(token, { token, userId: box.opened.userId, actorId: box.opened.userId, expires });
+      res.setHeader('Set-Cookie', `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_DAYS * 86_400}`);
+      await loadRecords();
+    }
+    if (box.closed && session) {
+      sessions.delete(session.token);
+      await db.query('delete from sessions where token = $1', [session.token]);
+      res.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
+    }
+    return result ?? null;
+  }
+
+  /** Counts a wrong PIN on this device; throws once it has to wait. */
+  async function pinCheck<T>(device: string, check: () => Promise<T | null>): Promise<T> {
+    const row = (await db.query('select misses, paused_until from pin_attempts where device = $1', [device])).rows[0];
+    const wait = Number(row?.paused_until ?? 0) - Date.now();
+    if (wait > 0) throw new HttpError(429, `Terlalu banyak PIN salah di perangkat ini. Coba lagi dalam ${Math.ceil(wait / 60_000)} menit.`);
+    const result = await check();
+    if (result) {
+      await db.query('delete from pin_attempts where device = $1', [device]);
+      return result;
+    }
+    const misses = Number(row?.misses ?? 0) + 1;
+    const paused = misses >= PIN_TRIES;
+    await db.query('insert into pin_attempts (device, misses, paused_until) values ($1, $2, $3) on conflict (device) do update set misses = excluded.misses, paused_until = excluded.paused_until', [device, paused ? 0 : misses, paused ? Date.now() + PIN_PAUSE_MS : 0]);
+    throw new HttpError(403, paused ? `PIN salah ${PIN_TRIES} kali. Isian PIN di perangkat ini dijeda ${PIN_PAUSE_MS / 60_000} menit.` : 'PIN salah.');
+  }
+
+  async function saveRecords(req: IncomingMessage, session: Session): Promise<unknown> {
+    const body = await json<{ base: string | null; writes: KeyWrite[]; approval?: string; origin?: string }>(req);
+    if (!records) throw new HttpError(409, 'Atur pemilik dulu.');
+    const store = records;
+    return recordLock(async () => {
+      if (store.rev !== body.base) throw new HttpError(409, 'Data berubah di perangkat lain. Ulangi langkah ini.', { rev: store.rev });
+      if (!body.writes.some(([key]) => key === `${store.prefix}:rev`)) throw new HttpError(400, 'Perubahan tanpa revisi.');
+      const ticket = body.approval ? approvals.get(body.approval) : undefined;
+      const approval = ticket && ticket.until > Date.now() ? { approverId: ticket.approverId } : null;
+      const reason = authorize({ prefix: store.prefix, writes: body.writes, before: (key) => store.keys.get(key) ?? null, actor: actorOf(session), approval });
+      if (reason) throw new HttpError(403, reason);
+      if (body.approval) approvals.delete(body.approval);
+      const staffBefore = JSON.stringify(store.staff());
+      await store.apply(body.writes, session.actorId, body.origin ?? '');
+      if (JSON.stringify(store.staff()) !== staffBefore) {
+        for (const person of store.staff()) tables.syncRole(person.id);
+        await tables.flush();
+      }
+      return { rev: store.rev };
+    });
+  }
+
+  async function saveBlob(req: IncomingMessage, session: Session): Promise<unknown> {
+    const bytes = await readBody(req, MAX_BLOB);
+    const type = String(req.headers['content-type'] ?? 'application/octet-stream');
+    if (!/^(image|video)\//.test(type)) throw new HttpError(415, 'Hanya gambar atau video.');
+    const id = randomBytes(16).toString('hex');
+    mkdirSync(join(dataDir, 'blobs'), { recursive: true });
+    await writeFile(join(dataDir, 'blobs', id), bytes, { mode: 0o600 });
+    await db.query('insert into blobs (id, type, size, created_by) values ($1, $2, $3, $4)', [id, type, bytes.length, session.actorId]);
+    return { id };
+  }
+
+  async function route(req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
+    const path = url.pathname;
+    const method = req.method ?? 'GET';
+    const rpc = /^\/api\/account\/([a-zA-Z]+)$/.exec(path);
+    if (rpc && method === 'POST') return account(req, res, rpc[1], (await json<{ args?: unknown[] }>(req)).args ?? []);
+
+    if (path === '/api/server' && method === 'GET') return { version };
+
+    if (path === '/api/me' && method === 'GET') {
+      const session = await signedIn(req);
+      return { userId: session.userId, actorId: session.actorId, overrides, version };
+    }
+
+    if (path === '/api/session/actor' && method === 'POST') {
+      const session = await signedIn(req);
+      const { staffId, pin } = await json<{ staffId: string; pin: string }>(req);
+      if (staffId !== session.userId) {
+        const person = records?.staff().find((entry) => entry.id === staffId && entry.active);
+        if (!person) throw new HttpError(404, 'Orang itu tidak ada di tim.');
+        if (!person.pinHash) throw new HttpError(400, `${person.name} belum punya PIN. Masuk dengan kata sandinya, atau atur PIN di Pengguna.`);
+        await pinCheck(session.token, async () => ((await checkPin(person, String(pin))) ? person : null));
+      }
+      await db.query('update sessions set actor_id = $2 where token = $1', [session.token, staffId]);
+      session.actorId = staffId;
+      return { actorId: staffId };
+    }
+
+    if (path === '/api/approvals' && method === 'POST') {
+      const session = await signedIn(req);
+      const { pin } = await json<{ pin: string }>(req);
+      const staff = (records?.staff() ?? []) as unknown as Staff[];
+      if (!staff.some((person) => person.active && ['owner', 'admin', 'supervisor'].includes(person.role) && person.pinHash)) {
+        throw new HttpError(400, 'Belum ada pemilik, admin atau supervisor yang punya PIN. Atur PIN di Tim dan akses, Pengguna, lalu ulangi.');
+      }
+      const approver = await pinCheck(session.token, () => findApprover(staff, String(pin)));
+      const token = randomBytes(24).toString('hex');
+      approvals.set(token, { approverId: approver.id, until: Date.now() + APPROVAL_MS });
+      return { approverId: approver.id, name: approver.name, token };
+    }
+
+    const roleMatch = /^\/api\/roles\/([a-z]+)$/.exec(path);
+    if (roleMatch && (method === 'PUT' || method === 'DELETE')) {
+      const session = await signedIn(req);
+      demand(session, 'staff.manage');
+      const role = roleMatch[1] as Role;
+      if (!ROLES[role] || role === 'owner') throw new HttpError(400, 'Peran pemilik selalu boleh semuanya.');
+      const wanted = method === 'DELETE' ? ROLES[role].can : (await json<{ permissions: Permission[] }>(req)).permissions.filter((permission) => PERMISSIONS.includes(permission));
+      await db.tx(async (query) => {
+        await query('delete from role_permissions where role_id = $1', [role]);
+        for (const permission of wanted) await query('insert into role_permissions (role_id, permission) values ($1, $2)', [role, permission]);
+      });
+      overrides = await loadRoles();
+      for (const stream of streams) stream.write(`event: roles\ndata: ${JSON.stringify(overrides)}\n\n`);
+      return { overrides };
+    }
+
+    if (path === '/api/records' && method === 'GET') {
+      await signedIn(req);
+      return { rev: records?.rev ?? null, entries: records ? [...records.keys] : [] };
+    }
+    if (path === '/api/records' && method === 'POST') return saveRecords(req, await signedIn(req));
+
+    if (path === '/api/events' && method === 'GET') {
+      await signedIn(req);
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+      res.write(`event: hello\ndata: ${JSON.stringify({ version, rev: records?.rev ?? null })}\n\n`);
+      streams.add(res);
+      const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
+      req.on('close', () => {
+        clearInterval(ping);
+        streams.delete(res);
+      });
+      return undefined;
+    }
+
+    if (path === '/api/blobs' && method === 'PUT') return saveBlob(req, await signedIn(req));
+    const blob = /^\/api\/blobs\/([a-f0-9]{32})$/.exec(path);
+    if (blob && method === 'GET') {
+      const row = (await db.query('select type from blobs where id = $1', [blob[1]])).rows[0];
+      const file = join(dataDir, 'blobs', blob[1]);
+      if (!row || !existsSync(file)) throw new HttpError(404, 'Tidak ada.');
+      res.writeHead(200, { 'Content-Type': row.type, 'Cache-Control': 'private, max-age=31536000, immutable' });
+      createReadStream(file).pipe(res);
+      return undefined;
+    }
+    if (blob && method === 'DELETE') {
+      await signedIn(req);
+      await db.query('delete from blobs where id = $1', [blob[1]]);
+      await rm(join(dataDir, 'blobs', blob[1]), { force: true });
+      return { ok: true };
+    }
+    throw new HttpError(404, 'Tidak ada.');
+  }
+
+  return {
+    async handle(req, res, url) {
+      if (!/^\/api\/(server|account|me|session|approvals|roles|records|events|blobs)\b/.test(url.pathname)) return false;
+      try {
+        const result = await route(req, res, url);
+        if (result !== undefined) send(res, 200, result);
+      } catch (error) {
+        if (res.headersSent) return true;
+        if (error instanceof AccountError) send(res, 400, { error: error.message, field: error.field ?? null });
+        else if (error instanceof HttpError) send(res, error.status, { error: error.message, ...error.extra });
+        else {
+          console.error(error);
+          send(res, 500, { error: 'Server gagal menyimpan. Coba lagi.' });
+        }
+      }
+      return true;
+    },
+    close() {
+      for (const stream of streams) stream.end();
+    },
+  };
+}
+

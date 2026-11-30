@@ -6,7 +6,6 @@
 //                     static QRIS matched to bank notifications (src/ops/static-qris.ts).
 //   CameraDriver    → the browser webcam, a DSLR over the network (src/dslr), or the simulator.
 //   printImage      → the OS print queue; Chrome in --kiosk-printing mode prints with no dialog.
-//   CloudTransport  → the cloud API the outbox syncs to.
 
 import { qrisPayload } from './encoders';
 import type { CameraSettings, PaperSize } from './model';
@@ -256,44 +255,4 @@ export function printDocument(css: string, build: (doc: Document) => string | vo
       }, 1000);
     });
   });
-}
-
-// ---------- cloud ----------
-
-export interface CloudTransport {
-  online(): boolean;
-  send(item: { id: string; kind: string; payload: unknown }): Promise<void>;
-  received(): number;
-}
-
-/**
- * The cloud end of the sync, kept in this browser. It is idempotent like the real API: an id it
- * already has is acknowledged and ignored. "Simulate offline" makes every send fail.
- */
-export class SimulatedCloud implements CloudTransport {
-  forcedOffline = false;
-
-  constructor(private readonly key: string) {}
-
-  online(): boolean {
-    return !this.forcedOffline && (typeof navigator === 'undefined' || navigator.onLine);
-  }
-
-  private ids(): string[] {
-    try {
-      return JSON.parse(localStorage.getItem(this.key) ?? '[]') as string[];
-    } catch {
-      return [];
-    }
-  }
-
-  async send(item: { id: string }): Promise<void> {
-    if (!this.online()) throw new Error('Offline');
-    const ids = this.ids();
-    if (!ids.includes(item.id)) localStorage.setItem(this.key, JSON.stringify([...ids, item.id].slice(-5000)));
-  }
-
-  received(): number {
-    return this.ids().length;
-  }
 }

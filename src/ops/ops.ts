@@ -7,7 +7,7 @@ import type { Account, Invite, Member, Sites } from '../account/model';
 import { deleteShot } from '../gallery';
 import { deleteBlob, putBlob } from './blobs';
 import { approves, can, checkPin, findApprover, hashPin, PERMISSIONS, ROLES, seesBranch, setRoleOverrides, type Permission } from './access';
-import { DEFAULT_CAPTURE, DEFAULT_PREVIEW, printImage, SimulatedCloud, SimulatedGateway, type CameraDriver, type CameraState, type PaymentGateway } from './adapters';
+import { DEFAULT_CAPTURE, DEFAULT_PREVIEW, printImage, SimulatedGateway, type CameraDriver, type CameraState, type PaymentGateway } from './adapters';
 import { StaticQrisGateway } from './static-qris';
 import { amountDue, changeFor, formatRupiah, lineNet, orderNumber, priceLines, refundMethod } from './cart';
 import { sessionsToPurge } from './fleet';
@@ -33,18 +33,19 @@ import type {
   Voucher,
 } from './model';
 import { PAYMENT_LABELS, PAYMENT_STATUS_LABELS, SESSION_MODES } from './model';
-import { Outbox } from './outbox';
 import { cleanName } from './face-tags';
 import { feeFor, gatewayLabel, isExpired, methodAllowed } from './payments';
 import { afterPrint, noPrinterReason, pickPrinter } from './printing';
 import { callNext, checkIn, completeTicket, findTicket, issueTicket, moveTicket, reRegister, recallTicket, skipTicket, ticketNumber } from './queue';
 import { shiftSlip, type ShiftSlip } from './shift';
+import type { ServerStore } from './server-store';
 import type { OpsStore } from './store';
 import { reconcileAlerts, routeAlert, wantedAlerts, type BoothRef } from './telemetry';
 import { localTimeZone, zonedTime } from './time';
 import { activeEvent, checkVoucher, generateCode, normalizeCode, voucherDiscount } from './vouchers';
 
-export const APP_VERSION = '0.2.0';
+import { APP_VERSION } from '../version';
+export { APP_VERSION };
 
 export interface CartLine {
   kind: OrderLine['kind'];
@@ -71,8 +72,6 @@ const ORDER_STATUS: Record<Order['status'], string> = { open: 'masih terbuka', p
 export class Ops {
   private readonly simulator: SimulatedGateway;
   private readonly staticQris: StaticQrisGateway;
-  readonly cloud: SimulatedCloud;
-  readonly outbox: Outbox;
   sites: Sites = { locations: [], points: [] };
   /** Sign-in for the team. Null on customer screens, which nobody signs in to. */
   accounts: AccountBackend | null = null;
@@ -80,7 +79,11 @@ export class Ops {
   members: Member[] = [];
   /** The camera driving this device's booth, set by the camera page once it starts. */
   camera: CameraDriver | null = null;
+  /** The booth server this device saves to; null when the records live in this browser. */
+  server: Pick<ServerStore, 'status' | 'onStatus'> | null = null;
   private actorKey: string;
+  /** Who acts, as the server says; undefined when this device runs without a server (the tests). */
+  private serverActor: string | null | undefined = undefined;
 
   constructor(
     readonly store: OpsStore,
@@ -94,17 +97,17 @@ export class Ops {
       () => ({ name: this.state.branding.brandName || account.business, city: this.sites.locations[0]?.city ?? '' }),
       key,
     );
-    this.cloud = new SimulatedCloud(`${key}:cloud`);
-    this.outbox = new Outbox(store.kv, `${key}:outbox`, (item) => this.cloud.send(item));
     this.staticQris = new StaticQrisGateway(
       () => this.payments.gateway,
       () => this.payments.gateway.provider === 'static' && this.state.orders.some((order) => order.status === 'open' && order.payments.some((payment) => payment.method === 'qris' && payment.status === 'pending')),
       key,
     );
     for (const gateway of [this.simulator, this.staticQris]) gateway.onPaid((reference) => this.qrisPaid(reference));
-    // Role changes from the Roles page, here or in another window, apply at once.
+    // Without a server, role changes live in the settings; with one, /api/me and its events carry them.
     setRoleOverrides(this.state.settings.rolePermissions);
-    store.subscribe((state) => setRoleOverrides(state.settings.rolePermissions));
+    store.subscribe((state) => {
+      if (this.serverActor === undefined) setRoleOverrides(state.settings.rolePermissions);
+    });
   }
 
   /** The shop's static QRIS when Settings choose it; otherwise the simulator stands in for the provider. */
@@ -120,19 +123,26 @@ export class Ops {
     return this.store.now();
   }
 
-  /** Writes a change with its activity entry and queues it for the cloud. */
-  private commit(kind: string, message: string, change: (draft: OpsState) => void, extra: { amount?: Rupiah; branchId?: string | null; sync?: unknown } = {}): void {
-    this.store.update(change, { kind, message, amount: extra.amount, staffId: this.actor()?.id ?? null, branchId: extra.branchId ?? null });
-    if (extra.sync !== undefined) {
-      this.outbox.enqueue(this.store.id(), kind, extra.sync);
-      void this.outbox.flush();
-    }
+  /** Writes a change with its activity entry. `approval` carries a supervisor's PIN check to the server. */
+  private commit(kind: string, message: string, change: (draft: OpsState) => void, extra: { amount?: Rupiah; branchId?: string | null; approval?: string } = {}): void {
+    this.store.update(change, { kind, message, amount: extra.amount, staffId: this.actor()?.id ?? null, branchId: extra.branchId ?? null }, extra.approval ? { approval: extra.approval } : undefined);
+  }
+
+  /** Resolves once the database holds every change so far; rejects with the server's reason if one was refused. */
+  saved(): Promise<void> {
+    return this.store.kv.saved?.() ?? Promise.resolve();
+  }
+
+  /** Runs against Dusun Bambu's server: it names who acts and what each role may do. */
+  useServer(me: { actorId: string; overrides: Partial<Record<Role, Permission[]>> }): void {
+    this.serverActor = me.actorId;
+    setRoleOverrides(me.overrides);
   }
 
   // ---------- people ----------
 
   actor(): Staff | null {
-    const id = localStorage.getItem(this.actorKey);
+    const id = this.serverActor !== undefined ? this.serverActor : localStorage.getItem(this.actorKey);
     // A device nobody has used yet, such as a kiosk or TV, acts for the owner. A person who was
     // turned off or removed loses their access, instead of handing the device to the owner.
     if (id === null) return this.state.staff.find((person) => person.role === 'owner') ?? null;
@@ -152,9 +162,32 @@ export class Ops {
     if (!person) throw new Error('Orang itu tidak ada di tim.');
     // Without a PIN anyone at the till could become this person, the owner included.
     if (!person.pinHash) throw new Error(`${person.name} belum punya PIN. Masuk dengan kata sandinya, atau atur PIN di halaman Pengguna.`);
-    if (!(await this.pinCheck(() => checkPin(person, pin)))) throw new Error('PIN salah.');
-    localStorage.setItem(this.actorKey, person.id);
+    if (this.accounts?.switchActor) {
+      // The server checks the PIN, counts wrong ones, and from now on names this person as acting.
+      await this.accounts.switchActor(person.id, pin);
+      this.serverActor = person.id;
+    } else {
+      if (!(await this.pinCheck(() => checkPin(person, pin)))) throw new Error('PIN salah.');
+      localStorage.setItem(this.actorKey, person.id);
+    }
     this.commit('staff.switch', `${person.name} mengambil alih perangkat ini.`, () => {});
+  }
+
+  /**
+   * A supervisor's approval for a refund or a payment confirmed by hand. On the server the PIN is
+   * checked there and the token proves it to the save; on its own the device checks it.
+   */
+  private async approval(pin: string): Promise<{ approver: Staff; token?: string }> {
+    this.requireApprover();
+    if (this.accounts?.approve) {
+      const { approverId, token } = await this.accounts.approve(pin);
+      const approver = this.state.staff.find((person) => person.id === approverId);
+      if (!approver) throw new Error('Supervisor itu tidak ada di tim.');
+      return { approver, token };
+    }
+    const approver = await this.pinCheck(() => findApprover(this.state.staff, pin));
+    if (!approver) throw new Error('PIN itu bukan milik supervisor.');
+    return { approver };
   }
 
   /** A venue where nobody who approves has a PIN yet cannot approve: say how to fix it instead of "wrong PIN". */
@@ -200,7 +233,7 @@ export class Ops {
   adoptSession(member: Member): void {
     const known = this.state.staff.find((person) => person.id === member.userId);
     if (!known && !member.userId.startsWith('owner-')) throw new Error(`${member.name} sudah tidak ada di tim.`);
-    localStorage.setItem(this.actorKey, member.userId);
+    if (this.serverActor === undefined) localStorage.setItem(this.actorKey, member.userId);
     const adopt = (draft: OpsState) => {
       const person = draft.staff.find((entry) => entry.id === member.userId);
       if (!person) draft.staff.push({ id: member.userId, name: member.name, role: 'owner', branchIds: [], pinHash: '', pinSalt: '', email: member.email, phone: '', onDuty: true, active: true });
@@ -240,16 +273,28 @@ export class Ops {
   }
 
   /** Gives a role a new set of permissions. The owner role keeps every permission. */
-  saveRole(role: Role, permissions: readonly Permission[]): void {
+  async saveRole(role: Role, permissions: readonly Permission[]): Promise<void> {
     if (role === 'owner') throw new Error('Pemilik selalu punya semua izin, supaya tidak ada yang terkunci.');
+    this.require('staff.manage');
     const allowed = PERMISSIONS.filter((permission) => permissions.includes(permission));
-    this.edit('staff.manage', 'role.save', `${ROLES[role].label} sekarang punya ${allowed.length} dari ${PERMISSIONS.length} izin.`, (draft) => {
+    const message = `${ROLES[role].label} sekarang punya ${allowed.length} dari ${PERMISSIONS.length} izin.`;
+    if (this.accounts?.saveRole) {
+      setRoleOverrides(await this.accounts.saveRole(role, allowed));
+      return this.commit('role.save', message, () => {});
+    }
+    this.commit('role.save', message, (draft) => {
       draft.settings.rolePermissions = { ...draft.settings.rolePermissions, [role]: allowed };
     });
   }
 
-  resetRole(role: Role): void {
-    this.edit('staff.manage', 'role.reset', `${ROLES[role].label} kembali ke izin standar.`, (draft) => {
+  async resetRole(role: Role): Promise<void> {
+    this.require('staff.manage');
+    const message = `${ROLES[role].label} kembali ke izin standar.`;
+    if (this.accounts?.resetRole) {
+      setRoleOverrides(await this.accounts.resetRole(role));
+      return this.commit('role.reset', message, () => {});
+    }
+    this.commit('role.reset', message, (draft) => {
       const { [role]: _dropped, ...rest } = draft.settings.rolePermissions;
       draft.settings.rolePermissions = rest;
     });
@@ -401,7 +446,7 @@ export class Ops {
     if (this.openShiftFor(branchId)) throw new Error('Shift di cabang ini sudah dibuka.');
     if (openingCash < 0) throw new Error('Modal awal tidak boleh negatif.');
     const shift: Shift = { id: this.store.id(), branchId, staffId: this.actor()?.id ?? null, openedAt: this.now(), openingCash };
-    this.commit('shift.open', `Membuka shift di ${this.branchName(branchId)}.`, (draft) => draft.shifts.unshift(shift), { amount: openingCash, branchId, sync: shift });
+    this.commit('shift.open', `Membuka shift di ${this.branchName(branchId)}.`, (draft) => draft.shifts.unshift(shift), { amount: openingCash, branchId });
   }
 
   closeShift(shiftId: string, countedCash: Rupiah): ShiftSlip {
@@ -414,7 +459,7 @@ export class Ops {
       'shift.close',
       `Menutup shift di ${this.branchName(shift.branchId)}. Uang di laci ${slip.variance === 0 ? 'pas' : slip.variance! < 0 ? 'kurang' : 'lebih'}.`,
       (draft) => Object.assign(draft.shifts.find((entry) => entry.id === shiftId)!, closed),
-      { amount: countedCash, branchId: shift.branchId, sync: closed },
+      { amount: countedCash, branchId: shift.branchId },
     );
     return slip;
   }
@@ -611,15 +656,14 @@ export class Ops {
     const { order, payment } = this.findPayment(orderId, paymentId);
     if (payment.status !== 'pending') throw new Error(`Pembayaran ini ${PAYMENT_STATUS_LABELS[payment.status].toLowerCase()}.`);
     if (!bankReference.trim()) throw new Error('Isi nomor referensi dari aplikasi bank atau e-wallet.');
-    this.requireApprover();
-    const approver = await this.pinCheck(() => findApprover(this.state.staff, pin));
-    if (!approver) throw new Error('PIN itu bukan milik supervisor.');
+    const { approver, token } = await this.approval(pin);
     // The gateway, or a second tap, may have settled it during the PIN check.
     const now = this.findPayment(orderId, paymentId).payment.status;
     if (now !== 'pending') throw new Error(`Pembayaran ini ${PAYMENT_STATUS_LABELS[now].toLowerCase()}.`);
     const note = `Dikonfirmasi oleh ${approver.name} dari ${bankReference.trim()}`;
     this.settlePending(orderId, payment.reference, note);
-    this.commit('payment.confirm', `${order.number}: QRIS ${payment.reference} ditandai lunas manual. ${note}.`, () => {}, { amount: payment.amount, branchId: order.branchId, sync: { orderId, paymentId, note } });
+    this.commit('payment.confirm', `${order.number}: QRIS ${payment.reference} ditandai lunas manual. ${note}.`, () => {}, { amount: payment.amount, branchId: order.branchId, approval: token });
+    await this.saved();
   }
 
   /** Stops a QR that is still waiting, for a customer who walked away or paid another way. */
@@ -726,7 +770,7 @@ export class Ops {
         draft.tickets = tickets;
         draft.counters.ticket = ticketCounter;
       },
-      { amount: order.total, branchId: order.branchId, sync: paid },
+      { amount: order.total, branchId: order.branchId },
     );
   }
 
@@ -738,9 +782,7 @@ export class Ops {
     if (order.status !== 'paid' || !line) throw new Error('Hanya item yang sudah lunas yang bisa di-refund.');
     if (line.refunded) throw new Error('Item itu sudah di-refund.');
     if (!reason.trim()) throw new Error('Isi alasan.');
-    this.requireApprover();
-    const approver = await this.pinCheck(() => findApprover(this.state.staff, pin));
-    if (!approver) throw new Error('PIN itu bukan milik supervisor.');
+    const { approver, token } = await this.approval(pin);
     // Checked again after the slow PIN check, so a double tap refunds the line once.
     if (this.order(orderId).lines.find((entry) => entry.id === lineId)?.refunded) throw new Error('Item itu sudah di-refund.');
     const amount = lineNet(line);
@@ -768,8 +810,9 @@ export class Ops {
           }
         }
       },
-      { amount: -amount, branchId: order.branchId, sync: refund },
+      { amount: -amount, branchId: order.branchId, approval: token },
     );
+    await this.saved();
     return amount;
   }
 
@@ -935,7 +978,7 @@ export class Ops {
           at: this.now(),
         });
       }
-    }, { branchId: session.branchId, sync: ended });
+    }, { branchId: session.branchId });
     return ended;
   }
 
@@ -945,7 +988,7 @@ export class Ops {
     if (!session?.endedAt || session.purgedAt || !session.shotIds.length) throw new Error('Sesi ini tidak bisa dipulihkan.');
     this.commit('session.delivery', `Memulihkan link ponsel untuk sesi ${this.boothName(session.boothId)}.`, (draft) => {
       draft.sessions.find((entry) => entry.id === sessionId)!.deliveryUrl = deliveryUrl;
-    }, { branchId: session.branchId, sync: { sessionId, deliveryUrl } });
+    }, { branchId: session.branchId });
   }
 
   private customDomain(): string {

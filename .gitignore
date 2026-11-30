@@ -5,3 +5,4 @@ public/wasm
 public/models
 .DS_Store
 deploy/certs/
+dist-server

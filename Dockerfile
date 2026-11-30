@@ -21,6 +21,7 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PHOTO_DATA_DIR=/data
 COPY --from=build /app/dist ./dist
+COPY --from=build /app/dist-server ./dist-server
 COPY --from=build /app/scripts/serve.mjs /app/scripts/camera-proxy.mjs /app/scripts/qris-mutations.mjs /app/scripts/booth-only.mjs ./scripts/
 RUN mkdir -p /data && chown node:node /data
 USER node

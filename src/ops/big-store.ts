@@ -24,7 +24,7 @@ export interface CachedStoreOptions {
   onFailure?: (error: Error) => void;
 }
 
-export function cachedStore(entries: Array<[string, string]>, backing: Backing, { legacy = null, channel = null, onFailure = () => {} }: CachedStoreOptions = {}): Required<KeyValueStore> {
+export function cachedStore(entries: Array<[string, string]>, backing: Backing, { legacy = null, channel = null, onFailure = () => {} }: CachedStoreOptions = {}): KeyValueStore & Required<Pick<KeyValueStore, 'batch' | 'onRemote'>> {
   const cache = new Map(entries);
   const listeners = new Set<(writes: readonly KeyWrite[]) => void>();
   /** What still has to reach the disk. A key written twice before its turn goes out once. */

@@ -1,4 +1,6 @@
-// Pictures and clips the business uploads (frames, the logo, ads), kept in IndexedDB by id.
+// Pictures and clips the business uploads (frames, the logo, ads, face photos). With the booth
+// server they live there, so the kiosk and the TV on other devices show them too; on its own a
+// browser keeps them in IndexedDB. Server ids are 32 hex characters, so both kinds read back.
 
 import { uuid } from '../uuid';
 
@@ -31,7 +33,21 @@ function run<T>(db: IDBDatabase, mode: IDBTransactionMode, work: (store: IDBObje
   });
 }
 
+let server = false;
+const onServer = (id: string) => /^[a-f0-9]{32}$/.test(id);
+
+/** From now on new media goes to the booth server. */
+export function useBlobServer(): void {
+  server = true;
+}
+
 export async function putBlob(blob: Blob): Promise<string> {
+  if (server) {
+    const response = await fetch('/api/blobs', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob });
+    const body = (await response.json().catch(() => ({}))) as { id?: string; error?: string };
+    if (!response.ok || !body.id) throw new Error(body.error ?? 'Server booth gagal menyimpan berkas ini.');
+    return body.id;
+  }
   const id = uuid();
   const db = await open();
   if (db) await run(db, 'readwrite', (store) => store.put(blob, id));
@@ -47,6 +63,10 @@ async function getBlob(id: string): Promise<Blob | null> {
 
 export async function deleteBlob(id: string): Promise<void> {
   if (!id) return;
+  if (onServer(id)) {
+    await fetch(`/api/blobs/${id}`, { method: 'DELETE', credentials: 'same-origin' });
+    return;
+  }
   const db = await open();
   if (db) await run(db, 'readwrite', (store) => store.delete(id));
   memory.delete(id);
@@ -58,6 +78,7 @@ export async function deleteBlob(id: string): Promise<void> {
 /** An object URL for a stored blob, made once and reused by every page that shows it. */
 export async function blobUrl(id: string): Promise<string> {
   if (!id) return '';
+  if (onServer(id)) return `/api/blobs/${id}`;
   const cached = urls.get(id);
   if (cached) return cached;
   const blob = await getBlob(id);

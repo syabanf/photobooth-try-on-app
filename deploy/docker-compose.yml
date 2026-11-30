@@ -1,7 +1,10 @@
 # The booth server on a Linux booth computer.
 #
 #   cd deploy
-#   PHOTO_PUBLIC_ORIGIN=http://<booth-IP>:4173 docker compose up -d --build
+#   POSTGRES_PASSWORD=<a long random password> PHOTO_PUBLIC_ORIGIN=http://<booth-IP>:4173 docker compose up -d --build
+#
+# Put both variables in deploy/.env so a restart finds them. The database listens on 127.0.0.1
+# only: the booth server reaches it, the venue network does not.
 #
 # With HTTPS for tablets and kiosks (deploy/nginx.conf, certificates in deploy/certs):
 #
@@ -12,12 +15,34 @@
 # same gateway address. Host networking works on Linux only.
 
 services:
+  db:
+    image: postgres:16-bookworm
+    network_mode: host
+    restart: unless-stopped
+    command: ['postgres', '-c', 'listen_addresses=127.0.0.1', '-c', 'port=${DB_PORT:-5432}']
+    environment:
+      POSTGRES_USER: booth
+      POSTGRES_DB: dusunbambu
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD to a long random password}
+    volumes:
+      # Every sale, refund, shift and account. Back this volume up (deploy/backup.sh).
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -p ${DB_PORT:-5432} -U booth -d dusunbambu']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   booth:
     build: ..
     image: dusun-bambu-booth
     network_mode: host
     restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
     environment:
+      DATABASE_URL: postgres://booth:${POSTGRES_PASSWORD}@127.0.0.1:${DB_PORT:-5432}/dusunbambu
       PORT: ${BOOTH_PORT:-4173}
       # 127.0.0.1 when nginx sits in front, so nothing reaches Node without it.
       HOST: ${BOOTH_HOST:-0.0.0.0}
@@ -40,3 +65,4 @@ services:
 
 volumes:
   booth-data:
+  pg-data:

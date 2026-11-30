@@ -75,7 +75,6 @@ describe('a day at the till', () => {
     const slip = ops.closeShift(ops.openShiftFor('mall')!.id, 217_500);
     expect(slip).toMatchObject({ gross: 47_500, refunds: 30_000, expectedCash: 217_500, variance: 0 });
     expect(ops.state.activity.map((entry) => entry.kind)).toContain('order.refund');
-    expect(ops.outbox.pending().length).toBeGreaterThan(0);
   });
 
   it('finishes a QRIS order when the gateway calls back', async () => {
@@ -434,20 +433,20 @@ describe('editable roles', () => {
     const budi = ops.state.staff.find((person) => person.name === 'Budi')!;
     expect(can(budi, 'reports.view')).toBe(false);
 
-    ops.saveRole('cashier', [...permissionsOf('cashier'), 'reports.view', 'not.a.permission' as Permission]);
+    await ops.saveRole('cashier', [...permissionsOf('cashier'), 'reports.view', 'not.a.permission' as Permission]);
     expect(can(budi, 'reports.view')).toBe(true);
     expect(ops.state.settings.rolePermissions.cashier).not.toContain('not.a.permission');
     expect(ops.state.activity[0].kind).toBe('role.save');
-    expect(() => ops.saveRole('owner', [])).toThrow('Pemilik selalu punya semua izin');
+    await expect(ops.saveRole('owner', [])).rejects.toThrow('Pemilik selalu punya semua izin');
 
-    ops.saveRole('cashier', []);
+    await ops.saveRole('cashier', []);
     await ops.switchActor(budi.id, '1357');
     expect(() => ops.createOrder({ lines: [{ kind: 'merch', refId: 'x', label: 'X', unitPrice: 1, qty: 1 }], presetId: null, voucherCode: '', channel: 'cashier', branchId: 'mall', boothId: null })).toThrow('tidak punya izin');
-    expect(() => ops.resetRole('cashier')).toThrow('tidak punya izin');
+    await expect(ops.resetRole('cashier')).rejects.toThrow('tidak punya izin');
 
     // The owner has no PIN, so they come back by signing in.
     ops.adoptSession({ userId: ops.state.staff[0].id, accountId: account.id, name: 'Owner', email: '', status: 'active', createdAt: 0, lastSignInAt: 1, failedAttempts: 0, lockedUntil: 0, inviteExpiresAt: null });
-    ops.resetRole('cashier');
+    await ops.resetRole('cashier');
     expect(permissionsOf('cashier')).toContain('pos.sell');
     expect(ops.state.settings.rolePermissions).toEqual({});
   });

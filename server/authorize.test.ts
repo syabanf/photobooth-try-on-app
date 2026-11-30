@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import type { KeyWrite } from '../src/account/backend';
+import { permissionsOf, type Permission } from '../src/ops/access';
+import type { Role } from '../src/ops/model';
+import { authorize, parseKey, type Check } from './authorize';
+
+const P = 'vto:ops:acc';
+const actor = (role: Role, id = role) => ({ id, permissions: new Set<Permission>(permissionsOf(role)) });
+const activity = (kind: string, staffId: string | null, id = 'a1'): KeyWrite => [`${P}:rec:activity:${id}`, JSON.stringify({ id, at: 1, kind, message: kind, staffId, branchId: null })];
+const doc = (fields: Record<string, unknown>) => JSON.stringify({ format: 2, counters: { order: 0 }, settings: { queuePrefix: 'A' }, staff: [{ id: 'cashier', name: 'Budi' }], products: [{ id: 'mug', stock: 3, price: 10 }], ...fields });
+
+function check(writes: KeyWrite[], role: Role, extra: Partial<Check> = {}, before: Record<string, string> = {}): string | null {
+  return authorize({ prefix: P, writes, before: (key) => before[key] ?? (key === P ? doc({}) : null), actor: actor(role), approval: null, ...extra });
+}
+
+describe('parseKey', () => {
+  it('reads every key the app writes, and nothing else', () => {
+    expect(parseKey(P, P)).toEqual({ type: 'doc' });
+    expect(parseKey(P, `${P}:rev`)).toEqual({ type: 'rev' });
+    expect(parseKey(P, `${P}:list:orders`)).toEqual({ type: 'count', field: 'orders' });
+    expect(parseKey(P, `${P}:list:orders:3`)).toEqual({ type: 'chunk', field: 'orders', chunk: 3 });
+    expect(parseKey(P, `${P}:rec:orders:o:1`)).toEqual({ type: 'record', field: 'orders', id: 'o:1' });
+    expect(parseKey(P, `${P}:outbox`)).toBeNull();
+    expect(parseKey(P, 'vto:ops:other')).toBeNull();
+    expect(parseKey(P, `${P}:rec:secrets:x`)).toBeNull();
+  });
+});
+
+describe('authorize', () => {
+  it('lets only the owner write the first document of a fresh workspace', () => {
+    const fresh = () => null;
+    const first: KeyWrite[] = [[P, doc({})], activity('settings.save', 'owner')];
+    expect(authorize({ prefix: P, writes: first, before: fresh, actor: actor('owner'), approval: null })).toBeNull();
+    expect(authorize({ prefix: P, writes: [[P, doc({})], activity('order.paid', 'cashier')], before: fresh, actor: actor('cashier'), approval: null })).toMatch('Pemilik');
+  });
+
+  it('lets a cashier sell and stops them changing prices or staff', () => {
+    const sale: KeyWrite[] = [[`${P}:rec:orders:o1`, JSON.stringify({ id: 'o1', channel: 'cashier' })], [P, doc({ counters: { order: 1 } })]];
+    expect(check(sale, 'cashier')).toBeNull();
+    expect(check(sale, 'operator')).toMatch('izin berjualan');
+    expect(check([[P, doc({ settings: { queuePrefix: 'B' } })], activity('settings.save', 'cashier')], 'cashier')).toMatch('tidak punya izin');
+    expect(check([[P, doc({ settings: { queuePrefix: 'B' } })], activity('settings.save', 'admin')], 'admin')).toBeNull();
+    expect(check([[P, doc({ staff: [{ id: 'cashier', name: 'Budi', role: 'owner' }] })]], 'cashier')).toMatch('pengelola tim');
+  });
+
+  it('lets anyone fill in their own name at sign-in, nobody else’s', () => {
+    expect(check([[P, doc({ staff: [{ id: 'cashier', name: 'Budi Santoso' }] })], activity('auth.signin', 'cashier')], 'cashier')).toBeNull();
+    expect(check([[P, doc({ staff: [{ id: 'cashier', name: 'Budi' }, { id: 'x', name: 'Siapa' }] })]], 'cashier')).toMatch('pengelola tim');
+  });
+
+  it('refuses entries logged in someone else’s name and kinds it does not know', () => {
+    expect(check([activity('order.void', 'owner')], 'cashier')).toMatch('atas nama orang lain');
+    expect(check([activity('stock.teleport', 'cashier')], 'cashier')).toMatch('tidak dikenal');
+    expect(check([[`${P}:outbox:item:1`, '{}']], 'owner')).toMatch('tidak bisa disimpan');
+  });
+
+  it('takes a refund only with the PIN approval of the supervisor it names', () => {
+    const refund: KeyWrite[] = [[`${P}:rec:refunds:r1`, JSON.stringify({ id: 'r1', supervisorId: 'sari', amount: 35_000 })], activity('order.refund', 'cashier')];
+    expect(check(refund, 'cashier')).toMatch('PIN supervisor');
+    expect(check(refund, 'cashier', { approval: { approverId: 'dimas' } })).toMatch('PIN supervisor');
+    expect(check(refund, 'cashier', { approval: { approverId: 'sari' } })).toBeNull();
+    expect(check([[`${P}:rec:refunds:r1`, JSON.stringify({ id: 'r1', supervisorId: 'sari' })]], 'owner', { approval: { approverId: 'sari' } })).toMatch('dicatat sebagai refund');
+  });
+
+  it('keeps the money trail: no deleting orders, refunds or shifts, no rewriting history', () => {
+    expect(check([[`${P}:rec:orders:o1`, null]], 'owner')).toMatch('tidak bisa dihapus');
+    expect(check([[`${P}:rec:shifts:s1`, null]], 'owner')).toMatch('tidak bisa dihapus');
+    const old = { [`${P}:rec:activity:a1`]: JSON.stringify({ id: 'a1', kind: 'order.paid', staffId: 'cashier' }) };
+    expect(check([[`${P}:rec:activity:a1`, JSON.stringify({ id: 'a1', kind: 'order.paid', staffId: 'cashier', message: 'diubah' })]], 'owner', {}, old)).toMatch('tidak bisa diubah');
+    // Trimming the newest-2000 list in the app is fine: the database keeps every entry.
+    expect(check([[`${P}:rec:activity:a1`, null]], 'cashier', {}, old)).toBeNull();
+  });
+
+  it('lets a sale take stock and use a voucher, and only a manager edit vouchers', () => {
+    const before = { [`${P}:rec:vouchers:v1`]: JSON.stringify({ id: 'v1', code: 'PELAJAR', uses: 1, value: 10 }) };
+    expect(check([[`${P}:rec:vouchers:v1`, JSON.stringify({ id: 'v1', code: 'PELAJAR', uses: 2, value: 10 })]], 'operator', {}, before)).toBeNull();
+    expect(check([[`${P}:rec:vouchers:v1`, JSON.stringify({ id: 'v1', code: 'PELAJAR', uses: 1, value: 100 })]], 'cashier', {}, before)).toMatch('pengelola voucher');
+    expect(check([[P, doc({ products: [{ id: 'mug', stock: 2, price: 10 }] })], activity('order.paid', 'cashier')], 'cashier')).toBeNull();
+    expect(check([[P, doc({ products: [{ id: 'mug', stock: 3, price: 1 }] })]], 'cashier')).toMatch('tidak punya izin');
+  });
+
+  it('tells discount presets from AI templates by the field they change', () => {
+    expect(check([[P, doc({ presets: [{ id: 'p1' }] })], activity('preset.save', 'admin')], 'admin')).toBeNull();
+    const designer = { id: 'designer', permissions: new Set<Permission>(['frames.manage']) };
+    expect(authorize({ prefix: P, writes: [[P, doc({ aiPresets: [{ id: 'cover' }] })], activity('preset.save', 'designer')], before: (key) => (key === P ? doc({}) : null), actor: designer, approval: null })).toBeNull();
+    expect(authorize({ prefix: P, writes: [[P, doc({ presets: [{ id: 'p1' }] })], activity('preset.save', 'designer')], before: (key) => (key === P ? doc({}) : null), actor: designer, approval: null })).toMatch('tidak punya izin');
+  });
+
+  it('lets alerts log in nobody’s name', () => {
+    expect(check([activity('alert.offline', null, 'x1'), activity('alert.paper', null, 'x2'), [`${P}:rec:alerts:al1`, '{"id":"al1"}']], 'operator')).toBeNull();
+    expect(check([activity('alert.offline', 'operator')], 'operator')).toMatch('tanpa nama');
+  });
+});

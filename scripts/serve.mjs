@@ -1,10 +1,13 @@
 // Serves the built app and photo files from one booth computer. Uploads are accepted only from
 // its own browser; phones on the same network may read a gallery through its random token.
+// With DATABASE_URL it also answers /api from Dusun Bambu's Postgres (server/, built into
+// dist-server/entry.js): sign-in, the business records, roles and live changes.
 import http from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip } from 'node:zlib';
 import { fromBoothComputer } from './booth-only.mjs';
@@ -30,6 +33,10 @@ function localAddress() {
 }
 const publicOrigin = (process.env.PHOTO_PUBLIC_ORIGIN || `http://${localAddress()}:${port}`).replace(/\/$/, '');
 const handleQris = qrisHandler(join(data, 'qris.json'), publicOrigin);
+const api = process.env.DATABASE_URL
+  ? await (await import(pathToFileURL(resolve('dist-server/entry.js')).href)).startApi(process.env.DATABASE_URL, data)
+  : null;
+if (!api) console.warn('No DATABASE_URL: sign-in and sales need the database. Start Postgres and set DATABASE_URL.');
 /** Sent with every response: no sniffing, no framing by other sites, and photo links stay out of Referer headers. */
 const SECURITY = {
   // Scripts only from this server, so injected markup cannot run code. Camera streams, Decart and
@@ -73,6 +80,7 @@ async function bytes(req, limit) {
 async function serve(req, res) {
   if (handleCameraProxy(req, res) || handleQris(req, res)) return;
   const url = new URL(req.url || '/', 'http://localhost');
+  if (api && (await api.handle(req, res, url))) return;
   if (url.pathname === '/connection-test' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end('<!doctype html><html lang="id"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Koneksi booth</title><body style="font:18px system-ui;max-width:32rem;margin:12vh auto;padding:1.5rem"><h1>Ponsel terhubung</h1><p>Ponsel ini bisa menjangkau server foto booth. Kembali ke booth untuk memulai sesi.</p></body></html>');

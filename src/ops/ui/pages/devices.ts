@@ -1,5 +1,5 @@
 // Devices: booth health (heartbeat, camera, version), printers and paper, camera profiles, open
-// alerts, who hears about them, the messages sent, and the sync of sales to the cloud.
+// alerts, who hears about them, the messages sent, and the link to the booth server.
 
 import { formDialog } from '../../../dialogs';
 import { APERTURE_STEPS, ISO_STEPS, SHUTTER_STEPS, SimulatedEdsdk } from '../../adapters';
@@ -10,7 +10,7 @@ import { cameraSetupDialog } from '../../../dslr/setup-dialog';
 import type { PageContext } from '../router';
 import { act, badge, dateTime, el, notice, page, parseAmount, pills, section, statRow, table } from '../kit';
 
-type Tab = 'health' | 'printers' | 'cameras' | 'alerts' | 'routing' | 'messages' | 'sync';
+type Tab = 'health' | 'printers' | 'cameras' | 'alerts' | 'routing' | 'messages' | 'server';
 const view = { tab: 'health' as Tab };
 
 /** Opens Devices on a tab, for links from the setup guide. */
@@ -31,7 +31,7 @@ export function renderDevices({ ops, redraw }: PageContext): HTMLElement {
         { value: 'alerts', label: open.length ? `Peringatan (${open.length})` : 'Peringatan' },
         { value: 'routing', label: 'Penerima peringatan' },
         { value: 'messages', label: 'Pesan terkirim' },
-        { value: 'sync', label: 'Sinkron' },
+        { value: 'server', label: 'Server' },
       ] as const,
       view.tab,
       (tab) => {
@@ -161,35 +161,28 @@ export function renderDevices({ ops, redraw }: PageContext): HTMLElement {
       ),
     );
   } else {
-    root.body.append(syncSection(ops, redraw));
+    root.body.append(serverSection(ops));
   }
   return root.root;
 }
 
-/** Sales, sessions, refunds and shifts wait on this device until the cloud has them. */
-function syncSection(ops: PageContext['ops'], redraw: () => void): HTMLElement {
-  const sync = section('Sinkron cloud', 'Penjualan, sesi, refund, dan shift disimpan dulu di perangkat dan baru dihapus setelah cloud menerimanya, jadi koneksi putus tidak menghilangkan data.');
-  const pending = ops.outbox.pending();
-  sync.body.append(
+/** Where this device saves: the booth server's database, or this browser alone. */
+function serverSection(ops: PageContext['ops']): HTMLElement {
+  const server = ops.server;
+  if (!server) {
+    const local = section('Server', 'Perangkat ini menyimpan semua data di browser ini saja. Jalankan server booth dengan database supaya kasir, kiosk dan TV memakai data yang sama.');
+    return local.root;
+  }
+  const { status } = server;
+  const box = section('Server', 'Setiap penjualan, refund dan shift baru dianggap selesai setelah database di komputer booth menyimpannya.');
+  box.body.append(
     statRow([
-      { label: 'Koneksi', value: ops.cloud.online() ? 'Online' : 'Offline', hint: ops.cloud.forcedOffline ? 'Simulasi' : 'Dari browser' },
-      { label: 'Data belum terkirim', value: String(pending.length), hint: pending[0]?.lastError ? `Percobaan terakhir: ${pending[0].lastError}` : '' },
-      { label: 'Terkirim', value: String(ops.cloud.received()) },
+      { label: 'Koneksi', value: status.connected ? 'Tersambung' : 'Terputus', hint: status.error ?? '' },
+      { label: 'Simpan terakhir', value: status.savedAt ? dateTime(status.savedAt) : 'Belum ada', hint: status.waiting ? `${status.waiting} perubahan sedang dikirim` : '' },
+      { label: 'Versi server', value: status.version ?? '-' },
     ]),
   );
-  sync.actions.append(
-    act(ops.cloud.forcedOffline ? 'Kembali online' : 'Simulasikan offline', 'btn btn-outline btn-sm', async () => {
-      ops.cloud.forcedOffline = !ops.cloud.forcedOffline;
-      if (!ops.cloud.forcedOffline) await ops.outbox.retryNow();
-      redraw();
-    }, ops.cloud.forcedOffline ? 'wifi' : 'offline'),
-    act('Sinkron sekarang', 'btn btn-ghost btn-sm', async () => {
-      const sent = await ops.outbox.retryNow();
-      notice(sent ? `${sent} data terkirim.` : ops.cloud.online() ? 'Semua data sudah terkirim.' : 'Masih offline. Data tetap disimpan dan dikirim nanti.', sent ? 'ok' : 'info');
-      redraw();
-    }, 'refresh'),
-  );
-  return sync.root;
+  return box.root;
 }
 
 function editPrinter(ops: PageContext['ops'], printer?: Printer): void {

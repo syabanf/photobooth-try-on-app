@@ -47,10 +47,10 @@ export function renderRoles({ ops, redraw, nav }: PageContext): HTMLElement {
       box.checked = granted.has(permission);
       box.disabled = role === 'owner';
       box.setAttribute('aria-label', `${ROLES[role].label}: ${PERMISSION_LABELS[permission]}`);
-      box.addEventListener('change', () => {
+      box.addEventListener('change', async () => {
         const next = box.checked ? [...granted, permission] : [...granted].filter((entry) => entry !== permission);
         try {
-          ops.saveRole(role, next);
+          await ops.saveRole(role, next);
           notice(`${ROLES[role].label}: ${box.checked ? 'boleh' : 'tidak lagi boleh'} ${PERMISSION_LABELS[permission].toLowerCase()}.`, 'ok');
         } catch (error) {
           box.checked = !box.checked;

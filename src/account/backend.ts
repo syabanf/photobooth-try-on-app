@@ -17,6 +17,8 @@ import {
   type Session,
   type Sites,
 } from './model';
+import type { Permission } from '../ops/access';
+import type { Role } from '../ops/model';
 import { checkSecret, hashSecret, normalizeEmail, passwordProblem, validEmail } from './password';
 import { uuid } from '../uuid';
 
@@ -70,6 +72,15 @@ export interface AccountBackend {
   deleteLocation(id: string): Promise<void>;
   savePoint(input: PointInput): Promise<Point>;
   deletePoint(id: string): Promise<void>;
+  // Only Dusun Bambu's server has these; without them the app checks PINs and roles on the device.
+  /** Who acts on this device now, and what each role may do. */
+  me?(): Promise<{ userId: string; actorId: string; overrides: Partial<Record<Role, Permission[]>>; version: string }>;
+  /** Hands this device to another team member, after the server checks their PIN. */
+  switchActor?(staffId: string, pin: string): Promise<void>;
+  /** A supervisor's PIN, checked by the server: the token lets one refund or confirmation through. */
+  approve?(pin: string): Promise<{ approverId: string; name: string; token: string }>;
+  saveRole?(role: Role, permissions: Permission[]): Promise<Partial<Record<Role, Permission[]>>>;
+  resetRole?(role: Role): Promise<Partial<Record<Role, Permission[]>>>;
 }
 
 /** The part of the Web Storage API the backend uses, so tests can pass a Map-backed fake. */
@@ -78,9 +89,18 @@ export interface KeyValueStore {
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
   /** Writes several keys as one change: other windows hear them together. `null` removes a key. */
-  batch?(writes: readonly KeyWrite[]): void;
-  /** Hears every change another window of this browser makes. Stores that can tell have it. */
+  batch?(writes: readonly KeyWrite[], meta?: BatchMeta): void;
+  /** Hears every change another window or device makes. Stores that can tell have it. */
   onRemote?(listener: (writes: readonly KeyWrite[]) => void): void;
+  /** Hears that the store threw its view away for the server's, after a refused save. */
+  onReset?(listener: () => void): void;
+  /** Resolves once the server holds every write so far; rejects with its reason if one was refused. */
+  saved?(): Promise<void>;
+}
+
+/** What travels with a change besides its keys: a supervisor's PIN approval for the server. */
+export interface BatchMeta {
+  approval?: string;
 }
 
 /** One key to write, or to remove when the value is null. */
@@ -155,7 +175,8 @@ function publicMember({ hash: _hash, salt: _salt, inviteCode: _code, ...member }
   return member;
 }
 
-export function createLocalBackend(store: KeyValueStore, now: () => number = Date.now): AccountBackend {
+/** `agent` names the device in the sign-in log; the server passes the request's browser. */
+export function createLocalBackend(store: KeyValueStore, now: () => number = Date.now, agent = globalThis.navigator?.userAgent ?? ''): AccountBackend {
   const read = <T>(key: string, fallback: T): T => {
     const raw = store.getItem(key);
     return raw ? (JSON.parse(raw) as T) : fallback;
@@ -186,7 +207,7 @@ export function createLocalBackend(store: KeyValueStore, now: () => number = Dat
     return work;
   }
 
-  const device = deviceLabel(globalThis.navigator?.userAgent ?? '');
+  const device = deviceLabel(agent);
   /** The credential behind an email and password; wrong passwords count toward the lock. */
   async function checkCredentials(email: string, password: string): Promise<Credential> {
     const user = byEmail(email);

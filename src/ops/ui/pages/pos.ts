@@ -359,9 +359,11 @@ function paymentDialog(context: PageContext, orderId: string): void {
         quick.append(button);
       }
       const take = actionButton('Terima tunai', 'btn btn-primary btn-block');
-      take.addEventListener('click', () => {
+      take.addEventListener('click', async () => {
         try {
           const change = ops.pay(orderId, 'cash', parseAmount(tendered.value));
+          // The sale counts once the booth server holds it, before the paid screen or the receipt.
+          await ops.saved();
           const after = ops.order(orderId);
           // A part payment stays open; the paid screen shows the change of a full one.
           if (change && after.status !== 'paid') notice(`Kembalian: ${money(change)}`, 'ok');
@@ -420,9 +422,10 @@ function paymentDialog(context: PageContext, orderId: string): void {
       const reference = el('input', 'input pay-input');
       reference.placeholder = method === 'card' ? 'Kode approval EDC' : 'Referensi e-wallet';
       const take = actionButton(`Catat pembayaran ${PAYMENT_LABELS[method]}`, 'btn btn-primary btn-block');
-      take.addEventListener('click', () => {
+      take.addEventListener('click', async () => {
         try {
           ops.pay(orderId, method as 'card' | 'ewallet', due, reference.value, method === 'card' ? { terminalId: picked || undefined } : { wallet: picked || undefined });
+          await ops.saved();
           done(ops.order(orderId));
         } catch (e) {
           error.textContent = (e as Error).message;
@@ -594,6 +597,7 @@ function closeShiftDialog(ops: Ops, shiftId: string): void {
         throw new Error(`${money(counted)} ${variance < 0 ? 'kurang' : 'lebih'} ${money(Math.abs(variance))} dari jumlah seharusnya. Hitung ulang laci, lalu tekan Tutup shift lagi kalau jumlahnya tetap ${money(counted)}.`);
       }
       const slip = ops.closeShift(shiftId, counted);
+      await ops.saved();
       setTimeout(() => showSlip(ops, slip, shiftId));
     },
   });

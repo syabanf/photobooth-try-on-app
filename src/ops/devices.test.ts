@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { memoryStore } from '../account/backend';
 import type { BoothHealth, Printer, RoutingRule, Staff } from './model';
-import { Outbox, backoff, type OutboxItem } from './outbox';
 import { afterPrint, noPrinterReason, paperState, pickPrinter } from './printing';
 import { OFFLINE_AFTER_MS, reconcileAlerts, routeAlert, wantedAlerts } from './telemetry';
 
@@ -103,38 +101,5 @@ describe('telemetry', () => {
     expect(routeAlert({ kind: 'low-paper', branchId: 'mall' }, rules, people).map((d) => d.to)).toEqual(['+623']);
     // Other alert kinds still use the default.
     expect(routeAlert({ kind: 'booth-offline', branchId: 'mall' }, rules, people)).toHaveLength(5);
-  });
-});
-
-describe('outbox', () => {
-  it('keeps items until the cloud takes them, in order, across a failure', async () => {
-    const store = memoryStore();
-    const received: string[] = [];
-    let online = false;
-    let clock = 0;
-    const box = new Outbox(store, 'q', async (item: OutboxItem) => {
-      if (!online) throw new Error('offline');
-      received.push(item.id);
-    }, () => clock);
-
-    box.enqueue('s1', 'session', {});
-    box.enqueue('s2', 'session', {});
-    box.enqueue('s1', 'session', {});
-    expect(await box.flush()).toBe(0);
-    expect(box.pending().map((item) => [item.id, item.attempts])).toEqual([['s1', 1], ['s2', 0]]);
-
-    online = true;
-    // Still backing off.
-    expect(await box.flush()).toBe(0);
-    clock += backoff(1);
-    expect(await box.flush()).toBe(2);
-    expect(received).toEqual(['s1', 's2']);
-    expect(box.pending()).toEqual([]);
-  });
-
-  it('survives a reload: the queue lives in storage', async () => {
-    const store = memoryStore();
-    new Outbox(store, 'q', async () => {}).enqueue('x', 'order', { total: 1 });
-    expect(new Outbox(store, 'q', async () => {}).pending()[0].payload).toEqual({ total: 1 });
   });
 });

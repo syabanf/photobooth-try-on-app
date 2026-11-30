@@ -6,7 +6,7 @@
 // records and patch their state. Storage is IndexedDB (big-store.ts), or localStorage where the
 // browser has no IndexedDB. Pictures (frames, logo, ads) live in IndexedDB through blobs.ts.
 
-import type { KeyValueStore, KeyWrite } from '../account/backend';
+import type { BatchMeta, KeyValueStore, KeyWrite } from '../account/backend';
 import { produce } from './draft';
 import { uuid } from '../uuid';
 import type { ActivityEntry, Branding, OpsState, Preset, Settings } from './model';
@@ -132,6 +132,7 @@ export class OpsStore {
     this.key = `vto:ops:${accountId}`;
     this.rev = kv.getItem(this.revKey);
     this.state = this.load() ?? starter(business, `owner-${accountId}`);
+    kv.onReset?.(() => this.reload());
     if (kv.onRemote) {
       kv.onRemote((writes) => this.patch(writes));
       return;
@@ -322,8 +323,8 @@ export class OpsStore {
     return [...records, ...lists, ...(small ? [[this.key, this.smallDocument(after)] as KeyWrite] : []), ...removed];
   }
 
-  private write(writes: readonly KeyWrite[]): void {
-    if (this.kv.batch) return this.kv.batch(writes);
+  private write(writes: readonly KeyWrite[], meta?: BatchMeta): void {
+    if (this.kv.batch) return this.kv.batch(writes, meta);
     for (const [key, value] of writes) {
       if (value === null) this.kv.removeItem(key);
       else this.kv.setItem(key, value);
@@ -335,7 +336,8 @@ export class OpsStore {
     return () => this.listeners.delete(listener);
   }
 
-  private emit(): void {
+  /** Tells every screen to draw again, also after something outside the state changed, such as role permissions. */
+  emit(): void {
     for (const listener of this.listeners) listener(this.state);
   }
 
@@ -347,7 +349,7 @@ export class OpsStore {
    * Applies a change to a draft of the state, then saves what it touched, logs it and tells every
    * window. A change that throws, or that the device cannot save, leaves the state untouched.
    */
-  update(change: (draft: OpsState) => void, entry?: Omit<ActivityEntry, 'id' | 'at'>): void {
+  update(change: (draft: OpsState) => void, entry?: Omit<ActivityEntry, 'id' | 'at'>, meta?: BatchMeta): void {
     // Another window (the customer screen, a second till) may have written without this store hearing.
     if (this.kv.getItem(this.revKey) !== this.rev) this.reload();
     const before = this.state;
@@ -360,7 +362,7 @@ export class OpsStore {
     });
     const rev = this.id();
     try {
-      this.write([...(this.split ? this.changes(before, after) : this.everything(after)), [this.revKey, rev]]);
+      this.write([...(this.split ? this.changes(before, after) : this.everything(after)), [this.revKey, rev]], meta);
     } catch {
       throw new Error('Penyimpanan perangkat ini penuh, jadi perubahan tidak tersimpan. Kosongkan ruang atau hubungi bantuan sebelum lanjut berjualan.');
     }
