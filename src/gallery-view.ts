@@ -1,6 +1,6 @@
 // The gallery page: every saved snapshot and photobooth sheet, newest first.
 
-import { SHOT_LABELS, deleteShot, isMotion, listShots, type Shot } from './gallery';
+import { SHOT_LABELS, deleteShot, isMotion, listShots, type Shot, type ShotKind } from './gallery';
 import { icon, iconButton } from './icons';
 import { downloadBlob } from './render/overlay';
 
@@ -14,7 +14,26 @@ export interface GalleryHandlers {
 
 export interface GalleryView {
   refresh(): Promise<void>;
+  /** Shows only the shots behind a number on the dashboard; null shows them all. */
+  show(filter: GalleryFilter | null): Promise<void>;
 }
+
+/** The shots behind a dashboard number. Every field narrows; none means all. */
+export interface GalleryFilter {
+  /** What the chip says, such as "Booth Saung, 7 hari terakhir". */
+  label: string;
+  /** Times in milliseconds: from inclusive, to exclusive. */
+  from?: number;
+  to?: number;
+  pointIds?: string[];
+  kinds?: ShotKind[];
+}
+
+const keeps = (shot: Shot, filter: GalleryFilter) =>
+  (filter.from === undefined || shot.createdAt >= filter.from) &&
+  (filter.to === undefined || shot.createdAt < filter.to) &&
+  (!filter.pointIds || filter.pointIds.includes(shot.pointId ?? '')) &&
+  (!filter.kinds || filter.kinds.includes(shot.kind));
 
 const LAYOUT_LABELS = { strip: 'Strip', grid: 'Grid', single: 'Tunggal' } as const;
 
@@ -50,6 +69,7 @@ export function mountGalleryView(handlers: GalleryHandlers): GalleryView {
   const meta = document.querySelector<HTMLElement>('#galleryMeta')!;
   document.querySelector<HTMLButtonElement>('#galleryNewBooth')!.addEventListener('click', handlers.onNewBooth);
   let urls: string[] = [];
+  let filter: GalleryFilter | null = null;
 
   function emptyState(): HTMLElement {
     const empty = document.createElement('div');
@@ -134,14 +154,29 @@ export function mountGalleryView(handlers: GalleryHandlers): GalleryView {
 
   const view: GalleryView = {
     async refresh() {
-      const shots = await listShots();
+      const all = await listShots();
+      const shots = filter ? all.filter((shot) => keeps(shot, filter!)) : all;
       for (const url of urls) URL.revokeObjectURL(url);
       urls = [];
       const sheets = shots.filter((s) => s.kind === 'photobooth').length;
       meta.textContent =
-        shots.length === 0 ? 'Hanya tersimpan di perangkat ini.' : `${shots.length} tersimpan · ${sheets} lembar photobooth`;
-      grid.replaceChildren(...(shots.length ? shots.map(card) : [emptyState()]));
-      handlers.onCount(shots.length);
+        shots.length === 0 ? (filter ? 'Tidak ada foto yang cocok.' : 'Hanya tersimpan di perangkat ini.') : `${shots.length} ${filter ? `dari ${all.length} ` : ''}tersimpan · ${sheets} lembar photobooth`;
+      if (filter) {
+        const chip = document.createElement('span');
+        chip.className = 'drill-chip';
+        const text = document.createElement('span');
+        text.textContent = `Dari Beranda: ${filter.label}`;
+        const clear = iconButton('close', 'Tampilkan semua foto');
+        clear.addEventListener('click', () => void view.show(null));
+        chip.append(text, clear);
+        meta.append(' ', chip);
+      }
+      grid.replaceChildren(...(shots.length ? shots.map(card) : filter ? [] : [emptyState()]));
+      handlers.onCount(all.length);
+    },
+    show(next) {
+      filter = next;
+      return view.refresh();
     },
   };
   return view;

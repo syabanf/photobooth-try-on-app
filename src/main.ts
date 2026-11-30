@@ -28,7 +28,7 @@ import { BackgroundLayer } from './render/background-layer';
 import { StickerLayer, drawStickers, type PlacedSticker } from './stickers';
 import { coverCrop } from './fit';
 import { countByPoint, saveShot } from './gallery';
-import { mountGalleryView } from './gallery-view';
+import { mountGalleryView, type GalleryFilter } from './gallery-view';
 import { mountShareDialog } from './share-dialog';
 import { composeBooth, runBoothSession, shotsFor } from './photobooth';
 import { readStoredKey, storeKey } from './decart-key';
@@ -215,6 +215,8 @@ const booth = mountBoothPanel({
   onClearStickers: () => stickers.clear(),
 });
 
+/** The shots a dashboard number asked for, waiting for the gallery to open. */
+let shotFilter: GalleryFilter | null = null;
 const gallery = mountGalleryView({
   onNewBooth: () => showView('photobooth'),
   onCount: (count) => ui.setGalleryCount(count),
@@ -273,7 +275,11 @@ function showView(view: View): void {
     void loadSegmenter();
     schedulePreview();
   }
-  if (view === 'gallery') void gallery.refresh();
+  // A dashboard number opens the gallery filtered once; any other way in shows every shot.
+  if (view === 'gallery') {
+    void gallery.show(shotFilter);
+    shotFilter = null;
+  }
   if (view === 'sites') void sites?.refresh();
   if (view === 'dashboard') void dashboard?.refresh();
   if (isOpsView(view)) business?.router.show(view);
@@ -1070,6 +1076,10 @@ async function start(): Promise<void> {
     devicePointId: () => sites!.devicePointId(),
     pointLabel: (id) => sites!.pointLabel(id),
     onNavigate: showView,
+    onShots: (filter) => {
+      shotFilter = filter;
+      showView('gallery');
+    },
     onPickPoint: () => sites!.pickDevicePoint(),
     today: () => renderToday(ops, showView),
   });

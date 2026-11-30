@@ -3,7 +3,7 @@
 // Every request after sign-in carries the httpOnly session cookie; the server, never the page,
 // decides who is acting and what they may do.
 
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { createLocalBackend, type KeyWrite } from '../src/account/backend';
 import { AccountError } from '../src/account/model';
 import { checkPin, findApprover, PERMISSIONS, permissionsOf, ROLES, setRoleOverrides, type Permission } from '../src/ops/access';
-import type { Role, Staff } from '../src/ops/model';
+import type { Branding, Role, Staff, Ticket } from '../src/ops/model';
+import { aheadOf, checkIn } from '../src/ops/queue';
 import { AccountTables } from './account-tables';
 import { authorize, type Actor } from './authorize';
 import type { Db } from './db';
@@ -224,7 +225,7 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
       if (!body.writes.some(([key]) => key === `${store.prefix}:rev`)) throw new HttpError(400, 'Perubahan tanpa revisi.');
       const ticket = body.approval ? approvals.get(body.approval) : undefined;
       const approval = ticket && ticket.until > Date.now() ? { approverId: ticket.approverId } : null;
-      const reason = authorize({ prefix: store.prefix, writes: body.writes, before: (key) => store.keys.get(key) ?? null, actor: actorOf(session), approval });
+      const reason = authorize({ prefix: store.prefix, writes: body.writes, before: (key) => store.keys.get(key) ?? null, actor: actorOf(session), approval, voucher: (code) => store.voucher(code) });
       if (reason) throw new HttpError(403, reason);
       if (body.approval) approvals.delete(body.approval);
       const staffBefore = JSON.stringify(store.staff());
@@ -235,6 +236,44 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
       }
       return { rev: store.rev };
     });
+  }
+
+  /**
+   * A guest's own ticket, opened from the QR on it with no sign-in. The token in the link is the
+   * ticket's random id, so only the person holding the ticket can read or check it in.
+   */
+  async function guestTicket(token: string, method: string): Promise<unknown> {
+    const store = records;
+    const key = store && `${store.prefix}:rec:tickets:${token}`;
+    const read = () => {
+      const raw = store && key ? store.keys.get(key) : undefined;
+      if (!raw) throw new HttpError(404, 'Tiket tidak ditemukan. Minta bantuan kasir.');
+      return JSON.parse(raw) as Ticket;
+    };
+    if (method === 'POST') {
+      await recordLock(async () => {
+        const ticket = read();
+        if (ticket.checkedIn) return;
+        let updated: Ticket;
+        try {
+          [updated] = checkIn([ticket], token);
+        } catch (error) {
+          throw new HttpError(409, (error as Error).message);
+        }
+        await store!.apply([[key!, JSON.stringify(updated)], [`${store!.prefix}:rev`, randomUUID()]], 'tamu', 'guest');
+      });
+    }
+    const ticket = read();
+    const booth = ticket.calledBoothId ? ((await db.query('select name from points where id = $1', [ticket.calledBoothId])).rows[0]?.name as string | undefined) : undefined;
+    const branding = (store!.document().branding ?? {}) as Partial<Branding>;
+    return {
+      number: ticket.number,
+      status: ticket.status,
+      checkedIn: ticket.checkedIn,
+      ahead: aheadOf(store!.list<Ticket>('tickets'), ticket.id),
+      booth: booth ?? null,
+      brand: { name: branding.brandName ?? '', accent: branding.accent ?? '', ink: branding.ink ?? '', background: branding.background ?? '', logo: branding.logo ?? '' },
+    };
   }
 
   async function saveBlob(req: IncomingMessage, session: Session): Promise<unknown> {
@@ -255,6 +294,9 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
     if (rpc && method === 'POST') return account(req, res, rpc[1], (await json<{ args?: unknown[] }>(req)).args ?? []);
 
     if (path === '/api/server' && method === 'GET') return { version };
+
+    const guest = /^\/api\/public\/checkin\/([A-Za-z0-9-]{8,64})$/.exec(path);
+    if (guest && (method === 'GET' || method === 'POST')) return guestTicket(guest[1], method);
 
     if (path === '/api/me' && method === 'GET') {
       const session = await signedIn(req);
@@ -344,7 +386,7 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
 
   return {
     async handle(req, res, url) {
-      if (!/^\/api\/(server|account|me|session|approvals|roles|records|events|blobs)\b/.test(url.pathname)) return false;
+      if (!/^\/api\/(server|public|account|me|session|approvals|roles|records|events|blobs)\b/.test(url.pathname)) return false;
       try {
         const result = await route(req, res, url);
         if (result !== undefined) send(res, 200, result);

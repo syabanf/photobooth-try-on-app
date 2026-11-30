@@ -165,6 +165,16 @@ Kadang pelanggan sudah membayar QRIS, tapi pembayarannya tidak masuk otomatis. U
 2. Pelanggan memasukkan kode sesi dari struk kasir, memakai voucher, atau membayar QRIS di layar booth.
 3. Booth menjalankan hitung mundur, memotret, lalu mencetak hasilnya. Pelanggan bisa memindai QR untuk mengambil foto di ponselnya.
 
+### Check-in tamu dari ponsel
+
+Tiket dengan pilihan **Pelanggan sudah di sini** dimatikan (misalnya tamu yang memesan lebih dulu) dicetak dengan QR. Tamu memindai QR itu dengan ponselnya, tanpa perlu masuk akun:
+
+1. Halaman menampilkan nomor tiket dan tombol **Saya sudah di sini, check-in**.
+2. Setelah check-in, halaman menampilkan berapa antrean di depannya.
+3. Saat booth memanggil, halaman berubah sendiri menjadi **Silakan ke Booth …** dalam beberapa detik.
+
+Ponsel tamu harus tersambung ke jaringan venue yang bisa membuka komputer booth.
+
 ### Preset AI dan gerbang
 
 - **Gerbang:** pindai tiket rombongan. Kamera memotret semua wajah dan menyimpannya di tiket itu.
@@ -180,6 +190,8 @@ Kartu **Hari ini** berisi pendapatan, booth yang online, peringatan terbuka, dan
 - Baris **Per cabang** dan **Per booth** membuka pesanan cabang atau booth itu.
 - **Booth online** dan **Peringatan terbuka** membuka halaman Perangkat.
 - **Menunggu di antrean** membuka Antrean.
+
+Di bawahnya ada grafik **hasil foto**. Angka total, kolom per hari, kotak Foto dan Lembar photobooth, serta baris per booth dan per lokasi membuka **Galeri** yang hanya berisi foto itu. Chip **Dari Beranda: …** menyebut saringannya; tekan × untuk melihat semua foto lagi.
 
 ### Laporan
 
@@ -276,6 +288,7 @@ docker compose exec -T db pg_restore -U booth -d dusunbambu --clean --if-exists 
 | "Tidak tersambung ke server booth" | Perangkat tidak bisa menghubungi komputer booth. Penjualan terakhir **belum** tersimpan. | Periksa Wi-Fi dan pastikan komputer booth menyala, lalu ulangi penjualan. |
 | "Data berubah di perangkat lain. Ulangi langkah ini." | Perangkat lain menyimpan lebih dulu. Layar sudah memuat data terbaru. | Ulangi langkah yang tadi. |
 | "Anda tidak punya izin untuk tindakan ini." | Peran orang di perangkat ini tidak mengizinkannya. | Minta orang yang berwenang, atau **Ganti pengguna**. |
+| "Harga … tidak sesuai daftar harga" atau "Total … tidak sesuai" | Harga di perangkat ini berbeda dengan daftar harga di server, misalnya karena pemilik baru mengubah harga. | Muat ulang halaman, lalu ulangi penjualan. |
 | "Buka shift sebelum berjualan." | Belum ada shift terbuka di cabang ini. | Buka shift di halaman Kasir. |
 | "PIN salah 5 kali…" | Isian PIN di perangkat ini dijeda. | Tunggu 5 menit. |
 | "Server booth sudah memakai versi baru…" | Aplikasi di komputer booth baru diperbarui. | Muat ulang halaman. |

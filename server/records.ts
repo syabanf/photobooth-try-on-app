@@ -5,6 +5,7 @@
 // them in one request and a save is checked without a round trip to Postgres.
 
 import type { KeyWrite } from '../src/account/backend';
+import type { Voucher } from '../src/ops/model';
 import { parseKey } from './authorize';
 import type { Db, Query } from './db';
 
@@ -43,8 +44,24 @@ export class RecordStore {
 
   /** The small document's staff list: who works here, with role and PIN. */
   staff(): { id: string; name: string; role: string; active: boolean; pinHash: string; pinSalt: string }[] {
+    return (this.document().staff as []) ?? [];
+  }
+
+  /** Every saved record of one list, in no particular order. */
+  list<T>(field: string): T[] {
+    const start = `${this.prefix}:rec:${field}:`;
+    return [...this.keys].filter(([key]) => key.startsWith(start)).map(([, value]) => JSON.parse(value) as T);
+  }
+
+  /** A voucher by its code. Codes are unique per workspace. */
+  voucher(code: string): Voucher | null {
+    return this.list<Voucher>('vouchers').find((voucher) => voucher.code === code) ?? null;
+  }
+
+  /** The small document: settings, catalog, staff and branding. */
+  document(): Record<string, unknown> {
     const raw = this.keys.get(this.prefix);
-    return raw ? ((JSON.parse(raw) as { staff?: [] }).staff ?? []) : [];
+    return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
   }
 
   onChange(listener: (change: Change) => void): () => void {

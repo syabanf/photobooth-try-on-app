@@ -5,6 +5,8 @@
 
 import type { KeyWrite } from '../src/account/backend';
 import type { Permission } from '../src/ops/access';
+import type { Order, Refund, Voucher } from '../src/ops/model';
+import { orderProblem, refundProblem, same, type Catalog } from './pricing';
 
 /** How a key from the app maps onto the database. */
 export type ParsedKey =
@@ -41,6 +43,8 @@ export interface Check {
   actor: Actor;
   /** A supervisor's PIN check from /api/approvals that came with this change. */
   approval: { approverId: string } | null;
+  /** A voucher by its code, as saved before this change. */
+  voucher?(code: string): Voucher | null;
 }
 
 /** Each kind of change the app logs, and who may make it. "free": anyone signed in. */
@@ -140,18 +144,9 @@ const FIELDS: Record<string, Permission | 'free'> = {
 const KEPT = new Set(['orders', 'refunds', 'shifts']);
 
 const parse = (value: string | null): Record<string, unknown> | null => (value === null ? null : (JSON.parse(value) as Record<string, unknown>));
-/** Equal values, whatever order their keys come in: Postgres jsonb sorts keys its own way. */
-function same(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
-  const left = a as Record<string, unknown>;
-  const right = b as Record<string, unknown>;
-  const keys = Object.keys(left);
-  return keys.length === Object.keys(right).length && keys.every((key) => key in right && same(left[key], right[key]));
-}
 
 /** Null when the change may land; otherwise why not, in words for the person at the screen. */
-export function authorize({ prefix, writes, before, actor, approval }: Check): string | null {
+export function authorize({ prefix, writes, before, actor, approval, voucher = () => null }: Check): string | null {
   const may = (permission: Permission) => actor.permissions.has(permission);
   const records: { field: string; id: string; old: Record<string, unknown> | null; now: Record<string, unknown> | null }[] = [];
   let doc: { old: Record<string, unknown>; now: Record<string, unknown> } | null = null;
@@ -223,6 +218,27 @@ export function authorize({ prefix, writes, before, actor, approval }: Check): s
       // A booth or kiosk redeeming a code only counts it as used.
       const rest = (value: Record<string, unknown>) => ({ ...value, uses: 0 });
       if (!old || !same(rest(old), rest(now))) return 'Hanya pengelola voucher yang bisa mengubah voucher.';
+    }
+  }
+  // The money must add up from the catalog the server holds, as this change leaves it.
+  const catalog = (doc?.now ?? parse(before(prefix)) ?? {}) as Catalog;
+  const ordersNow = new Map(records.filter((entry) => entry.field === 'orders').map((entry) => [entry.id, entry]));
+  const orderOf = (id: string) => ordersNow.get(id) ?? { now: parse(before(`${prefix}:rec:orders:${id}`)), old: parse(before(`${prefix}:rec:orders:${id}`)) };
+  const vouchersNow = records.filter((entry) => entry.field === 'vouchers' && entry.now).map((entry) => entry.now as unknown as Voucher);
+  const voucherNamed = (code: string) => vouchersNow.find((entry) => entry.code === code) ?? voucher(code);
+
+  for (const { field, old, now } of records) {
+    if (field === 'orders' && now) {
+      const order = now as unknown as Order;
+      if (!old && order.channel === 'cashier' && order.staffId !== actor.id) return 'Pesanan kasir harus atas nama orang yang berjualan.';
+      const problem = orderProblem(order, old as unknown as Order | null, catalog, voucherNamed);
+      if (problem) return problem;
+    }
+    if (field === 'refunds' && now && !old) {
+      const refund = now as unknown as Refund;
+      const target = orderOf(refund.orderId);
+      const problem = refundProblem(refund, target.now as unknown as Order | null, target.old as unknown as Order | null);
+      if (problem) return problem;
     }
   }
   return null;

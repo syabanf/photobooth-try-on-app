@@ -9,6 +9,15 @@ const actor = (role: Role, id = role) => ({ id, permissions: new Set<Permission>
 const activity = (kind: string, staffId: string | null, id = 'a1'): KeyWrite => [`${P}:rec:activity:${id}`, JSON.stringify({ id, at: 1, kind, message: kind, staffId, branchId: null })];
 const doc = (fields: Record<string, unknown>) => JSON.stringify({ format: 2, counters: { order: 0 }, settings: { queuePrefix: 'A' }, staff: [{ id: 'cashier', name: 'Budi' }], products: [{ id: 'mug', stock: 3, price: 10 }], ...fields });
 
+/** A till order for one mug at the catalog price of 10. */
+const order = (over: Record<string, unknown> = {}, line: Record<string, unknown> = {}) => ({
+  id: 'o1', number: 'INV-1', channel: 'cashier', branchId: 'b', boothId: null, staffId: 'cashier', shiftId: null, presetId: null, voucherCode: null,
+  lines: [{ id: 'l1', kind: 'merch', refId: 'mug', label: 'Mug', unitPrice: 10, qty: 1, discount: 0, refunded: false, ...line }],
+  subtotal: 10, discount: 0, total: 10, payments: [], status: 'open', sessionVouchers: [], ticketNumbers: [], customerEmail: '', createdAt: 1, ...over,
+});
+const paid = (over: Record<string, unknown> = {}, line: Record<string, unknown> = {}) => order({ status: 'paid', payments: [{ id: 'p1', method: 'cash', amount: 10, status: 'paid' }], ...over }, line);
+const save = (value: unknown): KeyWrite => [`${P}:rec:orders:o1`, JSON.stringify(value)];
+
 function check(writes: KeyWrite[], role: Role, extra: Partial<Check> = {}, before: Record<string, string> = {}): string | null {
   return authorize({ prefix: P, writes, before: (key) => before[key] ?? (key === P ? doc({}) : null), actor: actor(role), approval: null, ...extra });
 }
@@ -35,7 +44,7 @@ describe('authorize', () => {
   });
 
   it('lets a cashier sell and stops them changing prices or staff', () => {
-    const sale: KeyWrite[] = [[`${P}:rec:orders:o1`, JSON.stringify({ id: 'o1', channel: 'cashier' })], [P, doc({ counters: { order: 1 } })]];
+    const sale: KeyWrite[] = [save(order()), [P, doc({ counters: { order: 1 } })]];
     expect(check(sale, 'cashier')).toBeNull();
     expect(check(sale, 'operator')).toMatch('izin berjualan');
     expect(check([[P, doc({ settings: { queuePrefix: 'B' } })], activity('settings.save', 'cashier')], 'cashier')).toMatch('tidak punya izin');
@@ -45,7 +54,7 @@ describe('authorize', () => {
 
   it('treats a document saved back with its keys in another order as unchanged', () => {
     const reordered = JSON.stringify({ settings: { queuePrefix: 'A' }, products: [{ price: 10, stock: 3, id: 'mug' }], staff: [{ name: 'Budi', id: 'cashier' }], counters: { order: 1 }, format: 2 });
-    expect(check([[`${P}:rec:orders:o1`, JSON.stringify({ id: 'o1', channel: 'cashier' })], [P, reordered]], 'cashier')).toBeNull();
+    expect(check([save(order()), [P, reordered]], 'cashier')).toBeNull();
   });
 
   it('lets anyone fill in their own name at sign-in, nobody else’s', () => {
@@ -60,11 +69,42 @@ describe('authorize', () => {
   });
 
   it('takes a refund only with the PIN approval of the supervisor it names', () => {
-    const refund: KeyWrite[] = [[`${P}:rec:refunds:r1`, JSON.stringify({ id: 'r1', supervisorId: 'sari', amount: 35_000 })], activity('order.refund', 'cashier')];
-    expect(check(refund, 'cashier')).toMatch('PIN supervisor');
-    expect(check(refund, 'cashier', { approval: { approverId: 'dimas' } })).toMatch('PIN supervisor');
-    expect(check(refund, 'cashier', { approval: { approverId: 'sari' } })).toBeNull();
+    const sold = { [`${P}:rec:orders:o1`]: JSON.stringify(paid()) };
+    const refund: KeyWrite[] = [[`${P}:rec:refunds:r1`, JSON.stringify({ id: 'r1', orderId: 'o1', lineId: 'l1', supervisorId: 'sari', amount: 10 })], save(paid({}, { refunded: true })), activity('order.refund', 'cashier')];
+    expect(check(refund, 'cashier', {}, sold)).toMatch('PIN supervisor');
+    expect(check(refund, 'cashier', { approval: { approverId: 'dimas' } }, sold)).toMatch('PIN supervisor');
+    expect(check(refund, 'cashier', { approval: { approverId: 'sari' } }, sold)).toBeNull();
     expect(check([[`${P}:rec:refunds:r1`, JSON.stringify({ id: 'r1', supervisorId: 'sari' })]], 'owner', { approval: { approverId: 'sari' } })).toMatch('dicatat sebagai refund');
+  });
+
+  it('prices a new order again from the catalog, its preset and its voucher', () => {
+    expect(check([save(order({}, { unitPrice: 1 }))], 'cashier')).toMatch('tidak sesuai daftar harga');
+    expect(check([save(order({ total: 5 }))], 'cashier')).toMatch('tidak sesuai harga');
+    expect(check([save(order({ staffId: 'wulan' }))], 'cashier')).toMatch('atas nama orang yang berjualan');
+    expect(check([save(order({ voucherCode: 'NGARANG' }))], 'cashier')).toMatch('Voucher NGARANG tidak ada');
+    const pelajar = { id: 'v1', code: 'PELAJAR', kind: 'percent', value: 15 } as never;
+    expect(check([save(order({ voucherCode: 'PELAJAR' }))], 'cashier', { voucher: (code) => (code === 'PELAJAR' ? pelajar : null) })).toBeNull();
+    // A preset the catalog does not hold, and one it does.
+    expect(check([save(order({ presetId: 'free', discount: 10, total: 0, staffId: 'supervisor' }, { discount: 10 }))], 'supervisor')).toMatch('Preset diskon itu tidak ada');
+    const withPreset = { [P]: doc({ presets: [{ id: 'half', name: 'Setengah', kind: 'percent', value: 50 }] }) };
+    expect(check([save(order({ presetId: 'half', discount: 5, total: 5, staffId: 'supervisor' }, { discount: 5 }))], 'supervisor', {}, withPreset)).toBeNull();
+    expect(check([save(order({ presetId: 'half', discount: 9, total: 1, staffId: 'supervisor' }, { discount: 9 }))], 'supervisor', {}, withPreset)).toMatch('tidak sesuai harga');
+  });
+
+  it('keeps a saved order as it was sold, and never takes more than its total', () => {
+    const before = { [`${P}:rec:orders:o1`]: JSON.stringify(order()) };
+    expect(check([save(paid())], 'cashier', {}, before)).toBeNull();
+    expect(check([save(order({ total: 1, subtotal: 1 }, { unitPrice: 1 }))], 'cashier', {}, before)).toMatch('tidak bisa diubah');
+    expect(check([save(order({ payments: [{ id: 'p1', method: 'cash', amount: 50, status: 'paid' }] }))], 'cashier', {}, before)).toMatch('melebihi');
+  });
+
+  it('refunds exactly what a line took, once', () => {
+    const sold = { [`${P}:rec:orders:o1`]: JSON.stringify(paid()) };
+    const refund = (amount: number): KeyWrite => [`${P}:rec:refunds:r1`, JSON.stringify({ id: 'r1', orderId: 'o1', lineId: 'l1', supervisorId: 'sari', amount })];
+    const approved = { approval: { approverId: 'sari' } };
+    expect(check([refund(500), save(paid({}, { refunded: true })), activity('order.refund', 'cashier')], 'cashier', approved, sold)).toMatch('Nilai refund harus 10');
+    const already = { [`${P}:rec:orders:o1`]: JSON.stringify(paid({}, { refunded: true })) };
+    expect(check([refund(10), activity('order.refund', 'cashier')], 'cashier', approved, already)).toMatch('sudah di-refund');
   });
 
   it('keeps the money trail: no deleting orders, refunds or shifts, no rewriting history', () => {

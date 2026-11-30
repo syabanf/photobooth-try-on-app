@@ -2,10 +2,11 @@
 
 import type { AccountBackend } from './account/backend';
 import type { Location, Point, Sites } from './account/model';
-import { percentChange, summarize, type DayCount, type Ranked, type Summary } from './dashboard-stats';
+import { dayStarts, percentChange, summarize, type DayCount, type Ranked, type Summary } from './dashboard-stats';
 import { actionButton, el, stat } from './dom';
 import { SHOT_LABELS, listShots, type Shot } from './gallery';
-import { shotMedia } from './gallery-view';
+import { shotMedia, type GalleryFilter } from './gallery-view';
+import { drillable } from './ops/ui/kit';
 import { icon, type IconName } from './icons';
 import { readStored, segmented, writeStored, type View } from './ui';
 
@@ -13,6 +14,8 @@ export interface DashboardHandlers {
   devicePointId(): string | null;
   pointLabel(id: string | null | undefined): string | null;
   onNavigate(view: View): void;
+  /** Opens the gallery on the shots behind a number. */
+  onShots(filter: GalleryFilter): void;
   onPickPoint(): void;
   /** The business card: today's revenue, booths online, alerts, queue. */
   today(): HTMLElement;
@@ -36,7 +39,7 @@ function niceMax(value: number): number {
 }
 
 /** Captures per day as columns. Today takes the accent; every column shows its value on hover or focus. */
-function dayChart(days: DayCount[]): HTMLElement {
+function dayChart(days: DayCount[], onDay: (day: DayCount) => void): HTMLElement {
   const top = niceMax(Math.max(...days.map((day) => day.count)));
   const chart = el('div', 'day-chart');
   const plot = el('div', 'chart-plot');
@@ -68,6 +71,7 @@ function dayChart(days: DayCount[]): HTMLElement {
     column.addEventListener('focus', show);
     column.addEventListener('pointerleave', () => (tip.hidden = true));
     column.addEventListener('blur', () => (tip.hidden = true));
+    if (day.count) drillable(column, () => onDay(day), label);
     columns.append(column);
   });
   plot.append(columns, tip);
@@ -96,7 +100,7 @@ function dayChart(days: DayCount[]): HTMLElement {
 }
 
 /** A ranked list with a bar per row: the busiest first, the value at the bar's tip. */
-function rankList<T>(entries: Ranked<T>[], name: (item: T) => string, meta: (item: T) => string): HTMLElement[] {
+function rankList<T>(entries: Ranked<T>[], name: (item: T) => string, meta: (item: T) => string, open: (item: T) => void): HTMLElement[] {
   const top = Math.max(1, ...entries.map((entry) => entry.count));
   return entries.map(({ item, count }) => {
     const row = el('div', 'rank-row');
@@ -108,7 +112,7 @@ function rankList<T>(entries: Ranked<T>[], name: (item: T) => string, meta: (ite
     bar.style.width = `${(count / top) * 100}%`;
     track.append(bar);
     row.append(text, el('span', 'rank-value', count.toLocaleString('id-ID')), track);
-    return row;
+    return count ? drillable(row, () => open(item), row.title) : row;
   });
 }
 
@@ -130,6 +134,10 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
     void view.refresh();
   });
   $('#dashOpenGallery').addEventListener('click', () => handlers.onNavigate('gallery'));
+  /** The shots of the chosen period behind a number, narrowed by `extra`. */
+  const period = () => ({ from: dayStarts(days, Date.now())[0] });
+  const open = (label: string, extra: Omit<GalleryFilter, 'label'> = {}) => handlers.onShots({ ...period(), ...extra, label: `${label}, ${days} hari terakhir` });
+  drillable($<HTMLElement>('#dashTotal'), () => open('Semua hasil foto'), 'Semua hasil foto');
 
   function renderHero(summary: Summary): void {
     $('#dashPeriodLabel').textContent = `Hasil foto · ${days} hari terakhir`;
@@ -145,7 +153,9 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
       if (change !== 0) delta.append(icon(change > 0 ? 'up' : 'down'));
       delta.append(`${change > 0 ? '+' : ''}${change}% dibanding ${days} hari sebelumnya`);
     }
-    $('#dashChart').replaceChildren(dayChart(summary.days));
+    $('#dashChart').replaceChildren(
+      dayChart(summary.days, (day) => handlers.onShots({ label: dayLabel(day.day, { weekday: 'long', day: 'numeric', month: 'long' }), from: day.day, to: day.day + 86_400_000 })),
+    );
   }
 
   function renderAttention(summary: Summary, sites: Sites): void {
@@ -196,10 +206,10 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
   function renderStats(summary: Summary, sites: Sites): void {
     const active = sites.points.filter((point) => point.active).length;
     $('#dashStats').replaceChildren(
-      stat('Foto', summary.snapshots.toLocaleString('id-ID'), `dalam ${days} hari`, 'camera', 'soft'),
-      stat('Lembar photobooth', summary.sheets.toLocaleString('id-ID'), `dalam ${days} hari`, 'aperture', 'soft'),
-      stat('Booth aktif', String(active), `dari ${sites.points.length} booth`, 'point', 'soft'),
-      stat('Lokasi', String(sites.locations.length), 'tempat usaha', 'pin', 'soft'),
+      drillable(stat('Foto', summary.snapshots.toLocaleString('id-ID'), `dalam ${days} hari`, 'camera', 'soft'), () => open('Foto', { kinds: ['snapshot'] }), 'Foto'),
+      drillable(stat('Lembar photobooth', summary.sheets.toLocaleString('id-ID'), `dalam ${days} hari`, 'aperture', 'soft'), () => open('Lembar photobooth', { kinds: ['photobooth'] }), 'Lembar photobooth'),
+      drillable(stat('Booth aktif', String(active), `dari ${sites.points.length} booth`, 'point', 'soft'), () => handlers.onNavigate('sites'), 'Booth aktif'),
+      drillable(stat('Lokasi', String(sites.locations.length), 'tempat usaha', 'pin', 'soft'), () => handlers.onNavigate('sites'), 'Lokasi'),
     );
   }
 
@@ -212,13 +222,19 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
             summary.points.slice(0, 6),
             (point) => point.name,
             (point) => `${locationName(point)} · ${point.code}${point.active ? '' : ' · dijeda'}`,
+            (point) => open(point.name, { pointIds: [point.id] }),
           )
         : [emptyNote('Tambahkan booth di halaman Lokasi dan booth untuk melihat peringkatnya di sini.')]),
     );
     const pointsIn = (location: Location) => sites.points.filter((point) => point.locationId === location.id).length;
     $('#dashLocations').replaceChildren(
       ...(summary.locations.length
-        ? rankList(summary.locations, (location) => location.name, (location) => `${location.city} · ${amount(pointsIn(location), 'booth')}`)
+        ? rankList(
+            summary.locations,
+            (location) => location.name,
+            (location) => `${location.city} · ${amount(pointsIn(location), 'booth')}`,
+            (location) => open(location.name, { pointIds: sites.points.filter((point) => point.locationId === location.id).map((point) => point.id) }),
+          )
         : [emptyNote('Belum ada lokasi.')]),
     );
   }

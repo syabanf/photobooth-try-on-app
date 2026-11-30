@@ -15,12 +15,18 @@ import { OpsStore } from './ops/store';
 import { displayRoute } from './ops/ui/display-route';
 import { guardDisplay } from './ops/ui/display-guard';
 import { renderDisplay } from './ops/ui/displays';
+import { renderGuestCheckIn } from './ops/ui/guest-checkin';
 
 export async function startDisplay(): Promise<boolean> {
   const route = displayRoute(location.hash);
   if (!route) return false;
   if (route.kind === 'gallery' && await renderRemoteGallery(route.id)) return true;
   const onServer = await hasServer();
+  // A guest's phone opens its ticket with no sign-in; the booth server answers for that ticket only.
+  if (onServer && route.kind === 'checkin') {
+    renderGuestCheckIn(route.id);
+    return true;
+  }
   const backend = onServer ? createServerBackend() : createLocalBackend(browserStore());
   const account = (await backend.current()) ?? (await backend.business());
   if (!account) {
