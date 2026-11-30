@@ -66,7 +66,22 @@ export interface Column<T> {
   cell(row: T): Node | string;
 }
 
-/** A data table in a scroll box, with an empty line when there are no rows. */
+/** What a person typed or picked to narrow a table, kept so a redraw from new data keeps it. */
+interface TableFilter {
+  query: string;
+  /** Column label → the value picked in its dropdown. */
+  picked: Record<string, string>;
+}
+const tableFilters = new Map<string, TableFilter>();
+/** Tables shorter than this show every row without tools. */
+const FILTER_FROM = 6;
+/** A column gets a dropdown when it has at most this many different values, such as status or method. */
+const PICK_UP_TO = 12;
+
+/**
+ * A data table in a scroll box, with an empty line when there are no rows. From six rows on, a
+ * search box narrows it by any cell, and each column with a few repeated values gets a dropdown.
+ */
 export function table<T>(columns: Column<T>[], rows: readonly T[], options: { empty?: string; onRow?: (row: T) => void } = {}): HTMLElement {
   const wrap = el('div', 'table-wrap ops-table');
   const tableEl = el('table', 'data-table');
@@ -77,12 +92,17 @@ export function table<T>(columns: Column<T>[], rows: readonly T[], options: { em
     head.append(th);
   }
   const body = tableEl.createTBody();
-  if (rows.length === 0) {
-    const cell = body.insertRow().insertCell();
+  const emptyRow = (text: string) => {
+    const tr = body.insertRow();
+    const cell = tr.insertCell();
     cell.colSpan = columns.length;
     cell.className = 'cell-empty';
-    cell.textContent = options.empty ?? 'Belum ada data.';
-  }
+    cell.textContent = text;
+    return tr;
+  };
+  if (rows.length === 0) emptyRow(options.empty ?? 'Belum ada data.');
+  /** Each row's element and the text of its cells, for filtering without drawing again. */
+  const drawn: { tr: HTMLTableRowElement; texts: string[] }[] = [];
   for (const row of rows) {
     const tr = body.insertRow();
     if (options.onRow) {
@@ -91,14 +111,85 @@ export function table<T>(columns: Column<T>[], rows: readonly T[], options: { em
         if (!(event.target as Element).closest('button, a, input, select')) options.onRow!(row);
       });
     }
+    const texts: string[] = [];
     for (const column of columns) {
       const td = tr.insertCell();
       if (column.className) td.className = column.className;
-      td.append(column.cell(row));
+      const content = column.cell(row);
+      td.append(content);
+      texts.push((typeof content === 'string' ? content : (content.textContent ?? '')).trim());
     }
+    drawn.push({ tr, texts });
   }
+  if (rows.length >= FILTER_FROM) wrap.append(tableTools(columns.map((column) => column.label), drawn, () => emptyRow('Tidak ada baris yang cocok dengan saringan.')));
   wrap.append(tableEl);
   return wrap;
+}
+
+function tableTools(labels: string[], drawn: { tr: HTMLTableRowElement; texts: string[] }[], noMatch: () => HTMLTableRowElement): HTMLElement {
+  const key = labels.join('|');
+  const filter = tableFilters.get(key) ?? { query: '', picked: {} };
+  tableFilters.set(key, filter);
+  const tools = el('div', 'table-tools');
+  const search = el('input', 'input table-search');
+  search.type = 'search';
+  search.placeholder = 'Saring tabel ini';
+  search.setAttribute('aria-label', 'Saring tabel ini');
+  search.value = filter.query;
+  tools.append(search);
+
+  const picks: { at: number; select: HTMLSelectElement }[] = [];
+  labels.forEach((label, at) => {
+    const values = [...new Set(drawn.map((entry) => entry.texts[at]).filter(Boolean))];
+    // A column of mostly different values (numbers, times, names of orders) is for the search box.
+    if (values.length < 2 || values.length > PICK_UP_TO || values.length === drawn.length) return;
+    const select = el('select', 'input select table-pick');
+    select.setAttribute('aria-label', `Saring ${label}`);
+    select.add(new Option(`Semua ${label.toLowerCase()}`, ''));
+    for (const value of values.sort((a, b) => a.localeCompare(b, 'id'))) select.add(new Option(value, value, false, value === filter.picked[label]));
+    if (!values.includes(filter.picked[label] ?? '')) delete filter.picked[label];
+    picks.push({ at, select });
+    tools.append(select);
+    select.addEventListener('change', () => {
+      if (select.value) filter.picked[label] = select.value;
+      else delete filter.picked[label];
+      apply();
+    });
+  });
+
+  const count = el('span', 'table-count');
+  const clear = actionButton('Hapus saringan', 'btn btn-ghost btn-sm');
+  clear.addEventListener('click', () => {
+    filter.query = '';
+    filter.picked = {};
+    search.value = '';
+    for (const { select } of picks) select.value = '';
+    apply();
+  });
+  tools.append(count, clear);
+
+  let none: HTMLTableRowElement | null = null;
+  function apply(): void {
+    const words = filter.query.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const { tr, texts } of drawn) {
+      const line = texts.join(' ').toLowerCase();
+      const keep = words.every((word) => line.includes(word)) && picks.every(({ at, select }) => !select.value || texts[at] === select.value);
+      tr.hidden = !keep;
+      if (keep) shown += 1;
+    }
+    const narrowed = shown < drawn.length;
+    count.textContent = narrowed ? `${shown.toLocaleString('id-ID')} dari ${drawn.length.toLocaleString('id-ID')} baris` : `${drawn.length.toLocaleString('id-ID')} baris`;
+    clear.hidden = !filter.query && picks.every(({ select }) => !select.value);
+    if (shown === 0 && !none) none = noMatch();
+    if (none) none.hidden = shown > 0;
+  }
+  search.addEventListener('input', () => {
+    filter.query = search.value;
+    apply();
+  });
+  apply();
+  return tools;
 }
 
 /** A row of pill buttons. */

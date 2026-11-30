@@ -2,6 +2,8 @@
 
 The photobooth, gate, queue and till of one venue, Dusun Bambu. It is built for this business alone: one owner, one team, no sign-up for other businesses and no trial. The browser app opens the webcam and places glasses, hats, and clothing on the person in frame, one item per category worn together. A photobooth takes timed runs of shots with a swapped background and stickers, and prints them as one sheet. Everything you capture lands in an on-device gallery. Tracking runs on-device with MediaPipe Tasks Vision. The optional local photo server lets customers open booth-session files from a phone on the same network.
 
+Panduan pemakaian untuk pemilik dan tim, dalam Bahasa Indonesia: [docs/PANDUAN.md](docs/PANDUAN.md).
+
 ## Run
 
 ```bash

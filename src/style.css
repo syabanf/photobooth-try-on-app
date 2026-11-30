@@ -7065,3 +7065,31 @@ body.display-mode {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------- table filters: a search box and a dropdown per repeated column ---------- */
+.table-tools {
+  /* Stays in view while a wide table scrolls sideways under it. */
+  position: sticky;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.table-tools .table-search {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.table-tools .table-pick {
+  flex: 0 1 180px;
+  min-width: 0;
+}
+.table-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
