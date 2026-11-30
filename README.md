@@ -11,6 +11,30 @@ pnpm dev
 
 Open http://localhost:5173 and allow the camera. The `predev` step copies the MediaPipe wasm runtime into `public/wasm` so it is served from the same origin. The camera API needs `localhost` or HTTPS.
 
+### Database, roles and sample data
+
+With `DATABASE_URL` set, the booth server keeps Dusun Bambu's records in PostgreSQL and every device (tills, booths, kiosk, TV) works on the same data. Without it the app keeps everything in the browser, as earlier builds did.
+
+```bash
+docker run -d --name db-dev -p 127.0.0.1:54329:5432 -e POSTGRES_USER=booth -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=dusunbambu postgres:16
+pnpm build:server
+DATABASE_URL=postgres://booth:dev@127.0.0.1:54329/dusunbambu pnpm db:seed
+DATABASE_URL=postgres://booth:dev@127.0.0.1:54329/dusunbambu pnpm dev
+```
+
+`pnpm db:seed` creates an account for each role (owner, admin, supervisor, two cashiers, two booth operators) and 30 days of business: about 1,000 orders, shifts, refunds, vouchers, booth sessions and queue tickets. It runs the app's own rules on a simulated clock with a fixed random seed, so the numbers add up and come out the same every time. `pnpm db:reset` empties the database first. Both refuse to run with `NODE_ENV=production`. The test passwords and PINs are in `server/seed/accounts.md`.
+
+How it fits together:
+
+- The browser still runs the business rules (`src/ops/ops.ts`) and sends each change as the records it touched to `POST /api/records`. `src/ops/server-store.ts` is that store.
+- The server (`server/`) checks the change against the person's role in `server/authorize.ts` (tested in `server/authorize.test.ts`). A cashier can sell but cannot change prices, staff or roles, even by calling the API by hand. Orders, refunds and shifts can never be deleted, and history cannot be rewritten.
+- The server refuses a change built on an old revision, so two tills cannot overwrite each other, and writes it in one Postgres transaction. Other devices hear it over `GET /api/events`.
+- A sale, refund or shift close shows success only after the database confirms it. A refused change puts the screen back to what the server holds and says why.
+- Sessions are httpOnly cookies. Switching the person on a device and supervisor approvals check the PIN on the server, five tries then a five-minute pause per device. A refund needs a single-use approval token from the supervisor it names.
+- Role permissions live in the `roles` and `role_permissions` tables; the Roles page writes there.
+- Logos, frames, ads and face photos go to `/api/blobs`, so the kiosk and TV on other devices show them.
+- Views `v_orders`, `v_payments` and `v_refunds` let the owner read the data in psql or DBeaver without unpacking JSON. `activity_log` keeps every activity entry, past the newest 2,000 the app holds.
+
 ### Customer photo QR on a booth network
 
 The Vite development server keeps photos in its browser only. To let a customer's phone open the QR, build and run the bundled local photo server on the booth computer:
@@ -101,7 +125,7 @@ The rail on tablets and desktops holds every page: Dashboard, then each group un
 - **DSLR by IP address** (Devices → Cameras → **Set up**): pick how the camera connects, type its IP address, and **Test connection** reads the model and battery and shows a live view frame. Two ways in: **Canon over Wi-Fi or LAN** through CCAPI, which Canon bodies such as the EOS R series, 90D and M50 Mark II carry once activated with Canon's free tool (port 8080), and **DSLR over USB** through digiCamControl's web server on a Windows PC, for Canon and Nikon (port 5513). Then choose what the booth uses it for: live view as the preview, photos from the DSLR at full resolution, the preview and capture profiles sent to the body, focus before each shot, and the battery on Devices with a low-battery alert. Anything the camera cannot do stays off. GIF and video still record the live view. When a DSLR shot fails, the booth uses the preview frame and tells staff why. Cameras send no CORS headers, so the page reaches them through `/api/camera/<ip>:<port>/…` on the booth server (`scripts/camera-proxy.mjs`, in both `pnpm serve` and `pnpm dev`); it answers only the booth computer itself and forwards only to private network addresses. `node scripts/fake-ccapi.mjs` runs a simulated Canon on port 8080 (`PORT=` to change it) for trying the setup without a camera.
 - **Behind-the-scenes camera:** pick a second camera per booth, and every session records a BTS clip from it, saved with the session.
 - **Printing:** sizes 2R, 3R, 4R, 5R, 6R, 8R, A4, A3, panoramic and custom. A booth can have several printers, and one printer can serve several booths. Each job goes to a working printer at that booth that takes the size and has paper, the fullest first. Printing uses the browser's print queue with the page size set, so Chrome started with `--kiosk-printing` prints without a dialog. Customers can buy extra prints before the session (on the pay step) or after it (Buy prints, by QRIS).
-- **Offline queue:** every sale, session, refund and shift is written to a local outbox first and only leaves when the cloud acknowledges it, in order, with exponential backoff. A reconnect or "Sync now" retries at once. Devices → Sync has a "Simulate offline" switch to try it.
+- **Saved means saved:** with the booth server, a sale, session, refund or shift counts once the database confirms it. When the server cannot be reached the screen says so and the sale waits; nothing piles up unsent on one device. Devices → Server shows the connection, the last save and the server's version.
 - **Idle-screen ads:** upload images or clips in Settings and switch them on; a booth waiting on its start screen plays them after the idle time, and a tap returns to the start.
 
 ### Payments
@@ -144,10 +168,10 @@ The rail on tablets and desktops holds every page: Dashboard, then each group un
 
 ### Cloud dashboard
 
-- **Dashboard:** today's revenue per branch and booth, booths online, open alerts, the queue and items waiting to sync, above the capture charts.
-- **Transactions:** orders with per-line refunds, booth sessions, refunds, shifts with their slips, and the activity log of every sale, refund, voucher, shift, alert and setting change.
+- **Dashboard:** today's revenue per branch and booth, booths online, open alerts and the queue, above the capture charts. Every number opens what is behind it: revenue opens today's paid orders, a branch or booth row its own orders, alerts and booth status the Devices tabs.
+- **Transactions:** orders with per-line refunds, booth sessions, refunds, shifts with their slips, and the activity log of every sale, refund, voucher, shift, alert and setting change, with a date range. A number clicked on the dashboard or in a report lands here filtered, with a "Dari laporan" chip naming the filter and the total it covers.
 - **Frames:** upload a PNG with transparent windows. Smart Frame finds each window and the shots fill them in reading order. Frames have categories and session counts.
-- **Reports** (Sales and reports → Reports): one date range (Today, 7 days, 30 days, This month or custom dates) for ten tabs, and one set of filters under it: location, booth (or the till), channel (till, or booth and kiosk) and cashier, plus **Compare with** the period just before, the same dates a year earlier, or nothing. **Summary** opens first: net revenue, paid orders, the average order, sessions, extra prints, and discounts and refunds, each with its change against the compared period, and a day-by-day chart of net revenue, orders or sessions with the compared period's matching days drawn as marks. Sales (by group), Products, Payments and Cashiers open with a bar per group, a thin bar under it for the compared period, and the change in percent; grouped by day, they show the day chart instead. **Sales** groups revenue by day, branch, booth, shift, frame or mode. **Products** splits it into photo sessions, AI presets (booth panel and kiosk), extra prints, reprints and merchandise with each one's share of net, refunds landing on the line given back, plus the ten best sellers. **Payments** shows each method, day, branch, booth or shift with the count, gross, processing fees, refunds and net. **Cash** lists each shift's drawer: opening cash, cash in, cash refunds, expected, counted and the difference. **Busy hours** maps paid orders (or revenue) by weekday and hour, 09.00 to 21.00 at least, and names the busiest hour, for crew rosters and happy hours. **Cashiers** lists each person's sales, the refunds they asked for, the refunds they approved with their PIN and the orders they cancelled, then every refund with its reason and approver and every cancellation. **Vouchers and discounts** shows each voucher code and discount preset with its orders, the discount given and the revenue those orders still brought; codes printed on cashier receipts share one row, since they unlock sessions already paid for. **Floor** counts tickets served and skipped, the average wait from ticket to call, the parties the gate photographed, AI prints sold per photographed party, and tickets by hour with the busiest hour marked. **Settlement** matches a gateway export (below). Every table exports to CSV; Sales, Products and Payments also to XLSX (`xlsx` in `src/ops/encoders.ts` writes a real workbook). **Print day close** prints one A4 page for the last day of the range: sales, discounts and refunds, money in per method, each shift's drawer, every refund with its approver, and the number of cancelled orders. The numbers come from `src/ops/insights.ts`, which has its own tests.
+- **Reports** (Sales and reports → Reports): one date range (Today, 7 days, 30 days, This month or custom dates) for ten tabs, and one set of filters under it: location, booth (or the till), channel (till, or booth and kiosk) and cashier, plus **Compare with** the period just before, the same dates a year earlier, or nothing. **Summary** opens first: net revenue, paid orders, the average order, sessions, extra prints, and discounts and refunds, each with its change against the compared period, and a day-by-day chart of net revenue, orders or sessions with the compared period's matching days drawn as marks. Sales (by group), Products, Payments and Cashiers open with a bar per group, a thin bar under it for the compared period, and the change in percent; grouped by day, they show the day chart instead. **Sales** groups revenue by day, branch, booth, shift, frame or mode. **Products** splits it into photo sessions, AI presets (booth panel and kiosk), extra prints, reprints and merchandise with each one's share of net, refunds landing on the line given back, plus the ten best sellers. **Payments** shows each method, day, branch, booth or shift with the count, gross, processing fees, refunds and net. **Cash** lists each shift's drawer: opening cash, cash in, cash refunds, expected, counted and the difference. **Busy hours** maps paid orders (or revenue) by weekday and hour, 09.00 to 21.00 at least, and names the busiest hour, for crew rosters and happy hours. **Cashiers** lists each person's sales, the refunds they asked for, the refunds they approved with their PIN and the orders they cancelled, then every refund with its reason and approver and every cancellation. **Vouchers and discounts** shows each voucher code and discount preset with its orders, the discount given and the revenue those orders still brought; codes printed on cashier receipts share one row, since they unlock sessions already paid for. **Floor** counts tickets served and skipped, the average wait from ticket to call, the parties the gate photographed, AI prints sold per photographed party, and tickets by hour with the busiest hour marked. **Settlement** matches a gateway export (below). Every table exports to CSV; Sales, Products and Payments also to XLSX (`xlsx` in `src/ops/encoders.ts` writes a real workbook). **Print day close** prints one A4 page for the last day of the range: sales, discounts and refunds, money in per method, each shift's drawer, every refund with its approver, and the number of cancelled orders. The numbers come from `src/ops/insights.ts`, which has its own tests. Every tile, chart column, comparison bar, busy-hour cell and table row opens the matching orders, sessions or refunds in Transactions, with the report's dates and filters.
 - **Roles:** owner, admin, supervisor, cashier and booth operator. A person with branches listed only sees those branches. Switching user on a device takes the person's PIN.
 
 ### Device telemetry and alerts
@@ -169,7 +193,7 @@ The rail on tablets and desktops holds every page: Dashboard, then each group un
 
 ### Code
 
-`src/ops/` holds the business: `model.ts` (every record), engines with tests (`vouchers`, `cart`, `shift`, `queue`, `outbox`, `printing`, `telemetry`, `access`, `fleet` (photo retention), `reports`, `encoders`, `frames`), `adapters.ts` (the edges and their simulators), `store.ts` (one JSON document per workspace with an activity log, broadcast to other windows), `big-store.ts` (keeps the workspace and the sync queue in IndexedDB, past localStorage's 5 MB limit), `draft.ts` (copy-on-write drafts: a change copies only the objects it writes, so the store saves the few records a sale touched; orders, tickets, vouchers, sessions and the activity log each keep one key per record, and a workspace saved as one document by an earlier build is split on first load), `ops.ts` (every action, logged and queued for sync), `capture.ts` (effects, GIF bursts, clips), and `ui/` (the pages, the Booth flow and the standalone screens). `src/ops/ops.test.ts` runs a day at the till end to end.
+`src/ops/` holds the business: `model.ts` (every record), engines with tests (`vouchers`, `cart`, `shift`, `queue`, `printing`, `telemetry`, `access`, `fleet` (photo retention), `reports`, `encoders`, `frames`), `adapters.ts` (the edges and their simulators), `store.ts` (one JSON document per workspace with an activity log, broadcast to other windows), `big-store.ts` (keeps the records in IndexedDB when there is no booth server), `server-store.ts` (the records on the booth server), `draft.ts` (copy-on-write drafts: a change copies only the objects it writes, so the store saves the few records a sale touched; orders, tickets, vouchers, sessions and the activity log each keep one key per record, and a workspace saved as one document by an earlier build is split on first load), `ops.ts` (every action, logged), `capture.ts` (effects, GIF bursts, clips), and `ui/` (the pages, the Booth flow and the standalone screens). `src/ops/ops.test.ts` runs a day at the till end to end.
 
 ### Going to production
 
@@ -182,12 +206,14 @@ The rail on tablets and desktops holds every page: Dashboard, then each group un
 
 **Linux booth computer with Docker**
 
-`Dockerfile` builds the app with the camera models inside it, and `deploy/docker-compose.yml` runs it with the photo and QRIS data on a volume (`booth-data`) and a restart after every reboot. Building needs internet once, to download the models.
+`Dockerfile` builds the app and the server with the camera models inside it. `deploy/docker-compose.yml` runs it next to PostgreSQL 16, with the database on the `pg-data` volume, the photo and QRIS data on `booth-data`, and a restart after every reboot. The database listens on 127.0.0.1 only. Building needs internet once, to download the models.
 
 ```bash
 cd deploy
-PHOTO_PUBLIC_ORIGIN=http://<booth-IP>:4173 docker compose up -d --build
+POSTGRES_PASSWORD=<a long random password> PHOTO_PUBLIC_ORIGIN=http://<booth-IP>:4173 docker compose up -d --build
 ```
+
+Put both variables in `deploy/.env` so a restart finds them. The first visit asks for the owner; do not run the seed on the booth computer.
 
 The container uses the host network, which works on Linux only. Photo uploads, the DSLR proxy and QRIS management answer only the booth computer itself, and with a published port every request, guests' phones included, would arrive from Docker's gateway address. On Windows or macOS keep `pnpm serve` under the OS's service manager.
 
@@ -197,7 +223,7 @@ For HTTPS, put `booth.crt` and `booth.key` in `deploy/certs` (see below; that fo
 PHOTO_PUBLIC_ORIGIN=http://<booth-IP> BOOTH_HOST=127.0.0.1 docker compose --profile https up -d --build
 ```
 
-Back up the `booth-data` volume: it holds the customers' photos and the QRIS token. Business records stay in each browser, as described above.
+Back up both volumes. `deploy/backup.sh` saves a `pg_dump` of the database to `deploy/backups` and keeps the newest 14; run it daily from cron and copy the folder off the computer. Its header shows the `pg_restore` command. `booth-data` holds the customers' photos, the uploaded media and the QRIS token.
 
 **Other devices over HTTPS (nginx)**
 
@@ -230,10 +256,10 @@ Uploads, the camera proxy and QRIS management answer only the booth computer. Be
 | DSLRs connect over CCAPI or digiCamControl; `SimulatedEdsdk` stands in when there is none | Canon CCAPI and digiCamControl work today; Canon bodies without CCAPI over USB need a native EDSDK bridge implementing `CameraDriver` |
 | DNP paper is read from a manual entry | The same bridge reads DNP's SDK and writes `paperLeft` |
 | `printImage` uses the browser print queue | Chrome with `--kiosk-printing`, or the native bridge sending jobs to the printer driver |
-| `SimulatedCloud` acknowledges the outbox locally | The cloud API the outbox posts to, deduplicating by item id |
 | Emails and WhatsApp messages are listed on Devices → Messages sent | An email provider and the WhatsApp Business API sending them |
 | The local photo server lets phones on the booth network open files; the Vite preview has no shared files | A cloud service with object storage and a public domain for access outside the venue |
-| Staff PINs are PBKDF2 hashes in this browser | Accounts and PINs on the server, with sessions per device |
+| The server checks who may change what, but trusts the totals a till computes | The server recomputing each order's total from the catalog |
+| The customer check-in page works only on a device signed in to the staff app | A public check-in endpoint for the ticket QR |
 
 ## Two modes
 
