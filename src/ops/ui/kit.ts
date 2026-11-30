@@ -200,10 +200,34 @@ export function fileInput(accept: string, onFile: (file: File) => void): HTMLInp
   return input;
 }
 
-export function statRow(stats: { label: string; value: string; hint?: string }[]): HTMLElement {
+/** A tile, a row or a bar that opens the records behind it, by mouse, keyboard or screen reader. */
+export function drillable<T extends HTMLElement>(element: T, open: () => void, what: string): T {
+  element.classList.add('is-drill');
+  element.tabIndex = 0;
+  element.setAttribute('role', 'button');
+  element.setAttribute('aria-label', `${what}. Buka datanya.`);
+  element.addEventListener('click', open);
+  element.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    open();
+  });
+  return element;
+}
+
+/** A number on a page. With `onClick` the tile opens the records behind it. */
+export interface Stat {
+  label: string;
+  value: string;
+  hint?: string;
+  onClick?: () => void;
+}
+
+export function statRow(stats: Stat[]): HTMLElement {
   const row = el('div', 'stat-row ops-stats');
   for (const stat of stats) {
     const card = el('div', 'stat');
+    if (stat.onClick) drillable(card, stat.onClick, `${stat.label}: ${stat.value}`);
     const text = el('div', 'stat-text');
     text.append(el('p', 'stat-label', stat.label), el('p', 'stat-value', stat.value));
     if (stat.hint) text.append(el('p', 'stat-hint', stat.hint));

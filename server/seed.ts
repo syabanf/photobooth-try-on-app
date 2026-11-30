@@ -196,18 +196,26 @@ export async function seed(db: Db, { reset = false, days = 30 } = {}): Promise<{
         // At a booth: queue ticket, QRIS, session.
         const booth = pick(booths.slice(0, 2));
         actAs(operator);
-        const ticket = ops.issueTicket({ boothIds: [booth.id], name: '', phone: '', email: '', checkedIn: true });
+        ops.issueTicket({ boothIds: [booth.id], name: '', phone: '', email: '', checkedIn: true });
         const mode = pick(MODES);
         const order = ops.createOrder({ lines: [{ kind: 'session', refId: 'photobox', label: `Sesi ${mode}`, unitPrice: prices[mode], qty: 1, mode }], presetId: null, voucherCode: '', channel: 'booth', branchId: location.id, boothId: booth.id });
         const payment = await ops.chargeQris(order.id);
         clock += 60_000;
         (ops.gateway as SimulatedGateway).simulatePaid(payment.reference);
-        ops.callNext(booth.id);
-        ops.completeTicket(ticket.id);
+        // The booth calls whoever has waited longest, a guest from the till or this one.
+        const called = ops.callNext(booth.id);
+        if (called) ops.completeTicket(called.id);
         const started = ops.startSession({ boothId: booth.id, mode, price: prices[mode], orderId: order.id, voucherCode: null, frameId: null });
         clock += 6 * 60_000;
         ops.endSession(started.id, rand() < 0.6, '');
       }
+    }
+
+    // The queue empties by closing: guests with a session code from the till are called in turn.
+    clock = start + 20.75 * HOUR;
+    actAs(operator);
+    for (const booth of booths) {
+      for (let called = ops.callNext(booth.id); called; called = ops.callNext(booth.id)) ops.completeTicket(called.id);
     }
 
     // Close at 21.00 with a blind count: usually exact, now and then a little off.

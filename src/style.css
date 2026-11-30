@@ -7019,3 +7019,49 @@ body.display-mode {
 .nowrap {
   white-space: nowrap;
 }
+
+/* ---------- drill-down: every number opens the records behind it ---------- */
+.is-drill {
+  cursor: pointer;
+  transition: background-color 0.15s, box-shadow 0.15s;
+}
+.stat.is-drill:hover,
+.today-row.is-drill:hover,
+.compare-row.is-drill:hover {
+  background: var(--accent-soft);
+}
+.trend-col.is-drill:hover .trend-bar {
+  background: var(--accent-strong);
+}
+.heat-cell.is-drill:hover {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.is-drill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.today-row.is-drill,
+.compare-row.is-drill {
+  border-radius: 12px;
+  margin-inline: -8px;
+  padding-inline: 8px;
+}
+.drill-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 4px 4px 14px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 13px;
+  font-weight: 600;
+}
+.drill-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

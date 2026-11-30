@@ -6,7 +6,7 @@
 
 import { seesBranch } from '../../access';
 import { printDocument } from '../../adapters';
-import { busyHours, change, compareRange, dailySeries, daysBetween, discountReport, matchesFilter, NO_FILTER, staffReport, takenByMethod, totals, type Compare, type Metric, type Totals } from '../../insights';
+import { busyHours, change, compareRange, dailySeries, daysBetween, discountReport, matchesFilter, NO_FILTER, staffReport, takenByMethod, totals, type Compare, type Metric, type ReportFilter, type Totals } from '../../insights';
 import { xlsx } from '../../encoders';
 import { PAYMENT_LABELS, PAYMENT_METHODS, SESSION_MODES, type LineKind, type PaymentMethod, type SessionMode } from '../../model';
 import { paymentReport, type PaymentGroup } from '../../payments';
@@ -14,7 +14,8 @@ import { shiftSlip } from '../../shift';
 import { bestSellers, floorReport, parseGatewayCsv, PRODUCT_LABELS, reconcileSettlement, revenueReport, toCsv, type GroupBy, type ReportRow, type Settlement } from '../../reports';
 import { localTimeZone, zonedTime } from '../../time';
 import type { PageContext } from '../router';
-import { act, badge, dateTime, downloadBytes, downloadText, el, fileInput, money, notice, page, pills, section, statRow, table } from '../kit';
+import { act, badge, dateTime, downloadBytes, downloadText, drillable, el, fileInput, money, notice, page, pills, section, statRow, table } from '../kit';
+import { showRecords, type Drill } from './sales';
 
 type Tab = 'summary' | 'sales' | 'products' | 'payments' | 'cash' | 'hours' | 'staff' | 'discounts' | 'floor' | 'settlement';
 type Range = 'today' | '7' | '30' | 'month' | 'custom';
@@ -81,7 +82,7 @@ function compact(amount: number): string {
  * Columns per day for this range, each with a mark where the compared period stood on its matching
  * day (day 1 against day 1), so a better or worse day shows without reading numbers.
  */
-function trendChart(days: readonly string[], now: readonly number[], was: readonly number[] | null, format: (value: number) => string): HTMLElement {
+function trendChart(days: readonly string[], now: readonly number[], was: readonly number[] | null, format: (value: number) => string, onDay?: (day: string) => void): HTMLElement {
   const top = Math.max(1, ...now, ...(was ?? []));
   const chart = el('div', 'trend');
   const plot = el('div', 'trend-plot');
@@ -89,6 +90,7 @@ function trendChart(days: readonly string[], now: readonly number[], was: readon
   days.forEach((day, at) => {
     const column = el('div', 'trend-col');
     column.title = `${shortDate(day)}: ${format(now[at])}${was ? ` · pembanding ${format(was[at] ?? 0)}` : ''}`;
+    if (onDay && now[at]) drillable(column, () => onDay(day), column.title);
     const bar = el('span', 'trend-bar');
     bar.style.height = `${(now[at] / top) * 100}%`;
     column.append(bar);
@@ -116,7 +118,7 @@ function chartLegend(now: string, before: string): HTMLElement {
 }
 
 /** One row per group: this period's bar, and a thin bar under it for the compared period. */
-function compareBars(rows: readonly { label: string; now: number; before: number | null }[], format: (value: number) => string, legend: HTMLElement): HTMLElement {
+function compareBars(rows: readonly { label: string; now: number; before: number | null; open?: () => void }[], format: (value: number) => string, legend: HTMLElement): HTMLElement {
   const top = Math.max(1, ...rows.flatMap((row) => [row.now, row.before ?? 0]));
   const list = el('div', 'compare-bars');
   list.append(legend);
@@ -135,6 +137,7 @@ function compareBars(rows: readonly { label: string; now: number; before: number
     const value = el('span', 'compare-value', format(row.now));
     if (percent !== null && percent !== 0) value.append(el('small', percent > 0 ? 'is-up' : 'is-down', ` ${percent > 0 ? '+' : ''}${percent}%`));
     item.append(el('span', 'compare-label', row.label), tracks, value);
+    if (row.open) drillable(item, row.open, `${row.label} ${format(row.now)}`);
     list.append(item);
   }
   return list;
@@ -159,7 +162,19 @@ function rangeDates(range: Range, zone: string): { from: string; to: string } {
   return { from: day(29), to: today };
 }
 
-export function renderReports({ ops, redraw }: PageContext): HTMLElement {
+/** The records behind one group of a report. */
+function groupDrill(group: GroupBy | PaymentGroup, key: string): Omit<Drill, 'label'> {
+  if (group === 'day') return { from: key, to: key };
+  if (group === 'branch') return { filter: { branchId: key } };
+  if (group === 'booth') return { filter: { boothId: key } };
+  if (group === 'shift') return { shiftId: key };
+  if (group === 'method') return { method: key as PaymentMethod, status: 'paid' };
+  if (group === 'product') return { kind: key as LineKind };
+  if (group === 'frame') return { tab: 'sessions', frameId: key };
+  return { tab: 'sessions', mode: key as SessionMode };
+}
+
+export function renderReports({ ops, redraw, nav }: PageContext): HTMLElement {
   const { state } = ops;
   const zone = localTimeZone();
   const today = zonedTime(Date.now(), zone).date;
@@ -189,6 +204,11 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
   const span = (from: string, to: string) => (from === to ? dayMonth(from) : `${dayMonth(from)}–${dayMonth(to)}`);
   const period = compared ? span(compared.from, compared.to) : '';
   const legend = () => chartLegend(span(view.from, view.to), period);
+  const range = span(view.from, view.to);
+  /** Opens Transactions on this range and these filters, narrowed by `extra`. */
+  const drill = (label: string, extra: Omit<Drill, 'label' | 'filter'> & { filter?: Partial<ReportFilter> } = {}) =>
+    showRecords({ from: view.from, to: view.to, ...extra, label, filter: { ...filter, ...extra.filter } }, nav);
+  const byGroup = (group: GroupBy | PaymentGroup, key: string, name: string) => drill(group === 'day' ? shortDate(key) : `${name}, ${range}`, groupDrill(group, key));
   const label = (groupBy: GroupBy, key: string): string => {
     if (groupBy === 'branch') return ops.branchName(key);
     if (groupBy === 'booth') return key === 'cashier' ? 'Kasir' : ops.boothName(key);
@@ -205,7 +225,7 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
   /** Each group's net now, beside its net in the compared period. */
   const netBars = (rows: ReportRow[], groupBy: GroupBy) => {
     const before = earlier ? new Map(revenue(groupBy, earlier).map((row) => [row.key, row.net])) : null;
-    return compareBars(rows.map((row) => ({ label: row.label, now: row.net, before: before ? (before.get(row.key) ?? 0) : null })), money, legend());
+    return compareBars(rows.map((row) => ({ label: row.label, now: row.net, before: before ? (before.get(row.key) ?? 0) : null, open: () => byGroup(groupBy, row.key, row.label) })), money, legend());
   };
   const sum = (rows: ReportRow[]) => rows.reduce((total, row) => ({ gross: total.gross + row.gross, refunds: total.refunds + row.refunds, net: total.net + row.net }), { gross: 0, refunds: 0, net: 0 });
   const exports = (actions: HTMLElement, name: string, headers: string[], rows: (string | number)[][], sheet?: string) => {
@@ -300,10 +320,10 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
         redraw();
       }),
       statRow([
-        { label: 'Kotor', value: money(totals.gross) },
-        { label: 'Refund', value: money(totals.refunds) },
-        { label: 'Bersih', value: money(totals.net) },
-        { label: 'Sesi booth', value: String(sessions.length), hint: `${orders.filter((o) => o.status === 'paid').length} pesanan lunas` },
+        { label: 'Kotor', value: money(totals.gross), onClick: () => drill(`Penjualan, ${range}`, { status: 'paid' }) },
+        { label: 'Refund', value: money(totals.refunds), onClick: () => drill(`Refund, ${range}`, { tab: 'refunds' }) },
+        { label: 'Bersih', value: money(totals.net), onClick: () => drill(`Penjualan, ${range}`, { status: 'paid' }) },
+        { label: 'Sesi booth', value: String(sessions.length), hint: `${orders.filter((o) => o.status === 'paid').length} pesanan lunas`, onClick: () => drill(`Sesi booth, ${range}`, { tab: 'sessions' }) },
       ]),
       table(
         [
@@ -315,7 +335,7 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
           { label: 'Bersih', className: 'num', cell: (row) => money(row.net) },
         ],
         rows,
-        { empty: 'Tidak ada penjualan di tanggal ini.' },
+        { empty: 'Tidak ada penjualan di tanggal ini.', onRow: (row) => byGroup(view.groupBy, row.key, row.label) },
       ),
     );
     return [sales.root];
@@ -329,7 +349,7 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
     exports(products.actions, 'products', ['Produk', 'Pesanan', 'Kotor', 'Refund', 'Bersih', 'Porsi dari bersih'], rows.map((row) => [row.label, row.orders, row.gross, row.refunds, row.net, totals.net ? Math.round((row.net / totals.net) * 100) : 0]), 'Produk');
     products.body.append(
       netBars(rows, 'product'),
-      statRow(rows.slice(0, 4).map((row) => ({ label: row.label, value: money(row.net), hint: `${totals.net ? Math.round((row.net / totals.net) * 100) : 0}% dari bersih · ${row.orders} pesanan` }))),
+      statRow(rows.slice(0, 4).map((row) => ({ label: row.label, value: money(row.net), hint: `${totals.net ? Math.round((row.net / totals.net) * 100) : 0}% dari bersih · ${row.orders} pesanan`, onClick: () => byGroup('product', row.key, row.label) }))),
       table(
         [
           { label: 'Produk', cell: (row) => row.label },
@@ -340,7 +360,7 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
           { label: 'Porsi', className: 'num', cell: (row) => `${totals.net ? Math.round((row.net / totals.net) * 100) : 0}%` },
         ],
         rows,
-        { empty: 'Tidak ada penjualan di tanggal ini.' },
+        { empty: 'Tidak ada penjualan di tanggal ini.', onRow: (row) => byGroup('product', row.key, row.label) },
       ),
     );
     const top = bestSellers(orders).slice(0, 10);
@@ -378,11 +398,11 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
         view.payGroup = group;
         redraw();
       }),
-      view.payGroup === 'day' ? dayTrend('net') : compareBars(payRows.map((row) => ({ label: row.label, now: row.net, before: earlierPays ? (earlierPays.get(row.key) ?? 0) : null })), money, legend()),
+      view.payGroup === 'day' ? dayTrend('net') : compareBars(payRows.map((row) => ({ label: row.label, now: row.net, before: earlierPays ? (earlierPays.get(row.key) ?? 0) : null, open: () => byGroup(view.payGroup, row.key, row.label) })), money, legend()),
       statRow([
         ...PAYMENT_METHODS.map((method) => {
           const row = paymentReport({ orders, refunds, dayOf: () => '', label: () => '' }, 'method').find((entry) => entry.key === method);
-          return { label: PAYMENT_LABELS[method], value: money(row?.gross ?? 0), hint: row ? `${row.count} pembayaran · biaya ${money(row.fees)}` : 'Tidak ada' };
+          return { label: PAYMENT_LABELS[method], value: money(row?.gross ?? 0), hint: row ? `${row.count} pembayaran · biaya ${money(row.fees)}` : 'Tidak ada', onClick: row ? () => byGroup('method', method, PAYMENT_LABELS[method]) : undefined };
         }),
       ]),
       table(
@@ -395,7 +415,7 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
           { label: 'Bersih', className: 'num', cell: (row) => money(row.net) },
         ],
         payRows,
-        { empty: 'Tidak ada pembayaran di tanggal ini.' },
+        { empty: 'Tidak ada pembayaran di tanggal ini.', onRow: (row) => byGroup(view.payGroup, row.key, row.label) },
       ),
       el('p', 'field-hint', `${payTotals.count} pembayaran · kotor ${money(payTotals.gross)} · biaya ${money(payTotals.fees)} · refund ${money(payTotals.refunds)} · bersih ${money(payTotals.net)}`),
     );
@@ -424,7 +444,7 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
           { label: 'Selisih', className: 'num', cell: ({ slip }) => (slip.variance === null ? '—' : badge(slip.variance === 0 ? 'Cocok' : `${slip.variance > 0 ? '+' : ''}${money(slip.variance)}`, slip.variance === 0 ? 'ok' : 'warn')) },
         ],
         slips,
-        { empty: 'Tidak ada shift di tanggal ini.' },
+        { empty: 'Tidak ada shift di tanggal ini.', onRow: ({ shift }) => drill(`Shift ${label('shift', shift.id)}`, { shiftId: shift.id, from: '', to: '' }) },
       ),
     );
     return [deposits.root];
@@ -455,7 +475,7 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
         { label: 'Tiket', value: String(floor.tickets), hint: `${floor.served} dilayani · ${floor.skipped} dilewati` },
         { label: 'Rata-rata tunggu', value: floor.averageWait === null ? '—' : `${Math.round(floor.averageWait)} menit`, hint: 'Dari tiket sampai dipanggil' },
         { label: 'Rombongan difoto', value: String(floor.partiesPhotographed), hint: `${floor.faces} wajah di gerbang` },
-        { label: 'Cetakan AI', value: String(floor.presetPrints), hint: floor.partiesPhotographed ? `${(floor.presetPrints / floor.partiesPhotographed).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} per rombongan · ${money(floor.presetRevenue)}` : money(floor.presetRevenue) },
+        { label: 'Cetakan AI', onClick: () => drill(`Cetakan AI, ${range}`, { kind: 'preset' }), value: String(floor.presetPrints), hint: floor.partiesPhotographed ? `${(floor.presetPrints / floor.partiesPhotographed).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} per rombongan · ${money(floor.presetRevenue)}` : money(floor.presetRevenue) },
       ]),
       el('p', 'kicker', 'Tiket per jam, 07.00 sampai 22.00'),
       chart,
@@ -531,14 +551,14 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
     const tile = (label: string, pick: (t: Totals) => number, format: (n: number) => string = (n) => n.toLocaleString('id-ID')) => ({ label, value: format(pick(now)), hint: was ? versus(pick(now), pick(was), period) : '' });
     summary.body.append(
       statRow([
-        tile('Pendapatan bersih', (t) => t.net, money),
-        tile('Transaksi', (t) => t.orders),
-        tile('Rata-rata per transaksi', (t) => t.average, money),
+        { ...tile('Pendapatan bersih', (t) => t.net, money), onClick: () => drill(`Penjualan, ${range}`, { status: 'paid' }) },
+        { ...tile('Transaksi', (t) => t.orders), onClick: () => drill(`Transaksi lunas, ${range}`, { status: 'paid' }) },
+        { ...tile('Rata-rata per transaksi', (t) => t.average, money), onClick: () => drill(`Transaksi lunas, ${range}`, { status: 'paid' }) },
       ]),
       statRow([
-        tile('Sesi foto', (t) => t.sessions),
-        tile('Cetakan tambahan', (t) => t.prints),
-        { label: 'Diskon dan refund', value: money(now.discount + now.refunds), hint: `Diskon ${money(now.discount)} · refund ${money(now.refunds)}` },
+        { ...tile('Sesi foto', (t) => t.sessions), onClick: () => drill(`Pesanan dengan sesi foto, ${range}`, { kind: 'session', status: 'paid' }) },
+        { ...tile('Cetakan tambahan', (t) => t.prints), onClick: () => drill(`Pesanan dengan cetakan, ${range}`, { kind: 'print', status: 'paid' }) },
+        { label: 'Diskon dan refund', value: money(now.discount + now.refunds), hint: `Diskon ${money(now.discount)} · refund ${money(now.refunds)}`, onClick: () => drill(`Refund, ${range}`, { tab: 'refunds' }) },
       ]),
     );
 
@@ -560,7 +580,7 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
     const now = dailySeries(orders, state.refunds, days, zone, metric);
     const was = compared && earlier ? dailySeries(earlier.orders, state.refunds, daysBetween(compared.from, compared.to).slice(-62), zone, metric) : null;
     const format = metric === 'net' ? compact : (value: number) => value.toLocaleString('id-ID');
-    const chart = trendChart(days, now, was, format);
+    const chart = trendChart(days, now, was, format, (day) => drill(shortDate(day), { from: day, to: day, status: 'paid' }));
     const key = chartLegend(span(days[0], days.at(-1)!), was ? period : '');
     if (days.length < all.length) key.append(' · 62 hari terakhir');
     chart.prepend(key);
@@ -590,6 +610,7 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
         const cell = el('td', 'heat-cell', value ? (view.heat === 'orders' ? String(value) : `${Math.round(value / 1000)}k`) : '');
         cell.style.setProperty('--heat', String(value / top));
         cell.title = `${DAY_NAMES[day]} ${hourLabel(hour)}: ${grid.orders[day][hour]} transaksi, ${money(grid.revenue[day][hour])}`;
+        if (value) drillable(cell, () => drill(`${DAY_NAMES[day]} ${hourLabel(hour)}–${hourLabel(hour + 1)}, ${range}`, { weekday: day, hour, status: 'paid' }), cell.title);
         row.append(cell);
       }
       heat.append(row);
@@ -613,11 +634,13 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
     const voids = boothOnly ? [] : state.activity.filter((entry) => entry.kind === 'order.void' && inRange(entry.at) && seesBranch(actor, entry.branchId) && (!filter.branchId || entry.branchId === filter.branchId) && (!filter.staffId || entry.staffId === filter.staffId));
     const rows = staffReport(orders, refunds, voids);
     const earlierSales = earlier ? new Map(staffReport(earlier.orders, [], []).map((row) => [row.staffId, row.gross])) : null;
+    // Sales nobody rang up came from the kiosk and the booths.
+    const byStaff = (staffId: string | null) => drill(`${staffName(staffId)}, ${range}`, staffId ? { filter: { staffId } } : { filter: { channel: 'booth' } });
     const people = section('Per kasir', 'Penjualan lunas yang dibuat tiap orang, refund yang mereka minta, refund yang mereka setujui dengan PIN, dan pesanan yang mereka batalkan.');
     const headers = ['Nama', 'Transaksi', 'Penjualan', 'Refund diminta', 'Nilai refund', 'Refund disetujui', 'Dibatalkan'];
     exports(people.actions, 'cashiers', headers, rows.map((row) => [staffName(row.staffId), row.orders, row.gross, row.refunds, row.refunded, row.approved, row.voids]));
     people.body.append(
-      compareBars(rows.map((row) => ({ label: staffName(row.staffId), now: row.gross, before: earlierSales ? (earlierSales.get(row.staffId) ?? 0) : null })), money, legend()),
+      compareBars(rows.map((row) => ({ label: staffName(row.staffId), now: row.gross, before: earlierSales ? (earlierSales.get(row.staffId) ?? 0) : null, open: () => byStaff(row.staffId) })), money, legend()),
       table(
         [
           { label: 'Nama', cell: (row) => staffName(row.staffId) },
@@ -628,7 +651,7 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
           { label: 'Dibatalkan', className: 'num', cell: (row) => (row.voids ? String(row.voids) : '—') },
         ],
         rows,
-        { empty: 'Belum ada transaksi di rentang ini.' },
+        { empty: 'Belum ada transaksi di rentang ini.', onRow: (row) => byStaff(row.staffId) },
       ),
     );
 
@@ -647,7 +670,7 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
           { label: 'Disetujui', cell: (entry) => staffName(entry.supervisorId) },
         ],
         givenRows,
-        { empty: 'Tidak ada refund di rentang ini.' },
+        { empty: 'Tidak ada refund di rentang ini.', onRow: (entry) => drill(numbers.get(entry.orderId) ?? 'Refund', { search: numbers.get(entry.orderId) ?? '', from: '', to: '', filter: { ...NO_FILTER } }) },
       ),
     );
 
@@ -689,7 +712,11 @@ export function renderReports({ ops, redraw }: PageContext): HTMLElement {
           { label: 'Pendapatan', className: 'num', cell: (row) => money(row.revenue) },
         ],
         rows,
-        { empty: 'Tidak ada voucher atau diskon dipakai di rentang ini.' },
+        {
+          empty: 'Tidak ada voucher atau diskon dipakai di rentang ini.',
+          // Receipt codes are many single codes, so only vouchers and presets open a list.
+          onRow: (row) => row.kind !== 'receipt' && drill(`${label(row)}, ${range}`, row.kind === 'voucher' ? { voucherCode: row.name ?? '', status: 'paid' } : { presetId: row.key.slice('preset:'.length), status: 'paid' }),
+        },
       ),
     );
     return [discounts.root];

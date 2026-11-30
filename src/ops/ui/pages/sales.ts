@@ -6,7 +6,9 @@ import { getShots } from '../../../gallery';
 import { seesBranch } from '../../access';
 import { lineGross, lineNet, paidAmount } from '../../cart';
 import { publishGallery } from '../../delivery';
-import { PAYMENT_LABELS, SESSION_MODES, type BoothSession, type Order } from '../../model';
+import { matchesFilter, NO_FILTER, type ReportFilter } from '../../insights';
+import { PAYMENT_LABELS, SESSION_MODES, type BoothSession, type LineKind, type Order, type PaymentMethod, type SessionMode } from '../../model';
+import { localTimeZone, zonedTime } from '../../time';
 import type { Ops } from '../../ops';
 import { shiftSlip } from '../../shift';
 import type { PageContext } from '../router';
@@ -15,7 +17,63 @@ import { printReceipt, showSlip } from './pos';
 
 type Tab = 'orders' | 'sessions' | 'refunds' | 'shifts' | 'activity';
 
-const view = { tab: 'orders' as Tab, search: '', branchId: '' };
+/** The records behind a number on the dashboard or a report. Every field narrows; none means all. */
+export interface Drill {
+  /** What the chip says, such as "Booth Saung, 1–30 Nov". */
+  label: string;
+  tab?: Tab;
+  /** Days in the venue's time zone, inclusive. */
+  from?: string;
+  to?: string;
+  filter?: Partial<ReportFilter>;
+  method?: PaymentMethod;
+  shiftId?: string;
+  kind?: LineKind;
+  mode?: SessionMode;
+  frameId?: string;
+  weekday?: number;
+  hour?: number;
+  status?: 'paid' | 'void' | 'refunded';
+  voucherCode?: string;
+  presetId?: string;
+  /** Typed into the search box, such as an order number. */
+  search?: string;
+}
+
+const view = { tab: 'orders' as Tab, search: '', branchId: '', from: '', to: '', drill: null as Drill | null };
+
+/** Opens Transactions on the records behind a number. */
+export function showRecords(drill: Drill, nav: (view: 'sales') => void): void {
+  Object.assign(view, { tab: drill.tab ?? 'orders', search: drill.search ?? '', branchId: '', from: drill.from ?? '', to: drill.to ?? '', drill });
+  nav('sales');
+}
+
+const zone = localTimeZone();
+const onDay = (time: number) => zonedTime(time, zone).date;
+const withinDays = (time: number) => (!view.from || onDay(time) >= view.from) && (!view.to || onDay(time) <= view.to);
+
+function keepsOrder(order: Order, drill: Drill | null): boolean {
+  if (!drill) return true;
+  const at = zonedTime(order.paidAt ?? order.createdAt, zone);
+  return (
+    matchesFilter(order, { ...NO_FILTER, ...drill.filter }) &&
+    (!drill.method || order.payments.some((payment) => payment.status === 'paid' && payment.method === drill.method)) &&
+    (!drill.shiftId || order.shiftId === drill.shiftId) &&
+    (!drill.voucherCode || order.voucherCode === drill.voucherCode) &&
+    (!drill.presetId || order.presetId === drill.presetId) &&
+    (!drill.kind || order.lines.some((line) => line.kind === drill.kind)) &&
+    (!drill.mode || order.lines.some((line) => line.mode === drill.mode)) &&
+    (drill.weekday === undefined || at.weekday === drill.weekday) &&
+    (drill.hour === undefined || Math.floor(at.minutes / 60) === drill.hour) &&
+    (!drill.status || (drill.status === 'refunded' ? order.lines.some((line) => line.refunded) : order.status === drill.status))
+  );
+}
+
+function keepsSession(session: BoothSession, drill: Drill | null): boolean {
+  if (!drill) return true;
+  const filter = { ...NO_FILTER, ...drill.filter };
+  return (!filter.branchId || session.branchId === filter.branchId) && (!filter.boothId || session.boothId === filter.boothId) && (!drill.mode || session.mode === drill.mode) && (!drill.frameId || (session.frameId ?? 'none') === drill.frameId);
+}
 
 export function renderSales(context: PageContext): HTMLElement {
   const { ops, redraw } = context;
@@ -27,6 +85,18 @@ export function renderSales(context: PageContext): HTMLElement {
 
   const root = page('Transaksi', 'Penjualan, sesi, refund, shift dan log aktivitas. Ketuk pesanan untuk melihat detail, mencetak struk atau me-refund. Staf hanya melihat cabang tempat mereka bekerja.');
   const filters = el('div', 'ops-filters');
+  const dates = el('div', 'date-range');
+  for (const [key, label] of [['from', 'Dari tanggal'], ['to', 'Sampai tanggal']] as const) {
+    const input = el('input', 'input');
+    input.type = 'date';
+    input.value = view[key];
+    input.setAttribute('aria-label', label);
+    input.addEventListener('change', () => {
+      view[key] = input.value;
+      redraw();
+    });
+    dates.append(input);
+  }
   const branch = el('select', 'input select');
   branch.add(new Option('Semua cabang', ''));
   for (const location of ops.visibleBranches()) branch.add(new Option(location.name, location.id, false, location.id === view.branchId));
@@ -57,13 +127,27 @@ export function renderSales(context: PageContext): HTMLElement {
         redraw();
       },
     ),
+    dates,
     branch,
     search,
   );
   root.body.append(filters);
+  const { drill } = view;
+  if (drill) {
+    const chip = el('div', 'drill-chip');
+    chip.append(el('span', '', `Dari laporan: ${drill.label}`), act('Hapus', 'btn btn-ghost btn-sm', () => {
+      Object.assign(view, { drill: null, from: '', to: '' });
+      redraw();
+    }, 'close'));
+    root.body.append(chip);
+  }
 
   if (view.tab === 'orders') {
-    const orders = state.orders.filter((order) => inScope(order.branchId) && matches(order.number, ...order.lines.map((line) => line.label), ...order.sessionVouchers, order.voucherCode ?? ''));
+    const orders = state.orders.filter((order) => inScope(order.branchId) && withinDays(order.paidAt ?? order.createdAt) && keepsOrder(order, drill) && matches(order.number, ...order.lines.map((line) => line.label), ...order.sessionVouchers, order.voucherCode ?? ''));
+    if (drill || view.from || view.to) {
+      const paid = orders.filter((order) => order.status === 'paid');
+      root.body.append(el('p', 'card-desc', `${orders.length.toLocaleString('id-ID')} pesanan, ${paid.length.toLocaleString('id-ID')} lunas senilai ${money(paid.reduce((total, order) => total + paidAmount(order.payments), 0))}.${orders.length > 300 ? ' Tabel menampilkan 300 terbaru.' : ''}`));
+    }
     root.body.append(
       table(
         [
@@ -80,7 +164,7 @@ export function renderSales(context: PageContext): HTMLElement {
       ),
     );
   } else if (view.tab === 'sessions') {
-    const sessions = state.sessions.filter((session) => inScope(session.branchId) && matches(ops.boothName(session.boothId), session.voucherCode ?? '', session.mode));
+    const sessions = state.sessions.filter((session) => inScope(session.branchId) && withinDays(session.startedAt) && keepsSession(session, drill) && matches(ops.boothName(session.boothId), session.voucherCode ?? '', session.mode));
     root.body.append(
       table(
         [
@@ -102,7 +186,7 @@ export function renderSales(context: PageContext): HTMLElement {
   } else if (view.tab === 'refunds') {
     const refunds = state.refunds.filter((refund) => {
       const order = state.orders.find((entry) => entry.id === refund.orderId);
-      return inScope(order?.branchId ?? null) && matches(order?.number ?? '', refund.reason);
+      return inScope(order?.branchId ?? null) && withinDays(refund.at) && (!order || keepsOrder(order, drill && { ...drill, status: undefined })) && matches(order?.number ?? '', refund.reason);
     });
     root.body.append(
       table(
@@ -121,7 +205,7 @@ export function renderSales(context: PageContext): HTMLElement {
       ),
     );
   } else if (view.tab === 'shifts') {
-    const shifts = state.shifts.filter((shift) => inScope(shift.branchId));
+    const shifts = state.shifts.filter((shift) => inScope(shift.branchId) && withinDays(shift.openedAt) && (!drill?.filter?.staffId || shift.staffId === drill.filter.staffId));
     root.body.append(
       table(
         [
@@ -144,7 +228,7 @@ export function renderSales(context: PageContext): HTMLElement {
       ),
     );
   } else {
-    const entries = state.activity.filter((entry) => (!entry.branchId || inScope(entry.branchId)) && matches(entry.message, entry.kind));
+    const entries = state.activity.filter((entry) => (!entry.branchId || inScope(entry.branchId)) && withinDays(entry.at) && matches(entry.message, entry.kind));
     root.body.append(
       table(
         [
