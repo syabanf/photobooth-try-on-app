@@ -18,14 +18,14 @@ const sites: Sites = {
 };
 
 const captures: CaptureRecord[] = [
-  { kind: 'snapshot', createdAt: daysAgo(0, 9), pointId: 'k1' },
+  { kind: 'preset', createdAt: daysAgo(0, 9), pointId: 'k1' },
   { kind: 'photobooth', createdAt: daysAgo(0, 14), pointId: 'k1' },
-  { kind: 'snapshot', createdAt: daysAgo(3), pointId: 'm1' },
-  { kind: 'snapshot', createdAt: daysAgo(6, 0), pointId: null },
+  { kind: 'preset', createdAt: daysAgo(3), pointId: 'm1' },
+  { kind: 'preset', createdAt: daysAgo(6, 0), pointId: null },
   // Before the 7-day window: counts as the previous period only.
-  { kind: 'snapshot', createdAt: daysAgo(7), pointId: 'b1' },
+  { kind: 'preset', createdAt: daysAgo(7), pointId: 'b1' },
   { kind: 'photobooth', createdAt: daysAgo(10), pointId: 'b1' },
-  { kind: 'snapshot', createdAt: daysAgo(20), pointId: 'b1' },
+  { kind: 'preset', createdAt: daysAgo(20), pointId: 'b1' },
 ];
 
 describe('dayStarts', () => {
@@ -43,7 +43,7 @@ describe('summarize', () => {
 
   it('counts the period, its kinds, and the period before', () => {
     expect(summary.total).toBe(4);
-    expect(summary.snapshots).toBe(3);
+    expect(summary.generated).toBe(3);
     expect(summary.sheets).toBe(1);
     expect(summary.previous).toBe(2);
   });

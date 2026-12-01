@@ -1,7 +1,10 @@
 // Drives an on-screen cursor from the hand: the pinch point moves it, a pinch clicks, and a pinch
 // held while moving drags (stickers, for one).
 
-import type { Vec } from './mls';
+export interface Vec {
+  x: number;
+  y: number;
+}
 
 export interface HandPoint {
   x: number;

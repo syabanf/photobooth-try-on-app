@@ -35,10 +35,12 @@ const keeps = (shot: Shot, filter: GalleryFilter) =>
   (!filter.pointIds || filter.pointIds.includes(shot.pointId ?? '')) &&
   (!filter.kinds || filter.kinds.includes(shot.kind));
 
-const LAYOUT_LABELS = { strip: 'Strip', grid: 'Grid', single: 'Tunggal' } as const;
+/** Sheets saved before the layout master keep their old names. */
+const OLD_LAYOUTS: Record<string, string> = { strip: 'Strip', grid: 'Grid', single: 'Tunggal' };
 
 function describe(shot: Shot): string {
-  return shot.kind === 'photobooth' && shot.layout ? `Photobooth · ${LAYOUT_LABELS[shot.layout]}` : SHOT_LABELS[shot.kind];
+  if (shot.kind !== 'photobooth' || !shot.layout) return SHOT_LABELS[shot.kind];
+  return `Photobooth · ${OLD_LAYOUTS[shot.layout] ?? `Layout ${shot.layout}`}`;
 }
 
 export function extensionOf(blob: Blob): string {
@@ -82,7 +84,7 @@ export function mountGalleryView(handlers: GalleryHandlers): GalleryView {
     title.textContent = 'Belum ada yang tersimpan';
     const desc = document.createElement('p');
     desc.className = 'empty-desc';
-    desc.textContent = 'Foto dan lembar photobooth yang diambil muncul di sini.';
+    desc.textContent = 'Lembar photobooth dan foto dari Generated Photos muncul di sini.';
     const action = document.createElement('button');
     action.type = 'button';
     action.className = 'btn btn-outline btn-sm';

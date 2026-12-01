@@ -21,4 +21,16 @@
 - Refund dengan persetujuan Sari, beberapa pesanan batal, voucher PELAJAR (15%), dan diskon Rombongan 10% oleh supervisor.
 - Suvenir: gantungan kunci, bingkai kayu, dan kaos.
 
+## Mencoba semua alur tanpa bayar
+
+- **Hari ini gratis:** preset dicetak Rp0, dan voucher acara `UJICOBA` membuat setiap sesi di semua booth gratis. Kasir tetap memakai harga biasa.
+- **Wajah dummy:** tiket yang masih menunggu, A981 sampai A988, sudah membawa 2–4 wajah ilustrasi dari gerbang (`server/seed/wajah/`, gambar buatan, bukan foto orang). Ketik nomornya di kiosk atau di Preset AI.
+- **Printer:** setiap booth punya printer DNP berisi 700 lembar.
+- **ID booth tetap**, jadi tautan tidak berubah setelah seed ulang:
+  - Kiosk Gerbang: `/#display=kiosk&booth=booth-gerbang`
+  - Booth Saung: `/#display=kiosk&booth=booth-saung`
+  - Booth Leuweung: `/#display=kiosk&booth=booth-leuweung`
+  - TV antrean: `/#display=queue`
+  - Photobooth tanpa login: `/#photobooth`
+
 Seed memakai generator acak dengan benih tetap, jadi jumlah pesanan dan polanya sama setiap kali dijalankan.

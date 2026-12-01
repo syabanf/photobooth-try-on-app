@@ -11,13 +11,11 @@ import { icon, type IconName } from './icons';
 import { readStored, segmented, writeStored, type View } from './ui';
 
 export interface DashboardHandlers {
-  devicePointId(): string | null;
   pointLabel(id: string | null | undefined): string | null;
   onNavigate(view: View): void;
   /** Opens the gallery on the shots behind a number. */
   onShots(filter: GalleryFilter): void;
-  onPickPoint(): void;
-  /** The business card: today's revenue, booths online, alerts, queue. */
+  /** The business card: today's revenue, prints, payments waiting and booths online. */
   today(): HTMLElement;
 }
 
@@ -158,17 +156,9 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
     );
   }
 
-  function renderAttention(summary: Summary, sites: Sites): void {
+  function renderAttention(summary: Summary): void {
     const card = $<HTMLElement>('#dashAttention');
     const items: { icon: IconName; text: string; action?: [string, () => void] }[] = [];
-    if (sites.locations.length === 0) {
-      items.push({ icon: 'pin', text: 'Belum ada lokasi.', action: ['Tambah', () => handlers.onNavigate('sites')] });
-    } else if (sites.points.length === 0) {
-      items.push({ icon: 'point', text: 'Belum ada booth.', action: ['Tambah', () => handlers.onNavigate('sites')] });
-    }
-    if (sites.points.length > 0 && !handlers.devicePointId()) {
-      items.push({ icon: 'point', text: 'Perangkat ini belum terhubung ke booth.', action: ['Pilih', handlers.onPickPoint] });
-    }
     if (summary.idlePoints.length) {
       const names = summary.idlePoints.slice(0, 3).map((point) => point.name).join(', ');
       const more = summary.idlePoints.length > 3 ? ` dan ${summary.idlePoints.length - 3} lainnya` : '';
@@ -206,8 +196,8 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
   function renderStats(summary: Summary, sites: Sites): void {
     const active = sites.points.filter((point) => point.active).length;
     $('#dashStats').replaceChildren(
-      drillable(stat('Foto', summary.snapshots.toLocaleString('id-ID'), `dalam ${days} hari`, 'camera', 'soft'), () => open('Foto', { kinds: ['snapshot'] }), 'Foto'),
       drillable(stat('Lembar photobooth', summary.sheets.toLocaleString('id-ID'), `dalam ${days} hari`, 'aperture', 'soft'), () => open('Lembar photobooth', { kinds: ['photobooth'] }), 'Lembar photobooth'),
+      drillable(stat('Generated Photos', summary.generated.toLocaleString('id-ID'), `dicetak dalam ${days} hari`, 'images', 'soft'), () => open('Generated Photos', { kinds: ['preset'] }), 'Generated Photos'),
       drillable(stat('Booth aktif', String(active), `dari ${sites.points.length} booth`, 'point', 'soft'), () => handlers.onNavigate('sites'), 'Booth aktif'),
       drillable(stat('Lokasi', String(sites.locations.length), 'tempat usaha', 'pin', 'soft'), () => handlers.onNavigate('sites'), 'Lokasi'),
     );
@@ -260,7 +250,7 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
             card.addEventListener('click', () => handlers.onNavigate('gallery'));
             return card;
           })
-        : [emptyNote('Foto dan lembar photobooth muncul di sini setelah ada yang memotret.')]),
+        : [emptyNote('Lembar photobooth dan foto dari Generated Photos muncul di sini.')]),
     );
   }
 
@@ -270,7 +260,7 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
       const summary = summarize(shots, sites, days, Date.now());
       $('#dashToday').replaceChildren(handlers.today());
       renderHero(summary);
-      renderAttention(summary, sites);
+      renderAttention(summary);
       renderStats(summary, sites);
       renderRanks(summary, sites);
       renderRecent(shots);

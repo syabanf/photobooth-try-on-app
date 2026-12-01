@@ -55,6 +55,8 @@ export interface AccountBackend {
   invite(input: { userId: string; name: string; email: string }, key: string): Promise<Invite>;
   /** A fresh code, and the old password stops working. */
   resetAccess(userId: string): Promise<Invite>;
+  /** Gives a team member a login straight away: their email as the username and this password. */
+  setPassword(input: { userId: string; name: string; email: string }, password: string): Promise<Member>;
   setAccess(userId: string, enabled: boolean): Promise<Member>;
   /** Who a code is for, before they set a password. */
   inviteFor(code: string): Promise<{ account: Account; member: Member }>;
@@ -407,6 +409,22 @@ export function createLocalBackend(store: KeyValueStore, now: () => number = Dat
       if (userId === requireSession().member.userId) throw new AccountError('Ganti kata sandi Anda sendiri lewat menu akun.');
       record(user, 'reset', currentSession());
       return issueCode(user, true);
+    },
+
+    async setPassword(input, password) {
+      const { account } = requireSession();
+      const email = normalizeEmail(input.email);
+      if (!validEmail(email)) throw new AccountError('Isi username berupa email, seperti nama@contoh.com.', 'email');
+      const taken = byEmail(email);
+      if (taken && taken.userId !== input.userId) throw new AccountError(`${email} sudah dipakai oleh ${taken.name}.`, 'email');
+      const problem = passwordProblem(password);
+      if (problem) throw new AccountError(`Kata sandi perlu ${problem.toLowerCase()}.`, 'password');
+      const existing = users()[input.userId];
+      const base: Credential = existing ?? { userId: input.userId, accountId: account.id, name: '', email, status: 'active', createdAt: now(), lastSignInAt: null, failedAttempts: 0, lockedUntil: 0, inviteExpiresAt: null, hash: '', salt: '', inviteCode: '' };
+      const next: Credential = { ...base, name: input.name.trim(), email, status: 'active', failedAttempts: 0, lockedUntil: 0, inviteCode: '', inviteExpiresAt: null, ...(await hashSecret(password)) };
+      saveUser(next);
+      record(next, existing ? 'password' : 'register', currentSession());
+      return publicMember(next);
     },
 
     async setAccess(userId, enabled) {

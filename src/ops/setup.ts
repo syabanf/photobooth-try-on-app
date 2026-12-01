@@ -4,7 +4,8 @@
 import type { Sites } from '../account/model';
 import type { OpsState } from './model';
 
-export type SetupStepId = 'locations' | 'device' | 'kiosk' | 'prices' | 'camera' | 'printer' | 'payments' | 'branding' | 'frames' | 'team';
+// Prices and the payment gateway are left out while the booths run without payments.
+export type SetupStepId = 'locations' | 'device' | 'kiosk' | 'camera' | 'printer' | 'branding' | 'frames' | 'team';
 
 export interface SetupStep {
   id: SetupStepId;
@@ -22,15 +23,13 @@ export interface SetupStep {
 const names = (points: Sites['points']) => points.map((point) => point.name).join(', ');
 
 /** Steps that make no sense before the first booth exists. */
-const NEEDS_BOOTH = new Set<SetupStepId>(['device', 'kiosk', 'prices', 'camera', 'printer']);
+const NEEDS_BOOTH = new Set<SetupStepId>(['device', 'kiosk', 'camera', 'printer']);
 
 export function setupSteps(state: OpsState, sites: Sites, devicePoint: string | null): SetupStep[] {
   const booths = sites.points.filter((point) => point.active);
   const without = (has: (boothId: string) => boolean) => booths.filter((point) => !has(point.id));
-  const unpriced = without((id) => state.booths.some((profile) => profile.pointId === id));
   const noCamera = without((id) => state.cameras.some((profile) => profile.boothId === id));
   const noPrinter = without((id) => state.printers.some((printer) => printer.boothIds.includes(id)));
-  const { gateway } = state.settings.payments;
   const people = state.staff.filter((person) => person.active);
 
   const steps: Omit<SetupStep, 'blocked'>[] = [
@@ -59,14 +58,6 @@ export function setupSteps(state: OpsState, sites: Sites, devicePoint: string | 
       optional: true,
     },
     {
-      id: 'prices',
-      title: 'Kategori dan harga booth',
-      detail: 'Kategori tiap booth menentukan harga photo strip, GIF, video atau cetakan di sana. Klik booth di bagian Booth untuk memastikan kategori, zona waktu dan mode sesinya.',
-      done: booths.length > 0 && unpriced.length === 0,
-      missing: unpriced.length ? `Belum dikonfirmasi: ${names(unpriced)}` : 'Tambah booth dulu',
-      optional: false,
-    },
-    {
       id: 'camera',
       title: 'Kamera per booth',
       detail: 'DSLR lewat alamat IP, webcam atau stream IP, dan fungsinya di booth.',
@@ -80,14 +71,6 @@ export function setupSteps(state: OpsState, sites: Sites, devicePoint: string | 
       detail: 'Printer untuk tiap booth, ukuran kertasnya dan sisa kertas.',
       done: booths.length > 0 && noPrinter.length === 0,
       missing: noPrinter.length ? `Belum ada printer: ${names(noPrinter)}` : 'Tambah booth dulu',
-      optional: false,
-    },
-    {
-      id: 'payments',
-      title: 'Gateway pembayaran',
-      detail: 'QRIS toko sendiri atau merchant ID dan client key dari gateway, serta metode bayar yang diterima kasir dan booth.',
-      done: gateway.provider === 'static' ? Boolean(gateway.staticQris) : Boolean(gateway.merchantId && gateway.clientKey),
-      missing: gateway.provider === 'static' ? 'QRIS toko belum ditempel' : 'Merchant ID atau client key belum diisi',
       optional: false,
     },
     {

@@ -9,7 +9,8 @@ import type { DslrFeatures, DslrProtocol, DslrSetup } from '../ops/model';
 import type { Ops } from '../ops/ops';
 import { checkLink, DEFAULT_PORTS, dslrClient, PROTOCOL_LABELS, type DslrInfo } from './protocol';
 
-type Choice = DslrProtocol | 'browser' | 'simulator';
+export type CameraChoice = DslrProtocol | 'browser' | 'simulator';
+type Choice = CameraChoice;
 
 const CHOICES: { value: Choice; title: string; meta: string }[] = [
   { value: 'ccapi', title: 'Canon lewat Wi-Fi atau LAN', meta: 'CCAPI, lewat alamat IP kamera' },
@@ -31,7 +32,12 @@ const PROTOCOL_HINTS: Record<DslrProtocol, string> = {
   digicam: 'Pasang digiCamControl di PC tempat kamera dicolok, nyalakan web server-nya (Settings → Webserver), lalu ketik alamat IP PC itu. Web server memakai port 5513.',
 };
 
-export function cameraSetupDialog(ops: Ops, boothId: string, onSaved: () => void): void {
+/**
+ * The connection cards, the DSLR address test and the feature switches for one booth, with a Save
+ * button that stores the profile and reports which connection was chosen. The dialog below and the
+ * Kamera & CCTV wizard both show it.
+ */
+export function cameraSetupForm(ops: Ops, boothId: string, saved: (choice: CameraChoice) => void): { body: HTMLElement; save: HTMLButtonElement } {
   const profile = ops.cameraProfile(boothId);
   const thisDevice = boothId === ops.hooks.devicePointId();
   let choice: Choice = profile.driver === 'dslr' && profile.dslr ? profile.dslr.link.protocol : profile.driver === 'edsdk' ? 'simulator' : 'browser';
@@ -42,9 +48,6 @@ export function cameraSetupDialog(ops: Ops, boothId: string, onSaved: () => void
   const body = el('div', 'form-stack camera-setup');
   const save = el('button', 'btn btn-primary', 'Simpan');
   save.type = 'button';
-  const cancel = el('button', 'btn btn-outline', 'Batal');
-  cancel.type = 'button';
-  cancel.dataset.close = '';
 
   const host = el('input', 'input');
   host.inputMode = 'decimal';
@@ -196,10 +199,8 @@ export function cameraSetupDialog(ops: Ops, boothId: string, onSaved: () => void
         ops.saveCameraProfile({ ...profile, driver: choice === 'simulator' ? 'edsdk' : 'webcam', dslr: undefined });
         if (thisDevice && readSource().kind === 'dslr') writeSource({ kind: 'auto' });
       }
-      handle.close();
-      onSaved();
       if (thisDevice) document.dispatchEvent(new Event('vto:camera-changed'));
-      if (thisDevice && choice === 'browser') document.dispatchEvent(new Event('vto:pick-camera'));
+      saved(choice);
     } catch (reason) {
       error.textContent = (reason as Error).message;
       error.hidden = false;
@@ -207,10 +208,22 @@ export function cameraSetupDialog(ops: Ops, boothId: string, onSaved: () => void
   });
 
   draw();
+  return { body, save };
+}
+
+export function cameraSetupDialog(ops: Ops, boothId: string, onSaved: () => void): void {
+  const cancel = el('button', 'btn btn-outline', 'Batal');
+  cancel.type = 'button';
+  cancel.dataset.close = '';
+  const form = cameraSetupForm(ops, boothId, (choice) => {
+    handle.close();
+    onSaved();
+    if (boothId === ops.hooks.devicePointId() && choice === 'browser') document.dispatchEvent(new Event('vto:pick-camera'));
+  });
   const handle = openDialog({
     title: `Kamera untuk ${ops.boothName(boothId)}`,
     description: 'Cara kamera tersambung, dan untuk apa booth memakainya.',
-    body: [body],
-    footer: [cancel, save],
+    body: [form.body],
+    footer: [cancel, form.save],
   });
 }

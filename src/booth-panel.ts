@@ -3,8 +3,9 @@
 
 import { SCENERY, STUDIO_BACKGROUNDS, imageBackground, loadBackground, paintedBackdrop, type Background } from './backgrounds';
 import { icon } from './icons';
-import { FRAMES, shotsFor, type BoothFrame, type BoothLayout } from './photobooth';
+import { FRAMES, LAYOUTS, PAPER_LABELS, shotsFor, type BoothFrame, type BoothLayout, type LayoutDef } from './photobooth';
 import { STICKERS, type StickerDef } from './stickers';
+import { celebrate } from './confetti';
 import { segmented } from './ui';
 
 export interface BoothSettings {
@@ -44,11 +45,23 @@ export interface BoothPanel {
 type Step = 0 | 1 | 2 | 3 | 'result';
 
 const STEPS = [
-  { hint: 'Pilih susunan foto di lembar cetak.' },
-  { hint: 'Pilih latar di belakang Anda: tempat di Dusun Bambu, pemandangan, atau studio.' },
-  { hint: 'Tambah stiker, lalu seret ke posisinya di kamera.' },
-  { hint: 'Pilih bingkai, timer dan keterangan, lalu mulai.' },
+  { title: 'Mau gaya apa?', hint: 'Pilih susunan foto di lembar cetak.' },
+  { title: 'Mau foto di mana?', hint: 'Pilih latar di belakangmu: tempat di Dusun Bambu, pemandangan, atau studio.' },
+  { title: 'Kasih stiker, yuk!', hint: 'Ketuk stiker, lalu seret ke posisinya di kamera.' },
+  { title: 'Siap bergaya!', hint: 'Pilih bingkai, timer dan keterangan, lalu mulai.' },
 ] as const;
+
+/** A pose to try on each shot, from around Dusun Bambu. */
+const POSES = [
+  'Pose dayung sampan bareng-bareng',
+  'Tunjuk ke atas, cari sarang Lutung Kasarung',
+  'Peluk batang bambu, senyum lebar',
+  'Muka kaget lihat tari api',
+  'Bisik-bisik rahasia ke sebelah',
+  'Pura-pura lompat setinggi mungkin',
+  'Love sign pakai jari',
+  'Gaya model sampul majalah',
+];
 const LAST_STEP = 3;
 
 export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
@@ -60,6 +73,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   const resultActions = $<HTMLElement>('#boothResultActions');
   const result = $<HTMLElement>('#boothResult');
   const hint = $<HTMLElement>('#boothStepHint');
+  const title = $<HTMLElement>('#boothTitle');
   const count = $<HTMLElement>('#boothStepCount');
   const meta = $<HTMLElement>('#boothMeta');
   const stepper = $<HTMLElement>('#boothSteps');
@@ -76,7 +90,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   preview.append(previewCanvas);
 
   const settings: BoothSettings = {
-    layout: 'strip',
+    layout: 'C',
     frame: FRAMES[0],
     seconds: 3,
     caption: 'Dusun Bambu',
@@ -93,8 +107,9 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       button.classList.toggle('is-active', i === index);
       button.classList.toggle('is-done', i < index);
     });
-    hint.textContent = target === 'result' ? 'Tersimpan di galeri perangkat ini.' : STEPS[target].hint;
-    count.textContent = target === 'result' ? 'Selesai' : `${target + 1} / ${STEPS.length}`;
+    title.textContent = target === 'result' ? 'Fotomu siap dibawa pulang!' : STEPS[target].title;
+    hint.textContent = target === 'result' ? 'Tersimpan di galeri. Cetak, simpan, atau bagikan ke teman.' : STEPS[target].hint;
+    count.textContent = target === 'result' ? 'Selesai' : `Langkah ${target + 1} dari ${STEPS.length}`;
     nav.hidden = target === 'result';
     stepper.hidden = target === 'result';
     resultActions.hidden = target !== 'result';
@@ -130,6 +145,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   );
 
   mountScene(handlers);
+  drawLayouts($('#boothLayouts'), settings.layout);
 
   segmented($('#boothLayouts'), (b) => {
     settings.layout = b.dataset.layout as BoothLayout;
@@ -189,6 +205,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       img.alt = 'Lembar photobooth terbaru';
       result.replaceChildren(img);
       goTo('result');
+      celebrate($<HTMLElement>('.stage-card'));
       resultActions.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     },
     showPreview(sheet) {
@@ -200,7 +217,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     },
     progress(done, total) {
       hud.hidden = false;
-      shotLabel.textContent = done >= total ? 'Mencetak…' : `Foto ${done + 1} dari ${total}`;
+      shotLabel.textContent = done >= total ? 'Menyusun lembar fotomu…' : `Jepretan ${done + 1} dari ${total} · ${POSES[Math.floor(Math.random() * POSES.length)]}`;
       dots.replaceChildren(
         ...Array.from({ length: total }, (_, i) => {
           const dot = document.createElement('span');
@@ -211,7 +228,14 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     },
     countdown(seconds) {
       countdownEl.hidden = seconds === null;
-      countdownEl.textContent = seconds === null ? '' : String(seconds);
+      if (seconds === null) return countdownEl.replaceChildren();
+      const number = document.createElement('span');
+      number.className = 'booth-countdown-number';
+      number.textContent = String(seconds);
+      const caption = document.createElement('span');
+      caption.className = 'booth-countdown-caption';
+      caption.textContent = seconds === 1 ? 'Senyum… cekrek!' : 'Siap-siap…';
+      countdownEl.replaceChildren(number, caption);
     },
     flash() {
       flashEl.classList.remove('is-flashing');
@@ -349,3 +373,55 @@ function mountScene(handlers: BoothPanelHandlers): void {
   );
   document.querySelector<HTMLButtonElement>('#stickerClear')!.addEventListener('click', handlers.onClearStickers);
 }
+
+/** One layout as a small drawing: the sheet with its photo windows where the print puts them. */
+function layoutTile(def: LayoutDef, active: boolean): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = `layout-tile${active ? ' is-active' : ''}`;
+  button.dataset.layout = def.id;
+  const sheet = document.createElement('span');
+  // A wide 4R sheet fills the tile's width; a tall strip or portrait sheet fills its height.
+  sheet.className = `layout-sheet${def.width > def.height ? ' layout-sheet--wide' : ''}`;
+  sheet.style.aspectRatio = `${def.width} / ${def.height}`;
+  for (const cell of def.cells) {
+    const window = document.createElement('i');
+    Object.assign(window.style, {
+      left: `${(cell.x / def.width) * 100}%`,
+      top: `${(cell.y / def.height) * 100}%`,
+      width: `${(cell.w / def.width) * 100}%`,
+      height: `${(cell.h / def.height) * 100}%`,
+    });
+    sheet.append(window);
+  }
+  const name = document.createElement('span');
+  name.className = 'layout-name';
+  name.textContent = `Layout ${def.id}`;
+  const meta = document.createElement('span');
+  meta.className = 'layout-meta';
+  meta.textContent = `${def.cells.length} pose`;
+  const slot = document.createElement('span');
+  slot.className = 'layout-slot';
+  slot.append(sheet);
+  button.append(slot, name, meta);
+  return button;
+}
+
+/** The layout master, strips first, then 4R prints. */
+function drawLayouts(host: HTMLElement, current: BoothLayout): void {
+  host.replaceChildren(
+    ...(['strip', '4r'] as const).map((paper) => {
+      const group = document.createElement('div');
+      group.className = 'layout-group';
+      const heading = document.createElement('p');
+      heading.className = 'kicker';
+      heading.textContent = paper === 'strip' ? `${PAPER_LABELS.strip} · dicetak 2 lembar` : PAPER_LABELS['4r'];
+      const grid = document.createElement('div');
+      grid.className = 'layout-grid';
+      grid.append(...LAYOUTS.filter((def) => def.paper === paper).map((def) => layoutTile(def, def.id === current)));
+      group.append(heading, grid);
+      return group;
+    }),
+  );
+}
+

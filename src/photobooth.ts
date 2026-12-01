@@ -1,64 +1,77 @@
-// Photobooth: a timed run of shots composed into a printable strip, grid or single frame.
+// Photobooth: a timed run of shots composed onto a printed sheet. The layouts follow the photobooth
+// master: A to D are 6x2 strips printed two to a 4x6 sheet, E to L are 4R (6x4) prints.
 
 import { coverCrop, type Rect } from './fit';
 import { token } from './theme';
 
-export type BoothLayout = 'strip' | 'grid' | 'single';
+export type BoothLayout = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'K' | 'L';
+
+/** A space for words on the sheet: the caption, the date, or both. */
+export interface CaptionSlot extends Rect {
+  show: 'both' | 'title' | 'date';
+}
 
 export interface BoothSheet {
   width: number;
   height: number;
+  /** Every photo window, with the shot it shows: a strip sheet repeats its shots on the second strip. */
+  cells: (Rect & { shot: number })[];
+  captions: CaptionSlot[];
+}
+
+export interface LayoutDef {
+  id: BoothLayout;
+  paper: 'strip' | '4r';
+  /** One strip, or the whole 4R sheet, in pixels at 300 dpi. */
+  width: number;
+  height: number;
   cells: Rect[];
-  caption: Rect;
+  captions: CaptionSlot[];
 }
 
-interface LayoutSpec {
-  columns: number;
-  rows: number;
-  cellWidth: number;
-  padding: number;
-  gap: number;
-  captionHeight: number;
+const r = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h });
+const c = (x: number, y: number, w: number, h: number, show: CaptionSlot['show'] = 'both'): CaptionSlot => ({ x, y, w, h, show });
+/** A 2x6 strip is 600 wide; photos sit inside a 40 px border. */
+const stack = (top: number, count: number, height: number, gap: number) => Array.from({ length: count }, (_, i) => r(40, top + i * (height + gap), 520, height));
+
+export const LAYOUTS: readonly LayoutDef[] = [
+  { id: 'A', paper: 'strip', width: 600, height: 1800, cells: stack(40, 3, 390, 30), captions: [c(40, 1300, 520, 460)] },
+  { id: 'B', paper: 'strip', width: 600, height: 1800, cells: stack(220, 3, 390, 30), captions: [c(40, 40, 520, 150, 'date'), c(40, 1480, 520, 280, 'title')] },
+  { id: 'C', paper: 'strip', width: 600, height: 1800, cells: stack(40, 4, 330, 24), captions: [c(40, 1460, 520, 300)] },
+  { id: 'D', paper: 'strip', width: 600, height: 1800, cells: stack(230, 4, 320, 24), captions: [c(40, 40, 520, 170, 'title'), c(40, 1600, 520, 160, 'date')] },
+  { id: 'E', paper: '4r', width: 1800, height: 1200, cells: [r(50, 50, 1040, 620), r(50, 700, 547, 450), r(627, 700, 546, 450), r(1203, 700, 547, 450)], captions: [c(1120, 50, 630, 620)] },
+  { id: 'F', paper: '4r', width: 1800, height: 1200, cells: [r(50, 50, 835, 460), r(915, 50, 835, 460), r(50, 540, 835, 460), r(915, 540, 835, 460)], captions: [c(50, 1020, 1700, 130)] },
+  { id: 'G', paper: '4r', width: 1800, height: 1200, cells: [r(50, 50, 835, 535), r(915, 50, 835, 535), r(50, 615, 835, 535)], captions: [c(915, 615, 835, 535)] },
+  { id: 'H', paper: '4r', width: 1800, height: 1200, cells: [r(50, 50, 835, 535), r(50, 615, 835, 535), r(915, 615, 835, 535)], captions: [c(915, 50, 835, 535)] },
+  { id: 'I', paper: '4r', width: 1800, height: 1200, cells: [r(50, 50, 835, 535), r(50, 615, 835, 535)], captions: [c(915, 50, 835, 1100)] },
+  { id: 'J', paper: '4r', width: 1800, height: 1200, cells: [r(50, 300, 835, 600), r(915, 300, 835, 600)], captions: [c(50, 50, 1700, 220, 'title'), c(50, 930, 1700, 220, 'date')] },
+  { id: 'K', paper: '4r', width: 1200, height: 1800, cells: [r(50, 50, 1100, 730), r(50, 810, 1100, 730)], captions: [c(50, 1570, 1100, 180)] },
+  { id: 'L', paper: '4r', width: 1800, height: 1200, cells: [r(50, 50, 1700, 930)], captions: [c(50, 1010, 1700, 140)] },
+];
+
+export const PAPER_LABELS: Record<LayoutDef['paper'], string> = { strip: 'Strip 6x2', '4r': '4R 6x4' };
+
+export function layoutDef(id: BoothLayout): LayoutDef {
+  return LAYOUTS.find((layout) => layout.id === id) ?? LAYOUTS[2];
 }
 
-/** Every cell is 4:3 landscape, so a 16:9 camera frame loses its sides rather than its head. */
-export const CELL_ASPECT = 3 / 4;
-
-const SPECS: Record<BoothLayout, LayoutSpec> = {
-  strip: { columns: 1, rows: 4, cellWidth: 600, padding: 32, gap: 20, captionHeight: 128 },
-  grid: { columns: 2, rows: 2, cellWidth: 480, padding: 32, gap: 20, captionHeight: 128 },
-  single: { columns: 1, rows: 1, cellWidth: 960, padding: 40, gap: 0, captionHeight: 148 },
-};
-
+/** Poses in a run: the photo windows on one strip, or on the 4R sheet. */
 export function shotsFor(layout: BoothLayout): number {
-  return SPECS[layout].columns * SPECS[layout].rows;
+  return layoutDef(layout).cells.length;
 }
 
-/** Where each photo and the caption land on the printed sheet, in pixels. */
+/** Where each photo and caption land on the printed sheet. Strips print twice, side by side on 4x6. */
 export function boothSheet(layout: BoothLayout): BoothSheet {
-  const s = SPECS[layout];
-  const cellHeight = Math.round(s.cellWidth * CELL_ASPECT);
-  const width = s.padding * 2 + s.columns * s.cellWidth + (s.columns - 1) * s.gap;
-  const gridHeight = s.rows * cellHeight + (s.rows - 1) * s.gap;
-
-  const cells: Rect[] = [];
-  for (let row = 0; row < s.rows; row++) {
-    for (let col = 0; col < s.columns; col++) {
-      cells.push({
-        x: s.padding + col * (s.cellWidth + s.gap),
-        y: s.padding + row * (cellHeight + s.gap),
-        w: s.cellWidth,
-        h: cellHeight,
-      });
-    }
+  const def = layoutDef(layout);
+  const copies = def.paper === 'strip' ? 2 : 1;
+  const cells: BoothSheet['cells'] = [];
+  const captions: CaptionSlot[] = [];
+  for (let copy = 0; copy < copies; copy++) {
+    const dx = copy * def.width;
+    def.cells.forEach((cell, shot) => cells.push({ ...cell, x: cell.x + dx, shot }));
+    for (const caption of def.captions) captions.push({ ...caption, x: caption.x + dx });
   }
-
-  return {
-    width,
-    height: s.padding * 2 + gridHeight + s.captionHeight,
-    cells,
-    caption: { x: s.padding, y: s.padding + gridHeight, w: width - s.padding * 2, h: s.captionHeight },
-  };
+  return { width: def.width * copies, height: def.height, cells, captions };
 }
 
 export interface BoothFrame {
@@ -95,47 +108,56 @@ export async function composeBooth(
   ctx.fillStyle = paper;
   ctx.fillRect(0, 0, sheet.width, sheet.height);
 
-  sheet.cells.forEach((cell, i) => {
-    const shot = shots[i];
-    if (!shot) return;
-    const crop = coverCrop(shot.width, shot.height, CELL_ASPECT);
+  for (const cell of sheet.cells) {
+    const shot = shots[cell.shot];
+    if (!shot) continue;
+    const crop = coverCrop(shot.width, shot.height, cell.h / cell.w);
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(cell.x, cell.y, cell.w, cell.h, 16);
+    ctx.roundRect(cell.x, cell.y, cell.w, cell.h, 12);
     ctx.clip();
     ctx.drawImage(shot, crop.x, crop.y, crop.w, crop.h, cell.x, cell.y, cell.w, cell.h);
     ctx.restore();
-  });
+  }
 
-  const titleSize = layout === 'single' ? 44 : 36;
-  await document.fonts.load(`700 ${titleSize}px "DM Sans"`).catch(() => undefined);
-  const centreX = sheet.caption.x + sheet.caption.w / 2;
-  const titleY = sheet.caption.y + sheet.caption.h * 0.46;
-
-  ctx.textBaseline = 'alphabetic';
-  ctx.font = `700 ${titleSize}px "DM Sans", system-ui, sans-serif`;
+  await document.fonts.load('700 40px "DM Sans"').catch(() => undefined);
   const title = caption.trim() || 'Dusun Bambu';
-  const titleWidth = ctx.measureText(title).width;
-  const periodWidth = ctx.measureText('.').width;
-  const startX = centreX - (titleWidth + periodWidth) / 2;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = ink;
-  ctx.fillText(title, startX, titleY);
-  // The house headline ends with an accent period; on an accent sheet it falls back to ink.
-  ctx.fillStyle = frame.paper === '--accent' ? ink : token('--accent');
-  ctx.fillText('.', startX + titleWidth, titleY);
-
-  ctx.font = `500 ${Math.round(titleSize * 0.5)}px "DM Sans", system-ui, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.globalAlpha = 0.55;
-  ctx.fillStyle = ink;
-  ctx.fillText(
-    date.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
-    centreX,
-    titleY + titleSize * 0.95,
-  );
-  ctx.globalAlpha = 1;
+  const day = date.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+  for (const slot of sheet.captions) drawCaption(ctx, slot, title, day, ink, frame.paper === '--accent' ? ink : token('--accent'));
   return canvas;
+}
+
+/** The caption and date centred in a slot, sized to fit its width and height. */
+function drawCaption(ctx: CanvasRenderingContext2D, slot: CaptionSlot, title: string, day: string, ink: string, period: string): void {
+  const centreX = slot.x + slot.w / 2;
+  const lines = slot.show === 'both' ? 2 : 1;
+  let size = Math.min(72, slot.h / (lines === 2 ? 2.2 : 1.6));
+  ctx.textBaseline = 'middle';
+  if (slot.show !== 'date') {
+    ctx.font = `700 ${size}px "DM Sans", system-ui, sans-serif`;
+    while (size > 14 && ctx.measureText(`${title}.`).width > slot.w * 0.9) {
+      size -= 2;
+      ctx.font = `700 ${size}px "DM Sans", system-ui, sans-serif`;
+    }
+    const y = slot.show === 'both' ? slot.y + slot.h / 2 - size * 0.45 : slot.y + slot.h / 2;
+    const titleWidth = ctx.measureText(title).width;
+    const startX = centreX - (titleWidth + ctx.measureText('.').width) / 2;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = ink;
+    ctx.fillText(title, startX, y);
+    // The house headline ends with an accent period; on an accent sheet it falls back to ink.
+    ctx.fillStyle = period;
+    ctx.fillText('.', startX + titleWidth, y);
+  }
+  if (slot.show !== 'title') {
+    const small = Math.max(14, Math.round((slot.show === 'date' ? Math.min(48, slot.h / 2.4) : size * 0.5)));
+    ctx.font = `500 ${small}px "DM Sans", system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = ink;
+    ctx.fillText(day, centreX, slot.show === 'both' ? slot.y + slot.h / 2 + size * 0.6 : slot.y + slot.h / 2);
+    ctx.globalAlpha = 1;
+  }
 }
 
 export interface BoothHooks {

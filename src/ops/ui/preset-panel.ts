@@ -2,6 +2,7 @@
 // the entrance camera took, the customer picks who is in the picture, sees every template already
 // filled with them, pays for the one they like, and prints it.
 
+import { celebrate } from '../../confetti';
 import { saveShot } from '../../gallery';
 import { canvasToBlob } from '../../render/overlay';
 import { blobUrl } from '../blobs';
@@ -78,6 +79,7 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
   function go(next: Step): void {
     step = next;
     draw();
+    if (next === 'result') celebrate(document.querySelector<HTMLElement>('.stage-card')!);
   }
 
   function reset(): void {
@@ -137,9 +139,9 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
     }
     const form = el('form', 'field-row');
     const input = el('input', 'input');
-    input.placeholder = 'Nomor tiket atau QR';
+    input.placeholder = 'Nomor tiket, misalnya A012';
     input.autocomplete = 'off';
-    input.setAttribute('aria-label', 'Nomor tiket atau QR');
+    input.setAttribute('aria-label', 'Nomor tiket');
     const find = el('button', 'btn btn-outline', 'Cari');
     find.type = 'submit';
     form.append(input, find);
@@ -160,7 +162,7 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
     saved.hidden = ops.state.settings.faceLibrary !== 'all' || ops.state.faces.length === 0;
     saved.addEventListener('click', () => go('faces'));
     content.push(saved);
-    return card('Preset AI', 'Scan tiket Anda untuk mencari foto yang diambil di gerbang, atau foto wajah Anda di sini. Pilih template, lalu cetak.', ...content);
+    return card('Pilih foto', 'Ketik nomor tiket untuk memakai foto rombongan dari gerbang, atau ambil foto di sini. Lalu pilih foto yang dipakai dan latar Dusun Bambu.', ...content);
   }
 
   // ---------- 2. faces ----------
@@ -216,7 +218,7 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
       }),
       act('Foto lagi', 'btn btn-outline btn-sm', () => void capture(), 'camera'),
     );
-    const next = actionButton(selected.size ? `Pakai ${selected.size} wajah` : 'Pilih wajah', 'btn btn-primary btn-block');
+    const next = actionButton(selected.size ? `Pakai ${selected.size} foto` : 'Pilih foto', 'btn btn-primary btn-block');
     next.disabled = selected.size === 0;
     next.addEventListener('click', () => {
       go('templates');
@@ -227,7 +229,7 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
       : ops.state.settings.faceLibrary === 'all'
         ? `Semua wajah yang dipotret di sini dalam ${ops.state.settings.retentionDays || '∞'} hari terakhir. Ketuk untuk memilih satu atau beberapa.`
         : 'Hanya wajah dari kunjungan ini. Ketuk untuk memilih satu atau beberapa.';
-    return card('Wajah', scope, tools, ...content, next);
+    return card('Foto mana yang dipakai?', scope, tools, ...content, next);
   }
 
   // ---------- 3. templates ----------
@@ -262,9 +264,9 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
       grid.append(tile);
     }
     if (renders.length < templates().length) grid.append(el('p', 'card-desc', 'Mengisi template…'));
-    const back = act('Ganti wajah', 'btn btn-ghost btn-block', () => go('faces'));
-    const intro = priced() && !paid ? `Semua template sudah berisi wajah Anda. Ketuk yang Anda suka: satu cetakan ${money(price())}.` : 'Semua template sudah berisi wajah Anda. Ketuk yang Anda suka.';
-    return card('Template dengan wajah Anda', intro, grid, back);
+    const back = act('Ganti foto', 'btn btn-ghost btn-block', () => go('faces'));
+    const intro = priced() && !paid ? `Foto Anda sudah ada di setiap latar. Ketuk yang Anda suka: satu cetakan ${money(price())}.` : 'Foto Anda sudah ada di setiap latar. Ketuk yang Anda suka.';
+    return card('Pilih latar Dusun Bambu', intro, grid, back);
   }
 
   // ---------- 4. pay ----------
@@ -288,7 +290,7 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
 
     const total = due();
     const summary = el('dl', 'cart-totals');
-    summary.append(el('dt', '', `Preset AI · ${chosen!.preset.name}`), el('dd', '', money(price())));
+    summary.append(el('dt', '', `Foto latar · ${chosen!.preset.name}`), el('dd', '', money(price())));
     if (discount) summary.append(el('dt', '', voucher!.code), el('dd', '', `−${money(discount)}`));
     summary.append(el('dt', 'cart-total-label', 'Total bayar'), el('dd', 'cart-total', money(total)));
 
@@ -319,7 +321,7 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
       // A retry after an expired QR reuses the open order.
       if (orderId) return ops.order(orderId);
       const created = ops.createOrder({
-        lines: [{ kind: 'preset', refId: chosen!.preset.id, label: `Preset AI · ${chosen!.preset.name}`, unitPrice: price(), qty: 1 }],
+        lines: [{ kind: 'preset', refId: chosen!.preset.id, label: `Foto latar · ${chosen!.preset.name}`, unitPrice: price(), qty: 1 }],
         presetId: null,
         voucherCode: voucher?.code ?? '',
         channel: 'booth',
@@ -400,7 +402,7 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
     const nav = el('div', 'field-row');
     nav.append(act('Template lain', 'btn btn-ghost', () => go('templates')), act('Selesai', 'btn btn-ghost', reset));
     const paidNote = paid && orderId ? ` Lunas, pesanan ${ops.order(orderId).number}.` : '';
-    return card(chosen!.preset.name, `Template berisi wajah Anda, siap dicetak.${paidNote}`, preview, actions, nav);
+    return card('Cakep! Fotomu siap.', `Latar ${chosen!.preset.name}, tinggal cetak atau simpan.${paidNote}`, preview, actions, nav);
   }
 
   function draw(): void {

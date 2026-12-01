@@ -3,6 +3,7 @@
 
 import type { OpsView, View } from '../../ui';
 import type { Ops } from '../ops';
+import { renderCameras } from './pages/cameras';
 import { renderBranding } from './pages/branding';
 import { renderDevices } from './pages/devices';
 import { renderFaces } from './pages/faces';
@@ -33,6 +34,7 @@ type Render = (context: PageContext) => HTMLElement;
 
 const PAGES: Record<OpsView, { render: Render; permission: Permission }> = {
   setup: { render: renderSetup, permission: 'settings.manage' },
+  cameras: { render: renderCameras, permission: 'devices.manage' },
   faces: { render: renderFaces, permission: 'queue.run' },
   roles: { render: renderRoles, permission: 'staff.manage' },
   signins: { render: renderSignIns, permission: 'staff.manage' },
@@ -51,7 +53,7 @@ const PAGES: Record<OpsView, { render: Render; permission: Permission }> = {
 };
 
 /** Pages outside the business router that still need a permission. */
-const OTHER_PAGES: Partial<Record<View, Permission>> = { gate: 'queue.run', sites: 'settings.manage' };
+const OTHER_PAGES: Partial<Record<View, Permission>> = { dashboard: 'reports.view', gate: 'queue.run', sites: 'settings.manage' };
 
 /** Whether this person may open a page, so the menus can leave it out. */
 export function mayOpen(ops: Ops, view: View): boolean {

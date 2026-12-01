@@ -161,16 +161,13 @@ export async function signedIn(backend: AccountBackend): Promise<Session> {
       const forgot = linkButton('Lupa kata sandi?', () => show({ kind: 'forgot' }));
       forgot.classList.add('auth-forgot');
       signIn.querySelector('[data-error-for="password"]')!.after(forgot);
-      // A device that only runs the photobooth needs no account; staff take it back with a password.
-      const booth = linkButton('Buka photobooth', () => {
-        location.hash = 'photobooth';
-        location.reload();
-      });
+      // Guests need no account: without a session the app opens on Photobooth and Generated Photos.
+      const booth = linkButton('Kembali ke photobooth', () => location.assign('/'));
       return [
-        head('Masuk', 'Pakai email yang dibuatkan pemilik usaha untuk Anda.'),
+        head('Masuk', 'Pakai email kru yang dibuat pemilik untuk Anda.'),
         signIn,
         footer('Dapat kode dari pemilik? ', linkButton('Atur kata sandi', () => show({ kind: 'code', code: '' }))),
-        footer('Perangkat untuk photobooth? ', booth),
+        footer('Mau foto saja? ', booth),
       ];
     }
 

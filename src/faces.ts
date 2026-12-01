@@ -1,7 +1,17 @@
 // Face crops for AI presets: the box around a detected face, with room for hair and chin, cut from
 // the camera picture the way the screen shows it.
 
-import { FACE_OVAL, type LandmarkLike } from './anchors';
+/** A face landmark, in the 0..1 coordinates MediaPipe reports. */
+export interface LandmarkLike {
+  x: number;
+  y: number;
+}
+
+/** The face outline, in polygon order: the landmarks around the forehead, cheeks and chin. */
+export const FACE_OVAL = [
+  10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136,
+  172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
+] as const;
 
 export interface Box {
   x: number;

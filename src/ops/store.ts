@@ -39,15 +39,13 @@ const DEFAULT_SETTINGS: Settings = {
   rolePermissions: {},
 };
 
-const preset = (id: string, name: string, layout: Preset['layout'], prompt: string): Preset => ({ id, name, layout, prompt, frameId: null, active: true, builtIn: true });
+const scene = (id: string, name: string, photo: string): Preset => ({ id, name, layout: 'scene', prompt: '', scene: `/brand/${photo}`, frameId: null, active: true, builtIn: true });
 
-/** The templates every workspace starts with. Owners edit their prompts and add their own. */
+/** The templates every workspace starts with: the party in front of a place at Dusun Bambu. */
 export const BUILT_IN_PRESETS: Preset[] = [
-  preset('cover', 'Sampul majalah', 'cover', 'Restyle as a glossy fashion magazine cover shot: studio lighting, crisp skin detail, bold editorial colour grade, sharp focus on the face.'),
-  preset('polaroid', 'Polaroid', 'polaroid', 'Make this a real instant-film photo: soft flash, warm faded colours, light grain and gentle vignette, like a candid party snapshot.'),
-  preset('poster', 'Poster film', 'poster', 'Turn this into a cinematic movie poster: dramatic rim light, teal and orange grade, haze in the background, the person as the lead star.'),
-  preset('pass', 'Kartu VIP', 'pass', 'Make this a premium event VIP pass photo: clean studio portrait, even soft light, neutral backdrop, printed on glossy card stock.'),
-  preset('squad', 'Squad', 'squad', 'Make this a fun group photo collage with matching bright studio light and colour, every face sharp and natural, like a team poster.'),
+  scene('kabin', 'Kabin bambu', 'kabin.jpg'),
+  scene('sarang', 'Rumah sarang', 'latar-sarang.jpg'),
+  scene('tari-api', 'Tari api', 'latar-tari-api.jpg'),
 ];
 
 /**
@@ -76,6 +74,7 @@ function starter(business: string, ownerId: string): OpsState {
     tickets: [],
     printers: [],
     cameras: [],
+    cctv: [],
     health: [],
     alerts: [],
     rules: [],

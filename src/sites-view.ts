@@ -2,7 +2,7 @@
 
 import type { AccountBackend } from './account/backend';
 import { suggestPointCode, type Account, type Location, type Point, type Sites } from './account/model';
-import { confirmDialog, formDialog, openDialog } from './dialogs';
+import { confirmDialog, formDialog } from './dialogs';
 import { actionButton, el, stat, tile } from './dom';
 import { icon, iconButton } from './icons';
 import { readStored, segmented, writeStored } from './ui';
@@ -10,7 +10,6 @@ import { readStored, segmented, writeStored } from './ui';
 export interface SitesHandlers {
   /** Captures saved on this device, keyed by point id. */
   captureCounts(): Promise<Map<string, number>>;
-  onOpenSites(): void;
   /** This device was linked to a point, moved to another one, or unlinked. */
   onDevicePoint(): void;
   /** Locations or points changed, so other parts of the app can pick up the new lists. */
@@ -23,8 +22,6 @@ export interface SitesView {
   devicePointId(): string | null;
   /** "Kiosk 1 · Grand Indonesia", for gallery cards. */
   pointLabel(id: string | null | undefined): string | null;
-  /** Opens the sheet that picks this device's point. */
-  pickDevicePoint(): void;
 }
 
 function statusBadge(active: boolean): HTMLElement {
@@ -174,55 +171,6 @@ export function mountSitesView(backend: AccountBackend, account: Account, handle
         code.value = suggested;
       });
     }
-  }
-
-  /** Lists every active point by location; picking one makes it this device's point. */
-  function pickDevicePoint(): void {
-    const active = sites.points.filter((point) => point.active);
-    const body: HTMLElement[] = [];
-    for (const location of sites.locations) {
-      const points = active.filter((point) => point.locationId === location.id);
-      if (points.length === 0) continue;
-      const group = el('div', 'pick-group');
-      group.append(el('p', 'kicker', `${location.name} · ${location.city}`));
-      for (const point of points) {
-        const row = el('button', 'pick-row');
-        row.type = 'button';
-        row.classList.toggle('is-active', point.id === devicePoint);
-        const text = el('span', 'pick-text');
-        text.append(el('span', 'pick-name', point.name), el('span', 'code', point.code));
-        row.append(tile('point'), text);
-        if (point.id === devicePoint) row.append(icon('check'));
-        row.addEventListener('click', () => {
-          setDevicePoint(point.id);
-          dialog.close();
-        });
-        group.append(row);
-      }
-      body.push(group);
-    }
-    if (body.length === 0) {
-      body.push(el('p', 'card-desc', 'Belum ada booth aktif. Tambahkan lokasi dan booth dulu.'));
-    }
-
-    const manage = actionButton('Kelola lokasi', 'btn btn-outline');
-    manage.dataset.close = '';
-    manage.addEventListener('click', handlers.onOpenSites);
-    const footer: HTMLElement[] = [manage];
-    if (devicePoint) {
-      const clear = actionButton('Lepas', 'btn btn-ghost btn-danger');
-      clear.addEventListener('click', () => {
-        setDevicePoint(null);
-        dialog.close();
-      });
-      footer.unshift(clear);
-    }
-    const dialog = openDialog({
-      title: 'Perangkat ini booth yang mana?',
-      description: 'Foto dan lembar photobooth dari perangkat ini dihitung untuk booth tersebut.',
-      body,
-      footer,
-    });
   }
 
   // ---------- page ----------
@@ -419,18 +367,9 @@ export function mountSitesView(backend: AccountBackend, account: Account, handle
     list.replaceChildren(...(layout === 'table' ? [pointTable(groups)] : groups.map(locationCard)));
   }
 
-  function renderDeviceCard(): void {
-    const point = sites.points.find((candidate) => candidate.id === devicePoint);
-    const location = point && locationOf(point);
-    $('#deviceName').textContent = point?.name ?? 'Belum ada booth';
-    $('#deviceMeta').textContent = point && location ? `${location.name} · ${point.code}` : 'Hasil foto belum terhubung ke booth.';
-    $('#deviceChange').textContent = point ? 'Ganti' : 'Pilih booth';
-  }
-
   function render(): void {
     renderStats();
     renderList();
-    renderDeviceCard();
   }
 
   async function refresh(): Promise<void> {
@@ -446,7 +385,6 @@ export function mountSitesView(backend: AccountBackend, account: Account, handle
 
   addLocation.addEventListener('click', () => editLocation());
   addPoint.addEventListener('click', () => editPoint());
-  $('#deviceChange').addEventListener('click', pickDevicePoint);
   search.addEventListener('input', renderList);
 
   function markLayout(): void {
@@ -466,7 +404,6 @@ export function mountSitesView(backend: AccountBackend, account: Account, handle
   return {
     refresh,
     devicePointId: () => devicePoint,
-    pickDevicePoint,
     pointLabel(id) {
       const point = sites.points.find((candidate) => candidate.id === id);
       const location = point && locationOf(point);

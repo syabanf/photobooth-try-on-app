@@ -1,28 +1,22 @@
-import { CATEGORY_LABELS, loadImage, type CatalogItem, type Category } from './catalog';
 import { openDialog } from './dialogs';
 import { hydrateIcons, icon, type IconName } from './icons';
 
-export type OpsView = 'setup' | 'faces' | 'roles' | 'signins' | 'history' | 'pos' | 'queue' | 'sales' | 'payments' | 'reports' | 'vouchers' | 'frames' | 'branding' | 'devices' | 'staff' | 'settings';
-export type View = 'dashboard' | 'tryon' | 'photobooth' | 'gallery' | 'sites' | 'session' | 'presets' | 'gate' | OpsView;
+export type OpsView = 'setup' | 'cameras' | 'faces' | 'roles' | 'signins' | 'history' | 'pos' | 'queue' | 'sales' | 'payments' | 'reports' | 'vouchers' | 'frames' | 'branding' | 'devices' | 'staff' | 'settings';
+export type View = 'dashboard' | 'photobooth' | 'gallery' | 'sites' | 'session' | 'presets' | 'gate' | OpsView;
 
 /** Views that show the camera stage. */
-export const CAMERA_VIEWS: readonly View[] = ['tryon', 'photobooth', 'session', 'presets', 'gate'];
+export const CAMERA_VIEWS: readonly View[] = ['photobooth', 'session', 'gate'];
 
 /** Business pages, drawn by src/ops/ui into one container. */
-export const OPS_VIEWS: readonly OpsView[] = ['setup', 'faces', 'roles', 'signins', 'history', 'pos', 'queue', 'sales', 'payments', 'reports', 'vouchers', 'frames', 'branding', 'devices', 'staff', 'settings'];
+export const OPS_VIEWS: readonly OpsView[] = ['setup', 'cameras', 'faces', 'roles', 'signins', 'history', 'pos', 'queue', 'sales', 'payments', 'reports', 'vouchers', 'frames', 'branding', 'devices', 'staff', 'settings'];
 export const isOpsView = (view: View): view is OpsView => (OPS_VIEWS as readonly string[]).includes(view);
 export type StatusKind = 'info' | 'warn' | 'error' | 'ok';
 
 export interface UiHandlers {
-  onCategory(category: Category): void;
-  onSelect(item: CatalogItem): void;
-  onUpload(file: File): void;
-  onSize(factor: number): void;
   onHandControl(): void;
   onView(view: View): void;
   /** The round accent button in the rail and the bottom bar. */
   onCapture(): void;
-  onSnapshot(): void;
   onRetry(): void;
 }
 
@@ -30,10 +24,6 @@ export interface UiApi {
   /** Hides menu entries for pages the current person may not open. */
   setAllowed(check: (view: View) => boolean): void;
   setStatus(text: string, kind?: StatusKind, retry?: boolean): void;
-  setTabs(active: Category, worn: readonly Category[]): void;
-  renderStrip(items: CatalogItem[], selectedId: string | null): void;
-  setSnapshotEnabled(enabled: boolean): void;
-  setSize(factor: number): void;
   setView(view: View): void;
   setGalleryCount(count: number): void;
   setHandControl(on: boolean): void;
@@ -49,17 +39,16 @@ export function segmented(container: HTMLElement, onPick: (button: HTMLButtonEle
   });
 }
 
-const CATEGORIES = Object.keys(CATEGORY_LABELS) as Category[];
-
 const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = {
   dashboard: { kicker: 'Ringkasan', title: 'Beranda', capture: 'Buka kamera' },
-  tryon: { kicker: 'Coba pakai virtual', title: 'Coba pakai', capture: 'Ambil foto' },
   photobooth: { kicker: 'Foto dengan timer', title: 'Photobooth', capture: 'Mulai photobooth' },
   gallery: { kicker: 'Tersimpan di perangkat ini', title: 'Galeri', capture: 'Buka kamera' },
   sites: { kicker: 'Tempat usaha berjalan', title: 'Lokasi dan booth', capture: 'Buka kamera' },
   session: { kicker: 'Sesi pelanggan', title: 'Booth', capture: 'Buka kamera' },
-  presets: { kicker: 'Wajah pelanggan di setiap template', title: 'Preset AI', capture: 'Buka kamera' },
+  presets: { kicker: 'Foto dari kamera, di latar Dusun Bambu', title: 'Generated Photos', capture: 'Buka kamera' },
   gate: { kicker: 'Pindai tiket, foto rombongan', title: 'Gerbang', capture: 'Buka kamera' },
+  setup: { kicker: 'Sebelum pelanggan datang', title: 'Panduan setup', capture: 'Buka kamera' },
+  cameras: { kicker: 'Kamera foto, DSLR booth dan CCTV', title: 'Kamera & CCTV', capture: 'Buka kamera' },
   faces: { kicker: 'Siapa saja yang datang', title: 'Wajah', capture: 'Buka kamera' },
   pos: { kicker: 'Penjualan', title: 'Kasir', capture: 'Buka kamera' },
   queue: { kicker: 'Pelanggan menunggu', title: 'Antrean', capture: 'Buka kamera' },
@@ -75,41 +64,31 @@ const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = 
   signins: { kicker: 'Akses · siapa yang masuk dan kapan', title: 'Log masuk', capture: 'Buka kamera' },
   history: { kicker: 'Semua perubahan', title: 'Riwayat aktivitas', capture: 'Buka kamera' },
   settings: { kicker: 'Harga dan aturan main', title: 'Harga dan aturan', capture: 'Buka kamera' },
-  setup: { kicker: 'Sebelum pelanggan datang', title: 'Panduan setup', capture: 'Buka kamera' },
 };
 
 /** Every page in the More sheet, grouped, with the icon its row shows. */
-const MENU: { group: string; items: [View, string, IconName][] }[] = [
-  // Ordered the way a venue works: serve customers, run the studio, count the money, set things up.
-  { group: 'Layani pelanggan', items: [['session', 'Booth', 'booth'], ['presets', 'Preset AI', 'sparkles'], ['gate', 'Gerbang', 'qr'], ['queue', 'Antrean', 'queue'], ['pos', 'Kasir', 'cart']] },
-  { group: 'Studio', items: [['tryon', 'Coba pakai', 'shirt'], ['photobooth', 'Photobooth', 'aperture'], ['gallery', 'Galeri', 'images'], ['faces', 'Wajah', 'users']] },
-  { group: 'Penjualan dan laporan', items: [['reports', 'Laporan', 'chart'], ['sales', 'Transaksi', 'receipt'], ['history', 'Riwayat aktivitas', 'clock'], ['vouchers', 'Voucher', 'ticket']] },
-  { group: 'Pengaturan', items: [['setup', 'Panduan setup', 'check'], ['sites', 'Lokasi dan booth', 'pin'], ['devices', 'Kamera, printer dan peringatan', 'printer'], ['payments', 'Pembayaran', 'wallet'], ['settings', 'Harga dan aturan', 'settings'], ['frames', 'Bingkai', 'frame'], ['branding', 'Merek', 'palette']] },
-  { group: 'Tim dan akses', items: [['staff', 'Pengguna', 'users'], ['roles', 'Peran dan izin', 'shield'], ['signins', 'Log masuk', 'key']] },
+// For now the menu holds the two photo flows alone. The other pages stay in the app, ready to come back
+// as groups here: Layani pelanggan, Penjualan dan laporan, Pengaturan, Tim dan akses.
+const MENU: { group: string; items: [View, string, IconName][] }[] = [];
+
+/** The pages on the rail, above the groups. */
+const TOP: [View, string, IconName][] = [
+  // 0. Today's numbers for whoever runs the place: sales, photos, booths.
+  ['dashboard', 'Beranda', 'dashboard'],
+  // 1. The usual photobooth: every shot goes onto one sheet.
+  ['photobooth', 'Photobooth', 'aperture'],
+  // 2. The photo studio: find your queue photo, pick Dusun Bambu spots to print, take them home.
+  ['presets', 'Generated Photos', 'images'],
+  // 3. Every photo this device made, from both flows.
+  ['gallery', 'Galeri', 'grid'],
+  // Pembayaran and Laporan return with payments; the booths run free for now.
+  // The cameras that take the photos, and the CCTV that watches the booths, set up step by step.
+  ['cameras', 'Kamera & CCTV', 'camera'],
+  // Panduan setup stays in the app for later; Kamera & CCTV covers what the booths need now.
+  // 6. Who can sign in, and what each role may do.
+  ['staff', 'Pengguna', 'users'],
 ];
 
-/** Items shown before "Show all", so the grid stays short on a phone. */
-const STRIP_PAGE = 6;
-const TILE_SIZE = 160;
-
-const tilePictures = new Map<string, Promise<string>>();
-
-/** A small copy of the prepared item, so a product photo loses its backdrop on the tile too. */
-function tilePicture(src: string): Promise<string> {
-  let pending = tilePictures.get(src);
-  if (!pending) {
-    pending = loadImage(src).then(({ source, width, height }) => {
-      const scale = TILE_SIZE / Math.max(width, height);
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(width * scale);
-      canvas.height = Math.round(height * scale);
-      canvas.getContext('2d')!.drawImage(source, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL();
-    });
-    tilePictures.set(src, pending);
-  }
-  return pending;
-}
 const RAIL_KEY = 'rail-expanded';
 const RAIL_GROUPS_KEY = 'rail-closed-groups';
 
@@ -138,7 +117,7 @@ function buildRail(nav: HTMLElement): void {
     }
     return button;
   };
-  nav.append(item('dashboard', 'Beranda', 'dashboard'));
+  for (const [view, label, iconName] of TOP) nav.append(item(view, label, iconName));
   for (const { group, items } of MENU) {
     const section = document.createElement('div');
     section.className = 'rail-group';
@@ -190,13 +169,6 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
 
   const status = $<HTMLElement>('#status');
   const retry = $<HTMLButtonElement>('#retry');
-  const tabs = $<HTMLElement>('#tabs');
-  const strip = $<HTMLElement>('#strip');
-  const stripMore = $<HTMLButtonElement>('#stripMore');
-  const upload = $<HTMLInputElement>('#upload');
-  const snap = $<HTMLButtonElement>('#snap');
-  const size = $<HTMLInputElement>('#size');
-  const sizeValue = $<HTMLOutputElement>('#sizeValue');
   const rail = $<HTMLElement>('#rail');
   const railToggle = $<HTMLButtonElement>('#railToggle');
   const captureButtons = [$<HTMLButtonElement>('#railCapture'), $<HTMLButtonElement>('#barCapture')];
@@ -204,69 +176,9 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
   const navButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-view]')];
   const countBadges = [...root.querySelectorAll<HTMLElement>('[data-gallery-count]')];
 
-  for (const category of CATEGORIES) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'pill-tab';
-    button.dataset.category = category;
-    button.textContent = CATEGORY_LABELS[category];
-    button.addEventListener('click', () => handlers.onCategory(category));
-    tabs.append(button);
-  }
-
-  let stripItems: CatalogItem[] = [];
-  let stripSelected: string | null = null;
-  let stripCategory: Category | null = null;
-  let showAll = false;
-
-  function drawStrip(): void {
-    const selectedIndex = stripItems.findIndex((item) => item.id === stripSelected);
-    const expanded = showAll || selectedIndex >= STRIP_PAGE;
-    const visible = expanded ? stripItems : stripItems.slice(0, STRIP_PAGE);
-    strip.replaceChildren(
-      ...visible.map((item) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'item';
-        button.classList.toggle('is-selected', item.id === stripSelected);
-        button.title = item.credit ? `${item.name}. ${item.credit}` : item.name;
-        const img = document.createElement('img');
-        // Same CORS mode as loadImage, so both share one download.
-        img.crossOrigin = 'anonymous';
-        img.src = item.src;
-        img.alt = '';
-        // A photo that cannot be read keeps its original picture.
-        tilePicture(item.src).then((url) => (img.src = url), () => {});
-        const label = document.createElement('span');
-        label.className = 'item-name';
-        label.textContent = item.name;
-        button.append(img, label);
-        button.addEventListener('click', () => handlers.onSelect(item));
-        return button;
-      }),
-    );
-    stripMore.hidden = stripItems.length <= STRIP_PAGE;
-    stripMore.textContent = expanded ? 'Tampilkan lebih sedikit' : `Tampilkan semua ${stripItems.length}`;
-  }
-
-  stripMore.addEventListener('click', () => {
-    showAll = !showAll;
-    drawStrip();
-  });
-
-  upload.addEventListener('change', () => {
-    const file = upload.files?.[0];
-    if (file) handlers.onUpload(file);
-    upload.value = '';
-  });
-  snap.addEventListener('click', handlers.onSnapshot);
   retry.addEventListener('click', handlers.onRetry);
   const handToggle = $<HTMLButtonElement>('#handToggle');
   handToggle.addEventListener('click', handlers.onHandControl);
-  size.addEventListener('input', () => {
-    sizeValue.textContent = `${size.value}%`;
-    handlers.onSize(Number(size.value) / 100);
-  });
   for (const button of captureButtons) button.addEventListener('click', handlers.onCapture);
   for (const button of navButtons) {
     button.addEventListener('click', () => handlers.onView(button.dataset.view as View));
@@ -274,7 +186,8 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
 
   // The rail and the phone bar hold the busiest pages; More opens a sheet with the rest, leaving out
   // whatever the visible bar already shows.
-  const moreButtons = [$<HTMLButtonElement>('#barMore')];
+  // The phone bar has no More button while the menu holds the photobooth alone.
+  const moreButtons = [...root.querySelectorAll<HTMLButtonElement>('#barMore')];
   /** Pages the person on this device may open; the menus hide the rest. */
   let allowed: (view: View) => boolean = () => true;
   const openMore = () => {
@@ -334,28 +247,6 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
       status.dataset.kind = kind;
       retry.hidden = !showRetry;
     },
-    setTabs(active, worn) {
-      if (active !== stripCategory) showAll = false;
-      stripCategory = active;
-      for (const tab of tabs.querySelectorAll<HTMLButtonElement>('.pill-tab')) {
-        const category = tab.dataset.category as Category;
-        tab.classList.toggle('is-active', category === active);
-        tab.classList.toggle('has-item', worn.includes(category));
-      }
-    },
-    renderStrip(items, selectedId) {
-      stripItems = items;
-      stripSelected = selectedId;
-      drawStrip();
-    },
-    setSnapshotEnabled(enabled) {
-      snap.disabled = !enabled;
-    },
-    setSize(factor) {
-      const percent = Math.round(factor * 100);
-      size.value = String(percent);
-      sizeValue.textContent = `${percent}%`;
-    },
     setView(view) {
       for (const button of navButtons) button.dataset.active = String(button.dataset.view === view);
       // The open page's group unfolds, so the rail always shows where you are.
@@ -374,14 +265,16 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
       // Camera status and hand control mean nothing on a page without the camera.
       $<HTMLElement>('.status-row').hidden = !camera;
       $<HTMLElement>('#handToggle').hidden = !camera;
+      $<HTMLElement>('#cameraPick').hidden = !camera;
+      $<HTMLElement>('#studioLink').hidden = view !== 'photobooth';
       $<HTMLElement>('#galleryView').hidden = view !== 'gallery';
       $<HTMLElement>('#sitesView').hidden = view !== 'sites';
       $<HTMLElement>('#dashboardView').hidden = view !== 'dashboard';
       $<HTMLElement>('#opsView').hidden = !isOpsView(view);
       $<HTMLElement>('#sessionPanel').hidden = view !== 'session';
-      $<HTMLElement>('#presetPanel').hidden = view !== 'presets';
+      $<HTMLElement>('#presetPanel').hidden = true;
+      $<HTMLElement>('#studioView').hidden = view !== 'presets';
       $<HTMLElement>('#gatePanel').hidden = view !== 'gate';
-      $<HTMLElement>('#tryonPanel').hidden = view !== 'tryon';
       $<HTMLElement>('#boothPanel').hidden = view !== 'photobooth';
       for (const button of captureButtons) {
         button.setAttribute('aria-label', VIEWS[view].capture);

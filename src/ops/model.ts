@@ -499,15 +499,17 @@ export interface FaceRecord {
   createdAt: number;
 }
 
-export type PresetLayout = 'cover' | 'polaroid' | 'poster' | 'pass' | 'squad' | 'frame';
+export type PresetLayout = 'scene' | 'cover' | 'polaroid' | 'poster' | 'pass' | 'squad' | 'frame';
 
-/** A template the captured faces fill: drawn on the device, and redrawn by AI from its prompt. */
+/** A template the captured faces fill, drawn on the device. */
 export interface Preset {
   id: string;
   name: string;
   layout: PresetLayout;
-  /** What the AI makes of the filled template, in 20 to 30 words. */
+  /** Kept from templates made for the former AI redraw; nothing reads it now. */
   prompt: string;
+  /** For the scene layout: the Dusun Bambu photo behind the faces. */
+  scene?: string;
   /** For the frame layout: the uploaded frame whose windows hold the faces. */
   frameId: string | null;
   active: boolean;
@@ -531,6 +533,16 @@ export interface ActivityEntry {
   kind: string;
   message: string;
   amount?: Rupiah;
+}
+
+/** A CCTV or IP camera watched from the Kamera & CCTV page, by its MJPEG or video link. */
+export interface CctvCamera {
+  id: string;
+  name: string;
+  /** The booth it watches, or null for a general view of the place. */
+  boothId: string | null;
+  url: string;
+  format: 'mjpeg' | 'video';
 }
 
 export interface Settings {
@@ -566,6 +578,7 @@ export interface OpsState {
   tickets: Ticket[];
   printers: Printer[];
   cameras: CameraProfile[];
+  cctv: CctvCamera[];
   health: BoothHealth[];
   alerts: Alert[];
   rules: RoutingRule[];

@@ -1,26 +1,17 @@
-import type { FaceLandmarker, GestureRecognizer, ImageSegmenter, NormalizedLandmark, PoseLandmarker } from '@mediapipe/tasks-vision';
-import { faceOutline, glassesFrame, hatFrame, itemRect, packFrame, unpackFrame, type HeadFrame } from './anchors';
+import type { FaceLandmarker, GestureRecognizer, ImageSegmenter } from '@mediapipe/tasks-vision';
 import { CAMERA_MESSAGES, classifyCameraError, startCamera } from './camera';
 import { describeSource, readSource, type OpenedSource } from './camera-source';
 import { pickCamera } from './camera-picker';
 import { cropFace } from './faces';
 import { mountGatePanel } from './ops/ui/gate-panel';
 import { mountPresetPanel } from './ops/ui/preset-panel';
-import { CaptureTrigger, type TriggerState } from './capture-trigger';
-import { DEFAULT_ITEMS, createUploadItem, loadImage, placementOf, type CatalogItem, type Category, type ItemImage } from './catalog';
-import { DEBUG, drawLandmarkDots } from './debug';
-import { CONTROL, NOMINAL_SHAPE, garmentControls, readBody, torsoQuad } from './garment';
-import { OneEuroFilter } from './filter';
-import { mlsSimilarity, type ControlPair, type Vec } from './mls';
-import { GarmentLayer } from './render/garment-layer';
-import { Overlay, canvasToBlob, captureFrame, type ItemShadow } from './render/overlay';
+import { CaptureTrigger } from './capture-trigger';
+import { Overlay, canvasToBlob, captureFrame } from './render/overlay';
 import { detectFace, detectFaces, getFaceLandmarker } from './tracking/face';
 import { NO_HAND, getGestureRecognizer, readHand } from './tracking/gesture';
 import { HandCursor } from './hand-cursor';
-import { detectPose, getPoseLandmarker } from './tracking/pose';
 import { getSegmenter, segmentForVideo, type SegmentMask } from './tracking/segmenter';
 import { nextTimestamp } from './tracking/vision';
-import { COMMONS_HATS, loadStoreCatalog } from './store-catalog';
 import { CAMERA_VIEWS, isOpsView, mountUi, type StatusKind, type View } from './ui';
 import { mountBoothPanel } from './booth-panel';
 import { NO_BACKGROUND, type Background } from './backgrounds';
@@ -51,83 +42,36 @@ import { renderToday } from './ops/ui/today';
 import { notice } from './ops/ui/kit';
 import { askStaff } from './ops/ui/display-lock';
 
-/**
- * Sample products from dummyjson.com and hats from Wikimedia fill the try-on rail in development.
- * A production build leaves them out unless VITE_DEMO_CATALOG=1, so customers see only the
- * venue's own items and the booth never waits on those sites.
- */
-const DEMO_CATALOG = import.meta.env.DEV || import.meta.env.VITE_DEMO_CATALOG === '1';
+/** Where the staff app lives; the site root is the guests' photobooth. */
+const ADMIN_PATH = '/admin';
+/** The Generated Photo Studio web app that Generated Photos shows and the photobooth links to. */
+const STUDIO_URL = 'https://photobooth.reddie.id/';
 
-
-/** One Euro settings for landmarks in pixels: steady while the wearer holds still, quick to follow a turn. */
-const TRACK_FILTER = { minCutoff: 1.2, beta: 0.01 };
-const LOST_FRAME_GRACE = 8;
 /** Frames between segmentation passes. The body silhouette drifts slowly next to the landmarks. */
 const SEGMENT_EVERY = 2;
-const MESH_COLUMNS = 8;
-const MESH_ROWS = 10;
-
-/** Back to front, so hats cover glasses and both sit over clothing. */
-const DRAW_ORDER: readonly Category[] = ['clothing', 'glasses', 'hat'];
-
-type RigidCategory = 'glasses' | 'hat';
-type Detector = 'face' | 'pose';
-
-const DETECTOR_OF: Record<Category, Detector> = { glasses: 'face', hat: 'face', clothing: 'pose' };
-const FRAME_OF: Record<RigidCategory, (lm: NormalizedLandmark[], w: number, h: number) => HeadFrame> = {
-  glasses: glassesFrame,
-  hat: hatFrame,
-};
-/** The shadow each item casts on the face, in frame widths: a brim falls further than a pair of frames. */
-const SHADOW_OF: Record<RigidCategory, ItemShadow> = {
-  glasses: { drop: 0.03, blur: 0.02, alpha: 0.25 },
-  hat: { drop: 0.06, blur: 0.05, alpha: 0.35 },
-};
-const frameFilters: Record<RigidCategory, OneEuroFilter> = {
-  glasses: new OneEuroFilter(TRACK_FILTER),
-  hat: new OneEuroFilter(TRACK_FILTER),
-};
-const garmentFilter = new OneEuroFilter(TRACK_FILTER);
 
 const video = document.querySelector<HTMLVideoElement>('#cam')!;
 const overlay = new Overlay(document.querySelector<HTMLCanvasElement>('#overlay')!);
-const garmentLayer = new GarmentLayer();
 const handCursor = new HandCursor();
 const backgroundLayer = new BackgroundLayer();
 const stickers = new StickerLayer(document.querySelector<HTMLElement>('.stage-card')!, () => video);
-/** ✌️ in Try on: a 3 second countdown, then one snapshot. */
-const snapTrigger = new CaptureTrigger({ gestures: ['Victory'], holdFrames: 8, countdownMs: 3000, cooldownMs: 3000 });
 /** ✌️ in Photobooth: start at once, since every shot already has its own countdown. */
 const boothTrigger = new CaptureTrigger({ gestures: ['Victory'], holdFrames: 8, countdownMs: 0, cooldownMs: 1000 });
 
 const state = {
-  activeTab: 'glasses' as Category,
-  items: [...(DEMO_CATALOG ? COMMONS_HATS : []), ...DEFAULT_ITEMS],
-  worn: { glasses: null, hat: null, clothing: null } as Record<Category, CatalogItem | null>,
-  images: { glasses: null, hat: null, clothing: null } as Record<Category, ItemImage | null>,
-  /** Rigid placement for face items; clothing uses the garment mesh instead. */
-  smoothed: { glasses: null, hat: null } as Record<RigidCategory, HeadFrame | null>,
-  /** The face oval on screen, which keeps an item's shadow off the room behind the head. */
-  faceOutline: null as Vec[] | null,
-  garment: null as ControlPair[] | null,
-  /** Live size trim per category, so one catalog suits different builds and camera distances. */
-  size: { glasses: 1, hat: 1, clothing: 1 } as Record<Category, number>,
-  lostFrames: { face: 0, pose: 0 } as Record<Detector, number>,
   lastVideoTime: -1,
   frameCount: 0,
   rafId: 0,
   cameraLive: false,
   face: null as FaceLandmarker | null,
-  pose: null as PoseLandmarker | null,
   gesture: null as GestureRecognizer | null,
   segmenter: null as ImageSegmenter | null,
   mask: null as SegmentMask | null,
   status: '',
-  /** Last message the render loop wrote, so it only overwrites its own text. */
-  loopStatus: null as string | null,
   /** The index-and-thumb cursor, for working the app from a step back. */
   handControl: false,
-  view: 'tryon' as View,
+  /** Nothing shows until sign-in or the photobooth device opens its first page. */
+  view: 'dashboard' as View,
   background: NO_BACKGROUND,
   /** A backdrop tile under the mouse, shown instead of the chosen one until the pointer leaves. */
   hoverBackground: null as Background | null,
@@ -141,31 +85,11 @@ const state = {
 };
 
 const ui = mountUi(document.body, {
-  onCategory(category) {
-    state.activeTab = category;
-    refreshUi();
-  },
-  onSize(factor) {
-    state.size[state.activeTab] = factor;
-  },
-  onSelect: toggleItem,
-  onUpload(file) {
-    if (file.type !== 'image/png') {
-      setStatus('Unggah PNG dengan latar transparan.', 'warn');
-      return;
-    }
-    const item = createUploadItem(file, state.activeTab);
-    state.items.push(item);
-    showView('tryon');
-    void wear(item);
-  },
-  onSnapshot: takeSnapshot,
   onView: showView,
   onCapture() {
     if (state.view === 'photobooth') void startPhotobooth();
-    else if (state.view === 'tryon') void takeSnapshot();
     // The booth flow has its own start button; the accent button leaves it alone mid-session.
-    else if (state.view !== 'session') showView('tryon');
+    else if (state.view !== 'session') showView('photobooth');
   },
   onHandControl() {
     state.handControl = !state.handControl;
@@ -178,9 +102,7 @@ const ui = mountUi(document.body, {
     }
     syncLoop();
   },
-  onRetry() {
-    void (state.cameraLive ? loadNeededDetectors() : boot());
-  },
+  onRetry: () => void boot(),
 });
 
 const shareDialog = mountShareDialog();
@@ -221,7 +143,7 @@ let onServer = false;
 let sites: SitesView | null = null;
 let dashboard: DashboardView | null = null;
 
-/** The camera is on screen and drawn here: try-on overlays, backdrops and tracking apply. */
+/** The camera is on screen and drawn here, so backdrops and gestures apply. */
 function onDevice(): boolean {
   return CAMERA_VIEWS.includes(state.view);
 }
@@ -276,8 +198,18 @@ function showView(view: View): void {
   else business?.router.hide();
   if (view === 'session') business?.session.show();
   else business?.session.hide();
-  if (view === 'presets') business?.presets.show();
-  else business?.presets.hide();
+  business?.presets.hide();
+  // Generated Photos is the Generated Photo Studio web app, framed in the page the first time it opens.
+  if (view === 'presets' && !studioMounted) {
+    studioMounted = true;
+    const frame = document.createElement('iframe');
+    frame.className = 'studio-frame';
+    frame.src = STUDIO_URL;
+    frame.title = 'Generated Photo Studio';
+    // The studio photographs guests with this device's camera and goes full screen at the kiosk.
+    frame.allow = 'camera; microphone; fullscreen; clipboard-write';
+    document.querySelector<HTMLElement>('.studio-content')!.replaceChildren(frame);
+  }
   if (view === 'gate') business?.gate.show();
   else business?.gate.hide();
   syncLoop();
@@ -295,7 +227,7 @@ function fitStage(): void {
 video.addEventListener('loadedmetadata', fitStage);
 video.addEventListener('resize', fitStage);
 
-/** What the viewer sees right now, including the garment. */
+/** What the viewer sees right now, including the backdrop. */
 function currentFrame(): HTMLCanvasElement {
   return captureFrame(video, overlay.canvas);
 }
@@ -391,91 +323,13 @@ function setStatus(text: string, kind: StatusKind = 'info', retry = false): void
   ui.setStatus(text, kind, retry);
 }
 
-function wornCategories(): Category[] {
-  return DRAW_ORDER.filter((category) => state.worn[category] !== null);
-}
-
-function neededDetectors(): Set<Detector> {
-  return new Set(wornCategories().map((category) => DETECTOR_OF[category]));
-}
-
-function refreshUi(): void {
-  ui.setTabs(state.activeTab, wornCategories());
-  ui.setSize(state.size[state.activeTab]);
-  ui.renderStrip(
-    state.items.filter((item) => item.category === state.activeTab),
-    state.worn[state.activeTab]?.id ?? null,
-  );
-}
-
-function forget(category: Category): void {
-  if (category === 'clothing') {
-    state.garment = null;
-    garmentFilter.reset();
-  } else {
-    state.smoothed[category] = null;
-    frameFilters[category].reset();
-  }
-}
-
-function takeOff(category: Category): void {
-  state.worn[category] = null;
-  state.images[category] = null;
-  forget(category);
-  refreshUi();
-}
-
-async function wear(item: CatalogItem): Promise<void> {
-  const { category } = item;
-  state.worn[category] = item;
-  state.images[category] = null;
-  forget(category);
-  refreshUi();
-  try {
-    const image = await loadImage(item.src);
-    if (state.worn[category] === item) state.images[category] = image;
-  } catch {
-    setStatus(`${item.name} tidak bisa dibaca.`, 'error');
-    takeOff(category);
-    return;
-  }
-  if (state.cameraLive) await loadNeededDetectors();
-}
-
-function toggleItem(item: CatalogItem): void {
-  if (state.worn[item.category]?.id === item.id) takeOff(item.category);
-  else void wear(item);
-}
-
-async function loadNeededDetectors(): Promise<boolean> {
-  const missing = [...neededDetectors()].filter((detector) => state[detector] === null);
-  if (missing.length === 0) {
-    setStatus('Siap', 'ok');
-    return true;
-  }
-  setStatus('Memuat model…');
-  try {
-    for (const detector of missing) {
-      if (detector === 'face') state.face = await getFaceLandmarker();
-      else state.pose = await getPoseLandmarker();
-    }
-    if (neededDetectors().has('pose')) void loadSegmenter();
-    setStatus('Siap', 'ok');
-    return true;
-  } catch (e) {
-    console.error(e);
-    setStatus('Model pelacak gagal dimuat. Periksa koneksi internet.', 'error', true);
-    return false;
-  }
-}
-
-/** Segmentation only sharpens the result, so a failure leaves the garment drawn without occlusion. */
+/** The person-from-room split behind backdrops and studio cut-outs. A failure leaves backdrops off. */
 async function loadSegmenter(): Promise<void> {
   if (state.segmenter) return;
   try {
     state.segmenter = await getSegmenter();
   } catch (e) {
-    console.warn('Segmentation unavailable, drawing the garment without occlusion', e);
+    console.warn('Segmentation unavailable, photos keep their own background', e);
   }
 }
 
@@ -492,115 +346,11 @@ function devicePoint(): string | null {
   return sites?.devicePointId() ?? null;
 }
 
-async function takeSnapshot(): Promise<void> {
-  if (!state.cameraLive) {
-    setStatus('Nyalakan kamera dulu.', 'warn');
-    return;
-  }
-  try {
-    await saveShot(await canvasToBlob(currentFrame()), 'snapshot', devicePoint());
-    await gallery.refresh();
-    setStatus('Foto tersimpan di galeri.', 'ok');
-  } catch (e) {
-    setStatus('Foto gagal.', 'error');
-    console.error(e);
-  }
-}
-
-function detectAll(needed: Set<Detector>, timestamp: number): Record<Detector, NormalizedLandmark[] | null> {
-  return {
-    face: needed.has('face') && state.face ? detectFace(state.face, video, timestamp) : null,
-    pose: needed.has('pose') && state.pose ? detectPose(state.pose, video, timestamp) : null,
-  };
-}
-
-function drawRigid(category: RigidCategory, lm: NormalizedLandmark[] | null, width: number, height: number): void {
-  const item = state.worn[category];
-  const image = state.images[category];
-  if (!item || !image) return;
-
-  if (lm) {
-    const raw = packFrame(FRAME_OF[category](lm, width, height));
-    state.smoothed[category] = unpackFrame(frameFilters[category].filter(raw, performance.now() / 1000));
-  } else if (state.lostFrames.face > LOST_FRAME_GRACE) {
-    forget(category);
-  }
-
-  const frame = state.smoothed[category];
-  if (!frame) return;
-  overlay.draw({
-    frame,
-    image: image.source,
-    rect: itemRect(frame, placementOf(item, state.size[category]), image),
-    shadow: SHADOW_OF[category],
-    face: state.faceOutline,
-    video,
-  });
-}
-
-/** Warps the garment onto the pose skeleton so it follows the torso and the arms. */
-function drawClothing(lm: NormalizedLandmark[] | null, width: number, height: number): void {
-  const item = state.worn.clothing;
-  const image = state.images.clothing;
-  if (!item || !image) return;
-
-  const body = lm ? readBody(lm, width, height) : null;
-  if (body) {
-    const shape = image.shape ?? NOMINAL_SHAPE;
-    const next = garmentControls(shape, body, item.scale * state.size.clothing, image);
-    const eased = garmentFilter.filter(next.flatMap((c) => [c.to.x, c.to.y]), performance.now() / 1000);
-    state.garment = next.map((c, i) => ({ from: c.from, to: { x: eased[i * 2], y: eased[i * 2 + 1] } }));
-  } else if (state.lostFrames.pose > LOST_FRAME_GRACE) {
-    forget('clothing');
-  }
-
-  if (!state.garment) return;
-  const layer = garmentLayer.render({
-    image: image.source,
-    deform: mlsSimilarity(state.garment),
-    columns: MESH_COLUMNS,
-    rows: MESH_ROWS,
-    video,
-    width,
-    height,
-    mask: state.mask,
-    neck: state.garment[CONTROL.NECK].to,
-    torso: torsoQuad(state.garment),
-  });
-  overlay.ctx.drawImage(layer, 0, 0);
-}
-
-function trackingStatus(needed: Set<Detector>): { text: string; kind: StatusKind } | null {
-  if (needed.has('face') && state.lostFrames.face > LOST_FRAME_GRACE) {
-    return { text: 'Wajah tidak terdeteksi.', kind: 'warn' };
-  }
-  if (needed.has('pose') && state.lostFrames.pose > LOST_FRAME_GRACE) {
-    return { text: 'Mundur sedikit agar kedua bahu terlihat.', kind: 'warn' };
-  }
-  return null;
-}
-
-/** Shows a loop message, or restores "Ready" once the loop has nothing to say and nobody else wrote since. */
-function setLoopStatus(next: { text: string; kind: StatusKind } | null): void {
-  if (next) {
-    setStatus(next.text, next.kind);
-    state.loopStatus = next.text;
-  } else if (state.loopStatus !== null) {
-    if (state.status === state.loopStatus) setStatus('Siap', 'ok');
-    state.loopStatus = null;
-  }
-}
-
-/** ✌️ handling: a snapshot countdown on Try on, an immediate run on Photobooth. */
-function gestureCapture(gesture: string | null): TriggerState {
-  const idle: TriggerState = { secondsLeft: null, capture: false };
-  if (state.booth.running) return idle;
-  if (state.view === 'photobooth') {
-    if (gesture === null) state.booth.armed = true;
-    if (state.booth.armed && boothTrigger.update(gesture, performance.now()).capture) void startPhotobooth();
-    return idle;
-  }
-  return state.view === 'tryon' ? snapTrigger.update(gesture, performance.now()) : idle;
+/** ✌️ on the photobooth page starts a run; every shot already has its own countdown. */
+function gestureCapture(gesture: string | null): void {
+  if (state.booth.running || state.view !== 'photobooth') return;
+  if (gesture === null) state.booth.armed = true;
+  if (state.booth.armed && boothTrigger.update(gesture, performance.now()).capture) void startPhotobooth();
 }
 
 function frame(): void {
@@ -615,29 +365,12 @@ function frame(): void {
   // One hand reading per frame feeds both the cursor and the capture gesture.
   const reading = state.gesture ? readHand(state.gesture, video, timestamp) : NO_HAND;
   if (state.handControl) handCursor.update(reading.hand, width / height, performance.now());
-  const capture = gestureCapture(reading.gesture);
-
-  if (!onDevice()) {
-    if (capture.capture) {
-      state.loopStatus = null;
-      void takeSnapshot();
-    } else {
-      setLoopStatus(capture.secondsLeft === null ? null : { text: `Memotret dalam ${capture.secondsLeft}…`, kind: 'info' });
-    }
-    return;
-  }
+  gestureCapture(reading.gesture);
+  if (!onDevice()) return;
 
   overlay.resize(width, height);
-  const needed = neededDetectors();
-  const landmarks = detectAll(needed, timestamp);
-  for (const detector of ['face', 'pose'] as const) {
-    state.lostFrames[detector] = landmarks[detector] ? 0 : state.lostFrames[detector] + 1;
-  }
-  if (landmarks.face) state.faceOutline = faceOutline(landmarks.face, width, height);
-  else if (state.lostFrames.face > LOST_FRAME_GRACE) state.faceOutline = null;
-
   state.frameCount += 1;
-  if (!(needed.has('pose') || backgroundActive()) || !state.segmenter) state.mask = null;
+  if (!backgroundActive() || !state.segmenter) state.mask = null;
   else if (state.frameCount % SEGMENT_EVERY === 0) {
     state.mask = segmentForVideo(state.segmenter, video, timestamp);
   }
@@ -647,28 +380,6 @@ function frame(): void {
     const backdrop = backgroundLayer.render(shownBackground(), video, state.mask, width, height);
     if (backdrop) overlay.ctx.drawImage(backdrop, 0, 0);
   }
-  for (const category of wornCategories()) {
-    if (category === 'clothing') drawClothing(landmarks.pose, width, height);
-    else drawRigid(category, landmarks.face, width, height);
-  }
-
-  if (DEBUG) {
-    for (const lm of Object.values(landmarks)) {
-      if (lm) drawLandmarkDots(overlay.ctx, lm, width, height);
-    }
-  }
-
-  if (capture.capture) {
-    state.loopStatus = null;
-    void takeSnapshot();
-    return;
-  }
-  if (capture.secondsLeft !== null) {
-    overlay.drawCountdown(capture.secondsLeft);
-    setLoopStatus({ text: `Memotret dalam ${capture.secondsLeft}…`, kind: 'info' });
-    return;
-  }
-  setLoopStatus(trackingStatus(needed));
 }
 
 function startLoop(): void {
@@ -681,24 +392,27 @@ document.addEventListener('visibilitychange', () => {
   else if (loopShouldRun()) startLoop();
 });
 
-async function loadStoreItems(): Promise<void> {
-  if (!DEMO_CATALOG) return;
-  try {
-    const storeItems = await loadStoreCatalog();
-    state.items.unshift(...storeItems);
-    refreshUi();
-  } catch (e) {
-    console.warn('Store catalog unavailable, showing bundled samples only', e);
-  }
-}
-
 /** The open camera source, closed before a different one starts. */
 let camera: OpenedSource | null = null;
 
-const cameraName = document.querySelector<HTMLElement>('#cameraName')!;
-document.querySelector('#cameraPick')!.addEventListener('click', () => void pickCamera(() => void boot()));
 // The Devices page opens the same picker.
 document.addEventListener('vto:pick-camera', () => void pickCamera(() => void boot()));
+// The camera button on the photobooth: shows which camera is on, and opens the picker.
+const cameraName = document.querySelector<HTMLElement>('#cameraName')!;
+document.querySelector<HTMLAnchorElement>('#studioLink')!.href = STUDIO_URL;
+document.querySelector('#cameraPick')!.addEventListener('click', () => void pickCamera(() => void boot()));
+/** The name the camera itself reports, such as "FUJIFILM X-H2", or the chosen source's. */
+function showCameraName(): void {
+  const track = (video.srcObject as MediaStream | null)?.getVideoTracks()[0];
+  // USB cameras end their name with the vendor and product ids, such as "(04cb:02f1)".
+  cameraName.textContent = track?.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '') || describeSource(readSource());
+}
+// The Kamera & CCTV page shows this camera live, so it may start it before any camera page opens.
+document.addEventListener('vto:start-camera', () => {
+  if (cameraRequested) return;
+  cameraRequested = true;
+  void boot();
+});
 
 /** A 4:5 headshot of the person facing the camera, for AI presets. */
 async function captureFace(): Promise<HTMLCanvasElement> {
@@ -720,9 +434,7 @@ async function captureFaces(): Promise<HTMLCanvasElement[]> {
 let cameraRequested = false;
 
 async function boot(): Promise<void> {
-  ui.setSnapshotEnabled(false);
   const source = readSource();
-  cameraName.textContent = describeSource(source);
   setStatus(`Menyalakan ${describeSource(source).toLowerCase()}…`);
   camera?.close();
   camera = null;
@@ -738,17 +450,16 @@ async function boot(): Promise<void> {
   }
   state.cameraLive = true;
   state.lastVideoTime = -1;
-  ui.setSnapshotEnabled(true);
+  showCameraName();
+  setStatus('Siap', 'ok');
   void loadGestureRecognizer();
-  if ((await loadNeededDetectors()) && loopShouldRun()) startLoop();
+  if (loopShouldRun()) startLoop();
 }
 
-refreshUi();
-ui.setView('tryon');
+ui.setView(state.view);
 stickers.setVisible(false);
 /** The preview follows the live camera, backdrop and stickers, so it refreshes on a slow beat too. */
 setInterval(() => void refreshPreview(), 1000);
-void loadStoreItems();
 
 /** The booth business layer, set up once someone signs in. */
 let business: { ops: Ops; router: OpsRouter; session: ReturnType<typeof mountSessionPanel>; presets: ReturnType<typeof mountPresetPanel>; gate: ReturnType<typeof mountGatePanel> } | null = null;
@@ -759,41 +470,9 @@ let business: { ops: Ops; router: OpsRouter; session: ReturnType<typeof mountSes
  */
 const CUSTOMER_VIEWS: View[] = ['session', 'photobooth'];
 let customerMode = false;
+let studioMounted = false;
 let staffExitAuthorized = false;
 const boothModeToggle = document.querySelector<HTMLButtonElement>('#boothModeToggle')!;
-
-/**
- * What this device opens on: the system with its menus, or the photobooth alone. A photobooth
- * device opens with no sign-in, since the photobooth needs only the camera, this device's gallery
- * and its printer. Set from the photobooth page or a `#photobooth` link, and kept on this device.
- */
-const PHOTOBOOTH_DEVICE = 'vto:photobooth-device';
-function photoboothOnly(): boolean {
-  try {
-    return localStorage.getItem(PHOTOBOOTH_DEVICE) === '1';
-  } catch {
-    return false;
-  }
-}
-function setPhotoboothOnly(on: boolean): void {
-  try {
-    if (on) localStorage.setItem(PHOTOBOOTH_DEVICE, '1');
-    else localStorage.removeItem(PHOTOBOOTH_DEVICE);
-  } catch {
-    // No storage: the mode lasts until the page reloads.
-  }
-}
-/** Dusun Bambu, read without a session, so staff can unlock a photobooth device. */
-let photoboothAccountId = '';
-
-/** A photobooth device: the camera and the photobooth steps, no sign-in and no menus. */
-async function openPhotoboothDevice(): Promise<void> {
-  photoboothAccountId = (await backend.business())?.id ?? '';
-  document.querySelector<HTMLElement>('.shell')!.hidden = false;
-  customerMode = true;
-  showView('photobooth');
-  void gallery.refresh();
-}
 
 function updateCustomerShell(): void {
   const atBooth = (state.view === 'session' && !!sites?.devicePointId()) || state.view === 'photobooth';
@@ -804,12 +483,8 @@ function updateCustomerShell(): void {
 
 boothModeToggle.addEventListener('click', () => {
   if (!customerMode) {
-    // The photobooth device runs signed out, so it starts over from its own entry.
-    if (state.view === 'photobooth') {
-      setPhotoboothOnly(true);
-      location.reload();
-      return;
-    }
+    // The photobooth alone lives at the site root.
+    if (state.view === 'photobooth') return location.assign('/');
     customerMode = true;
     updateCustomerShell();
     return;
@@ -818,12 +493,11 @@ boothModeToggle.addEventListener('click', () => {
     setStatus('Tunggu pemotretan selesai sebelum membuka kontrol staf.', 'warn');
     return;
   }
-  const inSession = state.view === 'session' && business?.session.step() !== 'mode';
-  const team = business
-    ? { accounts: business.ops.accounts, accountId: business.ops.account.id, staff: business.ops.state.staff }
-    : { accounts: backend, accountId: photoboothAccountId };
+  // The guests' photobooth hands staff over to the sign-in at /admin.
+  if (!business) return location.assign(ADMIN_PATH);
+  const inSession = state.view === 'session' && business.session.step() !== 'mode';
   askStaff(
-    team,
+    { accounts: business.ops.accounts, accountId: business.ops.account.id, staff: business.ops.state.staff },
     {
       title: 'Buka kontrol staf',
       description: inSession
@@ -832,27 +506,26 @@ boothModeToggle.addEventListener('click', () => {
       submitLabel: 'Buka kontrol staf',
     },
     () => {
-      if (!business) {
-        // Back to the sign-in screen, or the system if this browser still has a session.
-        setPhotoboothOnly(false);
-        location.reload();
-        return;
-      }
       customerMode = false;
       staffExitAuthorized = true;
       try {
-        showView('dashboard');
+        showView('photobooth');
       } finally {
         staffExitAuthorized = false;
       }
     },
   );
 });
-/** Where each role starts its day: the cashier at the till, the operator at the booth. */
-function homeView(ops: Ops): View {
-  const role = ops.actor()?.role;
-  const home: View = role === 'cashier' ? 'pos' : role === 'operator' ? 'session' : 'dashboard';
-  return mayOpen(ops, home) ? home : 'dashboard';
+
+/**
+ * The site root: the photobooth alone, full width with no menus and no sign-in, since it needs only
+ * the camera, this device's gallery and its printer. Kontrol staf leads to /admin.
+ */
+function openGuest(): void {
+  document.querySelector<HTMLElement>('.shell')!.hidden = false;
+  customerMode = true;
+  showView('photobooth');
+  void gallery.refresh();
 }
 
 /** Heartbeats wait for the first camera start, so a page load never reports a camera as unplugged. */
@@ -889,12 +562,11 @@ async function startBusiness(account: Account): Promise<Ops> {
     stageCard: document.querySelector<HTMLElement>('.stage-card')!,
     cameraLive: () => state.cameraLive,
     onSaved: () => void gallery.refresh(),
-    openLocations: () => showView('sites'),
     openStaffControls: () => {
       if (customerMode) boothModeToggle.click();
       else {
         staffExitAuthorized = true;
-        try { showView('dashboard'); }
+        try { showView('photobooth'); }
         finally { staffExitAuthorized = false; }
       }
     },
@@ -950,18 +622,14 @@ async function startBusiness(account: Account): Promise<Ops> {
 async function start(): Promise<void> {
   onServer = await hasServer();
   backend = onServer ? createServerBackend() : createLocalBackend(browserStore());
-  // A `#photobooth` link turns this device into a photobooth, which opens with no sign-in.
-  if (location.hash === '#photobooth') {
-    setPhotoboothOnly(true);
-    history.replaceState(null, '', location.pathname);
-  }
-  if (photoboothOnly()) return openPhotoboothDevice();
+  // The address picks the app: / is the photobooth for guests, /admin is the staff app behind the
+  // sign-in. An invitation link still goes to its sign-up form.
+  if (location.pathname.replace(/\/+$/, '') !== ADMIN_PATH && !location.hash.startsWith('#invite=')) return openGuest();
   const session = await signedIn(backend);
   const { account } = session;
   document.querySelector<HTMLElement>('.shell')!.hidden = false;
   sites = mountSitesView(backend, account, {
     captureCounts: countByPoint,
-    onOpenSites: () => showView('sites'),
     onDevicePoint: () => {
       if (state.view === 'dashboard') void dashboard?.refresh();
     },
@@ -970,8 +638,6 @@ async function start(): Promise<void> {
     },
   });
   await sites.refresh();
-  // The setup guide's "Link device" step opens the same picker as the dashboard.
-  document.addEventListener('vto:pick-device', () => sites?.pickDevicePoint());
   const ops = await startBusiness(account);
   ops.accounts = backend;
   try {
@@ -991,24 +657,23 @@ async function start(): Promise<void> {
   applyAccess();
   ops.store.subscribe(applyAccess);
   dashboard = mountDashboard(backend, {
-    devicePointId: () => sites!.devicePointId(),
     pointLabel: (id) => sites!.pointLabel(id),
     onNavigate: showView,
     onShots: (filter) => {
       shotFilter = filter;
       showView('gallery');
     },
-    onPickPoint: () => sites!.pickDevicePoint(),
     today: () => renderToday(ops, showView),
   });
   ops.store.subscribe(() => {
     if (state.view === 'dashboard') void dashboard?.refresh();
   });
-  // A kiosk linked to a point opens on the booth flow; a manager's device opens on the dashboard.
-  customerMode = !!sites.devicePointId();
-  showView(customerMode ? 'session' : homeView(ops));
+  // Staff land on the dashboard when they may see it, on the photobooth otherwise.
+  const landing: View = mayOpen(ops, 'dashboard') ? 'dashboard' : 'photobooth';
+  // The page starts on the dashboard, so showing it again needs its numbers drawn by hand.
+  if (landing === state.view) void dashboard.refresh();
+  else showView(landing);
   void gallery.refresh();
-  await wear(DEFAULT_ITEMS[0]);
   heartbeats = true;
   const id = sites.devicePointId();
   if (id && ops.camera) ops.heartbeat(id, ops.camera.state());

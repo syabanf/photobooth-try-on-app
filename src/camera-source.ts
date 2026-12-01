@@ -198,5 +198,40 @@ export async function openSource(source: CameraSource): Promise<OpenedSource> {
     if (!(error instanceof DOMException) || !['NotFoundError', 'OverconstrainedError'].includes(error.name)) throw error;
     stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
   }
+  if (source.kind === 'auto') stream = await preferFujifilm(stream);
   return { stream, close: () => stream.getTracks().forEach((track) => track.stop()) };
+}
+
+/** The booth's Fujifilm, as a USB webcam or through the FUJIFILM X Webcam app. */
+const FUJIFILM = /fujifilm|x webcam/i;
+
+/** How long a Fujifilm gets to start before the booth goes back to the default camera. */
+const FUJIFILM_WAIT_MS = 6000;
+
+/**
+ * Left on the default camera, the booth takes a Fujifilm when one is plugged in. Device names
+ * show only after camera access is granted, so this looks once the first stream is open. A
+ * Fujifilm that will not start (switched off, or held by another app) leaves the default camera on.
+ */
+async function preferFujifilm(stream: MediaStream): Promise<MediaStream> {
+  const current = stream.getVideoTracks()[0]?.label ?? '';
+  if (FUJIFILM.test(current)) return stream;
+  const fuji = (await navigator.mediaDevices.enumerateDevices()).find((device) => device.kind === 'videoinput' && FUJIFILM.test(device.label));
+  if (!fuji) return stream;
+  stream.getTracks().forEach((track) => track.stop());
+  const opening = navigator.mediaDevices.getUserMedia({ video: { ...PREFERRED, deviceId: { exact: fuji.deviceId } }, audio: false });
+  let timer = 0;
+  try {
+    return await Promise.race([
+      opening,
+      new Promise<never>((_, reject) => (timer = window.setTimeout(() => reject(new Error('Fujifilm did not start')), FUJIFILM_WAIT_MS))),
+    ]);
+  } catch (error) {
+    console.warn('Fujifilm unavailable, using the default camera', error);
+    // A late start still holds the Fujifilm, so release it when it arrives.
+    void opening.then((late) => late.getTracks().forEach((track) => track.stop())).catch(() => {});
+    return navigator.mediaDevices.getUserMedia({ video: PREFERRED, audio: false });
+  } finally {
+    clearTimeout(timer);
+  }
 }

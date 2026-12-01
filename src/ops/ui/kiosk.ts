@@ -1,32 +1,72 @@
-// The self-service kiosk (#display=kiosk): a touch screen where a visitor scans their ticket, picks
-// who from their party goes into the picture, picks a template, pays with QRIS and takes the print,
-// with no staff at the screen. It shows only the faces the gate took for the scanned ticket, and
-// goes back to the start after a while without a touch so the next party never sees them.
+// The photo studio kiosk (#display=kiosk), the flow of WE Dusun Bambu Photo Studio: the queue camera
+// photographs each party while they wait; at the kiosk they find their photo on a wall (or type
+// their ticket number), see themselves in Dusun Bambu's best spots for free, tick the ones to print,
+// pay, and take the prints and a softcopy QR. A session lasts eight minutes, then the screen starts
+// over so the next party never sees the last one's photos. Inside the app (Generated Photos) the studio has
+// a camera of its own: it photographs whoever walks past every few seconds, and those photos fill the
+// wall instead.
 
+import { celebrate } from '../../confetti';
+import { saveShot } from '../../gallery';
 import { icon, type IconName } from '../../icons';
 import { canvasToBlob } from '../../render/overlay';
-import { blobUrl } from '../blobs';
 import { amountDue } from '../cart';
-import type { FaceRecord, Ticket, Voucher } from '../model';
+import { publishGallery } from '../delivery';
+import type { FaceRecord, Preset, Ticket } from '../model';
 import type { Ops } from '../ops';
 import { methodAllowed } from '../payments';
-import { suggestPreset } from '../presets';
+import { renderPreset, type Placed } from '../presets';
 import { el, money, qrCanvas } from './kit';
 import { dueForReload } from './display-guard';
 import { qrClock, qrExact } from './pages/pos';
-import { faceBitmaps, fillTemplates, presetTemplates, type Render } from './preset-render';
+import { faceBitmaps, fillTemplates, type Render } from './preset-render';
 
-type Step = 'scan' | 'faces' | 'templates' | 'pay' | 'making' | 'done';
+type Step = 'welcome' | 'ticket' | 'wall' | 'areas' | 'pay' | 'making' | 'done';
 
-const IDLE_MS = 90_000;
+const SESSION_MS = 8 * 60_000;
 const DONE_MS = 25_000;
 const STEPS: { step: Step; label: string }[] = [
-  { step: 'scan', label: 'Tiket' },
-  { step: 'faces', label: 'Wajah' },
-  { step: 'templates', label: 'Template' },
+  { step: 'wall', label: 'Foto kalian' },
+  { step: 'areas', label: 'Pilih area' },
   { step: 'pay', label: 'Bayar' },
   { step: 'done', label: 'Cetak' },
 ];
+/** The queue camera's spot, behind each party on the wall. */
+const QUEUE: Preset = { id: 'antrean', name: '', layout: 'scene', scene: '/brand/latar-kabin.jpg', prompt: '', frameId: null, active: true, builtIn: true };
+
+const SAMPLE_MS = 10_000;
+const SAMPLES_KEPT = 12;
+
+/** The studio's own camera, for the in-app studio. */
+export interface StudioCamera {
+  /** A camera photo when someone is in view, otherwise null. */
+  sample(): Promise<HTMLCanvasElement | null>;
+  /** The photo with its background cut away. */
+  cutOut(photo: HTMLCanvasElement): Promise<HTMLCanvasElement>;
+}
+
+/** What one photo brings into the new photo: a party's faces, or a person cut out of a camera photo. */
+type Load = () => Promise<{ faces: readonly ImageBitmap[]; person?: HTMLCanvasElement }>;
+
+/** At most this many people stand together in one photo. */
+const MOST_PEOPLE = 3;
+
+/** A photo on the wall: a party from the queue camera, or a passer-by from the studio camera. */
+interface Shot {
+  id: string;
+  at: number;
+  url?: string;
+  load: Load;
+}
+
+
+/** A party photographed in the queue: its ticket and the faces the camera took. */
+interface Party {
+  ticket: Ticket;
+  faces: FaceRecord[];
+  at: number;
+  url?: string;
+}
 
 /** Ticket prefixes in use ("A", "B"), for the letter keys on the keypad. */
 function prefixes(ops: Ops): string[] {
@@ -34,11 +74,12 @@ function prefixes(ops: Ops): string[] {
   return [...letters].sort().slice(0, 6);
 }
 
-/** A title that ends in the brand's accent period. */
-function title(text: string, className: string): HTMLElement {
-  const heading = el('h1', className, text);
-  heading.append(el('span', 'display-period', '.'));
-  return heading;
+/** Mounty, the WE mascot, who keeps a guest company on the waiting and finished screens. */
+function mascot(src: string, className: string): HTMLImageElement {
+  const image = el('img', `kiosk-mascot ${className}`) as HTMLImageElement;
+  image.src = src;
+  image.alt = '';
+  return image;
 }
 
 function card(className: string, ...content: (Node | null)[]): HTMLElement {
@@ -47,51 +88,64 @@ function card(className: string, ...content: (Node | null)[]): HTMLElement {
   return section;
 }
 
-export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement): void {
-  const boothId = ops.hooks.devicePointId();
+const clockOf = (time: number) => new Date(time).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+function ago(time: number): string {
+  const minutes = Math.max(1, Math.round((Date.now() - time) / 60_000));
+  return minutes < 60 ? `${minutes} menit lalu` : `${Math.round(minutes / 60)} jam lalu`;
+}
+
+export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement, camera?: StudioCamera): void {
+  const boothId = ops.hooks.devicePointId() ?? ops.sites.points.find((point) => point.active)?.id ?? null;
   if (!boothId) {
-    root.append(card('kiosk-hero kiosk-hero--center', title('Kiosk belum siap', 'kiosk-hero-title'), el('p', 'kiosk-hero-desc', 'Petugas: buka kiosk dari halaman Antrean di perangkat yang sudah terhubung ke booth.')));
+    root.append(card('kiosk-hero kiosk-hero--center', el('h1', 'kiosk-hero-title', 'Kiosk belum siap'), el('p', 'kiosk-hero-desc', 'Belum ada booth aktif. Minta bantuan petugas.')));
     return;
   }
   const booth = boothId;
   const faceBitmap = faceBitmaps();
   const progress = el('ol', 'kiosk-steps');
   progress.setAttribute('aria-label', 'Langkah');
-  head.append(progress);
+  const timer = el('span', 'kiosk-timer');
+  head.append(progress, timer);
 
-  let step: Step = 'scan';
+  // In the app the studio opens on its wall of camera photos; a kiosk greets the party first.
+  const home: Step = camera ? 'wall' : 'welcome';
+  let step: Step = home;
   let error = '';
   let typed = '';
-  let ticket: Ticket | null = null;
-  const selected = new Set<string>();
-  let renders: Render[] = [];
+  let parties: Party[] = [];
+  let samples: { id: string; at: number; blob: Blob; url: string }[] = [];
+  let shown = 0;
+  let areas: Render[] = [];
   let renderToken = 0;
-  let chosen: Render | null = null;
-  let voucher: Voucher | null = null;
-  let discount = 0;
+  let viewing: Render | null = null;
+  const picked = new Set<string>();
+  /** Photos ticked on the wall, by shot id. */
+  const selected = new Set<string>();
+  let contact = '';
   let orderId: string | null = null;
   let qr = '';
   let reference = '';
   let stopWatching: (() => void) | null = null;
-  let result = '';
+  let printed = 0;
+  let printing = 0;
+  let softcopy: string | null = null;
 
-  const price = () => ops.state.settings.presetPrice;
-  const due = () => Math.max(0, price() - discount);
-  const party = (): FaceRecord[] => (ticket ? ops.facesForTicket(ticket.id) : []);
+  // The booths run without payments for now, so every print is free and the Bayar step never shows.
+  const price = () => 0;
+  const chosen = () => areas.filter((render) => picked.has(render.preset.id));
+  const due = () => (orderId ? amountDue(ops.order(orderId)) : chosen().length * price());
 
-  // ---------- going back to the start ----------
-  let idleTimer = 0;
-  /** Idle time counts from the last touch. A QR waiting for payment or a print in progress holds it. */
-  const touched = () => {
-    clearTimeout(idleTimer);
-    if (step === 'scan') return;
-    idleTimer = window.setTimeout(() => {
-      if ((step === 'pay' && qr) || step === 'making') return touched();
-      restart();
-    }, step === 'done' ? DONE_MS : IDLE_MS);
-  };
-  root.addEventListener('pointerdown', touched);
-  root.addEventListener('keydown', touched);
+  // ---------- the session clock ----------
+  let sessionEnds = 0;
+  let doneTimer = 0;
+  window.setInterval(() => {
+    if (!sessionEnds) return void (timer.hidden = true);
+    const left = Math.max(0, sessionEnds - Date.now());
+    timer.hidden = false;
+    timer.textContent = `${String(Math.floor(left / 60_000)).padStart(2, '0')}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, '0')}`;
+    // A QR waiting for payment or a print in progress keeps the session open.
+    if (left === 0 && !(step === 'pay' && qr) && step !== 'making') restart();
+  }, 500);
 
   function dropOrder(): void {
     stopWatching?.();
@@ -108,28 +162,37 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement): voi
     reference = '';
   }
 
+  function clearAreas(): void {
+    renderToken++;
+    for (const render of areas) URL.revokeObjectURL(render.url);
+    areas = [];
+    viewing = null;
+    picked.clear();
+  }
+
   function restart(): void {
     dropOrder();
+    clearTimeout(doneTimer);
     // Between parties is the safe moment for a long-running kiosk to start fresh.
     if (dueForReload()) return location.reload();
-    renderToken++;
-    for (const render of renders) URL.revokeObjectURL(render.url);
-    renders = [];
-    ticket = null;
+    clearAreas();
     selected.clear();
-    chosen = null;
-    voucher = null;
-    discount = 0;
     typed = '';
-    result = '';
-    go('scan');
+    contact = '';
+    softcopy = null;
+    sessionEnds = 0;
+    go(home);
   }
 
   function go(next: Step): void {
     step = next;
     error = '';
+    if (next !== home && !sessionEnds) sessionEnds = Date.now() + SESSION_MS;
     draw();
-    touched();
+    if (next === 'done') {
+      celebrate(root);
+      doneTimer = window.setTimeout(restart, DONE_MS);
+    }
   }
 
   function fail(message: string): void {
@@ -141,7 +204,7 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement): voi
     const element = el('button', `btn ${className}`, label);
     element.type = 'button';
     if (iconName) element.prepend(icon(iconName));
-    // The button rests while its work runs, so a double tap on Bayar asks for one QR.
+    // The button rests while its work runs, so a double tap asks for one QR or one print.
     element.addEventListener('click', async () => {
       if (element.disabled) return;
       element.disabled = true;
@@ -156,74 +219,174 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement): voi
     return element;
   }
 
-  /** The sticky bar at the foot of a step: Back on the left, the step's one primary on the right. */
-  function bar(...buttons: HTMLElement[]): HTMLElement {
+  function bar(...buttons: (HTMLElement | null)[]): HTMLElement {
     const row = el('div', 'kiosk-bar');
-    row.append(...buttons);
+    for (const node of buttons) if (node) row.append(node);
     return row;
   }
 
   const banner = () => (error ? el('p', 'kiosk-error', error) : null);
 
-  function cardHead(kicker: string, heading: string, description: string, aside?: HTMLElement): HTMLElement {
-    const header = el('header', 'kiosk-card-head');
-    const text = el('div');
-    text.append(el('p', 'kiosk-kicker', kicker), title(heading, 'kiosk-card-title'), el('p', 'kiosk-desc', description));
-    header.append(text);
-    if (aside) header.append(aside);
-    return header;
+  // ---------- the parties on the wall ----------
+  /** Today's parties the queue camera photographed, newest first. */
+  function loadParties(): void {
+    if (camera) return;
+    const today = new Date().toDateString();
+    const byTicket = new Map<string, FaceRecord[]>();
+    for (const face of ops.state.faces) {
+      if (!face.ticketId || new Date(face.createdAt).toDateString() !== today) continue;
+      byTicket.set(face.ticketId, [...(byTicket.get(face.ticketId) ?? []), face]);
+    }
+    const known = new Map(parties.map((entry) => [entry.ticket.id, entry]));
+    parties = [...byTicket]
+      .map(([ticketId, faces]) => {
+        const ticket = ops.state.tickets.find((entry) => entry.id === ticketId);
+        return ticket ? { ...known.get(ticketId), ticket, faces, at: Math.max(...faces.map((face) => face.createdAt)) } : null;
+      })
+      .filter((entry): entry is Party => entry !== null)
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 12);
+    void photographParties();
   }
 
-  // ---------- 1. ticket ----------
+  /** Each party's queue photo: everyone in it, in front of the queue camera's spot. */
+  async function photographParties(): Promise<void> {
+    for (const entry of parties) {
+      if (entry.url) continue;
+      const faces = await Promise.all(entry.faces.map(faceBitmap));
+      const canvas = await renderPreset(QUEUE, faces, { brand: ops.state.branding.brandName || ops.account.business, accent: ops.state.branding.accent, ink: ops.state.branding.ink, date: new Date(entry.at) });
+      entry.url = URL.createObjectURL(await canvasToBlob(canvas, 'image/jpeg', 0.85));
+      if (step === 'wall') draw();
+    }
+  }
+
+  /** The faces and the cut-out people in the photo being made. */
+  let faces: readonly ImageBitmap[] = [];
+  let cast: Placed[] = [];
+
+  /** Brings every chosen photo into one new photo, the people spread evenly across it. */
+  async function choose(loads: Load[]): Promise<void> {
+    clearAreas();
+    faces = [];
+    cast = [];
+    go('areas');
+    const token = renderToken;
+    try {
+      const parts = await Promise.all(loads.map((load) => load()));
+      if (token !== renderToken) return;
+      faces = parts.flatMap((part) => part.faces);
+      const people = parts.flatMap((part) => (part.person ? [part.person] : []));
+      cast = people.map((image, index) => ({ image, x: (index + 1) / (people.length + 1) }));
+    } catch (reason) {
+      if (token === renderToken) fail((reason as Error).message);
+      return;
+    }
+    await fillAreas();
+  }
+
+  /** Draws the spots again after someone moves, keeping the spot on screen and the ones ticked to print. */
+  function restage(): void {
+    const kept = [...picked];
+    const shown = viewing?.preset.id;
+    clearAreas();
+    for (const id of kept) picked.add(id);
+    draw();
+    void fillAreas(shown);
+  }
+
+  const partyLoad = (entry: Party): Load => async () => ({ faces: await Promise.all(entry.faces.map(faceBitmap)) });
+
+  // ---------- the studio camera ----------
+  let sampling = false;
+  /** Keeps a photo of whoever is in front of the camera now. Returns false when nobody is. */
+  async function sample(): Promise<boolean> {
+    if (!camera || sampling) return false;
+    sampling = true;
+    try {
+      const photo = await camera.sample();
+      if (!photo) return false;
+      const blob = await canvasToBlob(photo, 'image/jpeg', 0.9);
+      samples.unshift({ id: crypto.randomUUID(), at: Date.now(), blob, url: URL.createObjectURL(blob) });
+      for (const dropped of samples.splice(SAMPLES_KEPT)) URL.revokeObjectURL(dropped.url);
+      // The newest photo goes first, so the one being looked at moves down one place.
+      if (step === 'wall') {
+        if (shown) shown += 1;
+        draw();
+      }
+      return true;
+    } catch (reason) {
+      console.warn('Studio camera sample skipped', reason);
+      return false;
+    } finally {
+      sampling = false;
+    }
+  }
+
+  if (camera) {
+    window.setInterval(() => {
+      // Only while the studio is on screen and nobody is busy choosing areas or paying.
+      if (root.isConnected && !root.closest('[hidden]') && (step === 'welcome' || step === 'wall')) void sample();
+    }, SAMPLE_MS);
+  }
+
+  async function photoOf(blob: Blob): Promise<HTMLCanvasElement> {
+    const bitmap = await createImageBitmap(blob);
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    return canvas;
+  }
+
+  /** What the wall shows: the studio camera's photos, or the queue camera's parties. */
+  function shots(): Shot[] {
+    if (camera) return samples.map((entry) => ({ id: entry.id, at: entry.at, url: entry.url, load: async () => ({ faces: [], person: await camera.cutOut(await photoOf(entry.blob)) }) }));
+    return parties.map((entry) => ({ id: entry.ticket.id, at: entry.at, url: entry.url, load: partyLoad(entry) }));
+  }
+
+  // ---------- 0. welcome ----------
+  function welcomeStep(): HTMLElement[] {
+    const headline = el('h1', 'kiosk-welcome-title', camera ? 'Kamera kami sudah memotret kalian. ' : 'Tadi kalian difoto di antrean. ');
+    headline.append(el('span', 'kiosk-welcome-mark', 'Lihat jadinya!'));
+    const badge = el('div', 'kiosk-welcome-badge');
+    badge.append(el('span', '', 'Lihat dulu'), el('strong', '', 'gratis,'), el('strong', '', price() ? 'cetak kalau suka' : 'cetak juga gratis'));
+    const text = el('div', 'kiosk-welcome-text');
+    text.append(
+      el('p', 'kiosk-welcome-kicker', 'Dusun Bambu · Photo Studio'),
+      headline,
+      el('p', 'kiosk-welcome-desc', `Kamera kami memotret saat kalian ${camera ? 'lewat' : 'mengantre'}, lalu menaruh kalian di sudut-sudut terbaik Dusun Bambu. Suka hasilnya? Cetak dan bawa pulang.`),
+      bar(
+        button('Cari foto kami', 'btn-gold btn-xl', () => {
+          loadParties();
+          shown = 0;
+          go('wall');
+        }, 'images'),
+        camera ? null : button('Pakai nomor tiket', 'btn-glass btn-xl', () => go('ticket'), 'ticket'),
+      ),
+    );
+    return [card('kiosk-welcome', text, badge)];
+  }
+
+  // ---------- ticket number, for a party that knows its ticket ----------
   function find(code: string): void {
+    let ticket: Ticket;
     try {
       ticket = ops.findTicket(code);
     } catch {
       typed = '';
       return fail('Tiket tidak ditemukan. Cek nomornya, atau minta bantuan petugas.');
     }
-    selected.clear();
-    for (const face of party()) selected.add(face.id);
-    go('faces');
+    loadParties();
+    const entry = parties.find((candidate) => candidate.ticket.id === ticket.id);
+    if (!entry) {
+      typed = '';
+      return fail(`Kamera antrean belum memotret rombongan ${ticket.number}. Coba lagi sebentar, atau cari di dinding foto.`);
+    }
+    choose([partyLoad(entry)]);
   }
 
-  function scanStep(): HTMLElement[] {
-    const how = el('ol', 'kiosk-how');
-    for (const [index, line] of ['Pilih siapa saja yang ikut di foto', 'Pilih template yang sudah berisi wajah Anda', 'Bayar dengan QRIS, ambil cetakannya'].entries()) {
-      const item = el('li');
-      item.append(el('span', 'kiosk-how-number', String(index + 1)), el('span', '', line));
-      how.append(item);
-    }
-    const hero = card(
-      'kiosk-hero',
-      el('p', 'kiosk-kicker kiosk-kicker--ink', 'Foto AI'),
-      title('Foto bareng rombongan', 'kiosk-hero-title'),
-      el('p', 'kiosk-hero-desc', 'Wajah rombongan Anda sudah dipotret di gerbang. Tinggal pilih, bayar, dan bawa pulang cetakannya.'),
-      how,
-      price() ? el('p', 'kiosk-price', `Satu cetakan ${money(price())}`) : null,
-    );
-
-    // A USB or camera scanner types the QR's link and presses Enter into this hidden field.
-    const form = el('form', 'kiosk-scan');
-    const input = el('input', 'kiosk-scan-input');
-    input.autocomplete = 'off';
-    input.setAttribute('aria-label', 'Kode tiket');
-    form.append(input);
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      find(input.value);
-    });
-    queueMicrotask(() => input.focus({ preventScroll: true }));
-
-    const reader = el('div', 'kiosk-reader');
-    const rings = el('div', 'kiosk-reader-rings');
-    const disc = el('span', 'kiosk-reader-disc');
-    disc.append(icon('qr'));
-    rings.append(el('span', 'kiosk-ring'), el('span', 'kiosk-ring kiosk-ring--outer'), disc);
-    const readerText = el('div');
-    readerText.append(el('p', 'kiosk-reader-title', 'Scan QR tiket'), el('p', 'kiosk-desc', 'Dekatkan QR di tiket ke pemindai di bawah layar.'));
-    reader.append(rings, readerText);
-
+  function ticketStep(): HTMLElement[] {
     const display = el('p', `kiosk-typed${typed ? '' : ' is-empty'}`, typed || 'Nomor tiket');
     display.setAttribute('aria-live', 'polite');
     const letters = el('div', 'kiosk-letters');
@@ -244,115 +407,200 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement): voi
     key('Hapus', () => type(null), 'kiosk-key--muted');
     key('0', () => type('0'));
     key('Cari', () => find(typed), 'kiosk-key--go');
-
-    const pad = card('kiosk-card kiosk-pad', banner(), form, reader, el('p', 'kiosk-divider', 'atau ketik nomor tiket'), display, letters.childElementCount ? letters : null, keys);
-    return [card('kiosk-split', hero, pad)];
+    const heading = el('div');
+    heading.append(el('h2', 'kiosk-big-title', 'Ketik nomor tiket kalian'), el('p', 'kiosk-desc', 'Nomornya tertulis di tiket antrean, misalnya A012.'));
+    return [card('kiosk-card kiosk-pad kiosk-pad--solo', banner(), heading, display, letters.childElementCount ? letters : null, keys), bar(button('Kembali', 'btn-outline btn-xl', restart, 'chevron'))];
   }
 
-  // ---------- 2. faces ----------
-  function facesStep(): HTMLElement[] {
-    const faces = party();
-    if (faces.length === 0) {
-      return [
-        card('kiosk-hero kiosk-hero--center', el('p', 'kiosk-kicker kiosk-kicker--ink', `Tiket ${ticket!.number}`), title('Belum ada foto rombongan', 'kiosk-hero-title'), el('p', 'kiosk-hero-desc', 'Kamera gerbang belum memotret rombongan tiket ini. Minta petugas di gerbang memotret rombongan Anda, lalu scan lagi di sini.')),
-        bar(button('Kembali ke awal', 'btn-outline btn-xl', restart)),
-      ];
+  // ---------- 1. the wall of photos ----------
+  function wallStep(): HTMLElement[] {
+    const wallShots = shots();
+    if (wallShots.length === 0) {
+      const empty = camera
+        ? card(
+            'kiosk-hero kiosk-hero--center',
+            mascot('/we/mounty.png', 'kiosk-mascot--wave'),
+            el('h1', 'kiosk-hero-title', 'Belum ada yang terfoto'),
+            el('p', 'kiosk-hero-desc', 'Kamera memotret setiap orang yang lewat. Berdiri di depan kamera sebentar, atau ambil foto sekarang.'),
+            banner(),
+            bar(button('Foto sekarang', 'btn-gold btn-xl', async () => {
+              if (!(await sample())) fail('Tidak ada wajah terlihat. Lihat ke kamera lalu coba lagi.');
+            }, 'camera')),
+          )
+        : card('kiosk-hero kiosk-hero--center', el('h1', 'kiosk-hero-title', 'Belum ada foto hari ini'), el('p', 'kiosk-hero-desc', 'Kamera antrean belum memotret rombongan mana pun. Coba lagi sebentar.'));
+      // The in-app wall is the studio's first screen, so it has nothing to go back to.
+      return camera ? [empty] : [empty, bar(button('Kembali', 'btn-outline btn-xl', restart))];
     }
-    const grid = el('div', 'kiosk-faces');
-    for (const face of faces) {
-      const on = selected.has(face.id);
-      const tile = el('button', `kiosk-face${on ? ' is-selected' : ''}`);
+    shown %= wallShots.length;
+    const current = wallShots[shown];
+    // Photos that rotated off the wall drop out of the selection.
+    for (const id of selected) if (!wallShots.some((shot) => shot.id === id)) selected.delete(id);
+    const ticked = wallShots.filter((shot) => selected.has(shot.id));
+    const big = el('figure', 'kiosk-polaroid kiosk-polaroid--big');
+    const bigImage = el('img');
+    if (current.url) bigImage.src = current.url;
+    bigImage.alt = `Foto ${clockOf(current.at)}`;
+    const caption = el('figcaption', 'kiosk-polaroid-caption');
+    caption.append(el('strong', '', ago(current.at)), el('span', '', `pukul ${clockOf(current.at)}`));
+    big.append(bigImage, caption);
+    const move = (by: number) => () => {
+      shown = (shown + by + wallShots.length) % wallShots.length;
+      draw();
+    };
+    const left = card(
+      'kiosk-wall-pick',
+      el('h2', 'kiosk-big-title', 'Yang mana foto kalian?'),
+      el('p', 'kiosk-desc', camera ? `Kamera memotret orang yang lewat setiap 10 detik. Tandai sampai ${MOST_PEOPLE} foto, lalu kami gabungkan jadi satu foto baru.` : 'Foto dari antrean ada di dinding. Ketuk foto untuk melihatnya lebih besar.'),
+      banner(),
+      big,
+      button(ticked.length > 1 ? `Gabungkan ${ticked.length} foto` : 'Ini kami!', 'btn-gold btn-xl btn-block', () => choose((ticked.length ? ticked : [current]).map((shot) => shot.load)), 'check'),
+      bar(button('Sebelumnya', 'btn-outline btn-lg', move(-1)), button('Berikutnya', 'btn-outline btn-lg', move(1))),
+    );
+    const wall = el('div', 'kiosk-wall');
+    wallShots.forEach((entry, index) => {
+      const on = selected.has(entry.id);
+      const tile = el('button', `kiosk-polaroid${index === shown ? ' is-current' : ''}${on ? ' is-picked' : ''}`);
       tile.type = 'button';
-      tile.setAttribute('aria-pressed', String(on));
+      if (camera) tile.setAttribute('aria-pressed', String(on));
+      tile.style.setProperty('--tilt', `${((index * 37) % 7) - 3}deg`);
       const img = el('img');
-      img.alt = face.name || 'Wajah rombongan';
-      void blobUrl(face.image).then((url) => (img.src = url));
-      const mark = el('span', 'kiosk-face-mark');
-      if (on) mark.append(icon('check'));
-      tile.append(img, mark);
-      if (face.name) tile.append(el('span', 'kiosk-face-name', face.name));
+      if (entry.url) img.src = entry.url;
+      img.alt = `Foto ${clockOf(entry.at)}`;
+      tile.append(img, el('span', 'kiosk-polaroid-caption', `${ago(entry.at)} · ${clockOf(entry.at)}`));
+      if (on) {
+        const mark = el('span', 'kiosk-polaroid-check');
+        mark.append(icon('check'));
+        tile.append(mark);
+      }
       tile.addEventListener('click', () => {
-        if (on) selected.delete(face.id);
-        else selected.add(face.id);
+        shown = index;
+        // On the studio wall a tap ticks the photo; a second tap unticks it.
+        if (camera) {
+          if (on) selected.delete(entry.id);
+          else if (selected.size >= MOST_PEOPLE) return fail(`Satu foto muat ${MOST_PEOPLE} orang. Hapus tanda di foto lain dulu.`);
+          else selected.add(entry.id);
+        }
+        error = '';
         draw();
       });
-      grid.append(tile);
-    }
-    const all = selected.size === faces.length;
-    const toggle = button(all ? 'Batalkan semua' : 'Pilih semua', 'btn-soft btn-lg', () => {
-      if (all) selected.clear();
-      else for (const face of faces) selected.add(face.id);
-      draw();
+      wall.append(tile);
     });
-    const next = button(selected.size ? `Lanjut dengan ${selected.size} orang` : 'Pilih minimal satu orang', 'btn-primary btn-xl', () => {
-      go('templates');
-      void renderAll();
-    });
-    next.disabled = selected.size === 0;
-    return [
-      card('kiosk-card', cardHead(`Rombongan ${ticket!.number}`, 'Siapa saja yang ikut', 'Ketuk wajah untuk memilih atau membatalkan. Semua yang dicentang masuk ke foto.', toggle), banner(), grid),
-      bar(button('Batal', 'btn-outline btn-xl', restart), next),
-    ];
+    return [card('kiosk-split kiosk-split--wall', left, wall)];
   }
 
-  // ---------- 3. templates ----------
-  async function renderAll(): Promise<void> {
-    const token = ++renderToken;
-    for (const render of renders) URL.revokeObjectURL(render.url);
-    renders = [];
-    const faces = await Promise.all(party().filter((face) => selected.has(face.id)).map(faceBitmap));
-    for await (const render of fillTemplates(ops, faces)) {
+  // ---------- 2. areas of Dusun Bambu ----------
+  /** Fills every spot with the chosen faces and people. `show` picks the spot to view once it is drawn. */
+  async function fillAreas(show?: string): Promise<void> {
+    const token = renderToken;
+    for await (const render of fillTemplates(ops, faces, cast)) {
       if (token !== renderToken) return URL.revokeObjectURL(render.url);
-      renders.push(render);
-      if (step === 'templates') draw();
+      areas.push(render);
+      // The first spot starts ticked, so a new photo always has something to print.
+      if (picked.size === 0) picked.add(render.preset.id);
+      if (!viewing || render.preset.id === show) viewing = render;
+      if (step === 'areas') draw();
     }
   }
 
-  function templatesStep(): HTMLElement[] {
-    const total = presetTemplates(ops).length;
-    const suggested = suggestPreset(presetTemplates(ops), selected.size);
-    const grid = el('div', 'kiosk-templates');
-    for (const render of renders) {
-      const tile = el('button', `kiosk-template${render.preset.id === suggested?.id ? ' is-suggested' : ''}`);
-      tile.type = 'button';
+  /** A slider per person, to move them left or right in the photo. */
+  function positions(): HTMLElement | null {
+    if (cast.length === 0) return null;
+    const box = el('div', 'kiosk-cast');
+    box.append(el('p', 'kiosk-field-label', cast.length > 1 ? 'Atur posisi tiap orang' : 'Atur posisi'));
+    cast.forEach((member, index) => {
+      const row = el('label', 'kiosk-cast-row');
+      const face = el('canvas', 'kiosk-cast-face') as HTMLCanvasElement;
+      face.width = 48;
+      face.height = 64;
+      const scale = Math.min(48 / member.image.width, 64 / member.image.height);
+      face.getContext('2d')!.drawImage(member.image, (48 - member.image.width * scale) / 2, 0, member.image.width * scale, member.image.height * scale);
+      const slider = el('input', 'kiosk-cast-slider') as HTMLInputElement;
+      slider.type = 'range';
+      slider.min = '5';
+      slider.max = '95';
+      slider.value = String(Math.round(member.x * 100));
+      slider.setAttribute('aria-label', `Posisi orang ${index + 1}, kiri ke kanan`);
+      // Redrawing every spot takes a moment, so it waits until the finger lets go.
+      slider.addEventListener('change', () => {
+        member.x = Number(slider.value) / 100;
+        restage();
+      });
+      const ends = el('span', 'kiosk-cast-ends');
+      ends.append(el('span', '', 'Kiri'), el('span', '', 'Kanan'));
+      const track = el('span', 'kiosk-cast-track');
+      track.append(slider, ends);
+      row.append(face, track);
+      box.append(row);
+    });
+    return box;
+  }
+
+  function areasStep(): HTMLElement[] {
+    const preview = el('figure', 'kiosk-preview');
+    if (viewing) {
+      const img = el('img');
+      img.src = viewing.url;
+      img.alt = viewing.preset.name;
+      preview.append(img, el('span', 'kiosk-watermark', 'Pratinjau'));
+    } else preview.append(el('p', 'kiosk-desc', 'Menaruh kalian di sudut-sudut Dusun Bambu…'));
+    const from = camera ? 'Foto asli dari kamera studio.' : 'Foto asli dari kamera antrean.';
+    const note = el('p', 'kiosk-desc', `${from} ${price() ? 'Tanda PRATINJAU hilang setelah pembayaran.' : 'Tandai area yang ingin dicetak.'}`);
+    const list = el('div', 'kiosk-areas');
+    for (const render of areas) {
+      const on = picked.has(render.preset.id);
+      const tile = el('div', `kiosk-area${render === viewing ? ' is-viewing' : ''}`);
+      const show = el('button', 'kiosk-area-show');
+      show.type = 'button';
       const img = el('img');
       img.src = render.url;
       img.alt = render.preset.name;
-      const label = el('span', 'kiosk-template-label');
-      label.append(el('span', 'kiosk-template-name', render.preset.name));
-      if (render.preset.id === suggested?.id) label.append(el('span', 'kiosk-template-tag', 'Disarankan'));
-      tile.append(img, label);
-      tile.addEventListener('click', () => {
-        chosen = render;
-        if (due() > 0) go('pay');
-        else void pay();
+      show.append(img);
+      show.addEventListener('click', () => {
+        viewing = render;
+        draw();
       });
-      grid.append(tile);
+      const toggle = el('button', `kiosk-area-print${on ? ' is-on' : ''}`, 'Cetak');
+      toggle.type = 'button';
+      toggle.setAttribute('aria-pressed', String(on));
+      if (on) toggle.prepend(icon('check'));
+      toggle.addEventListener('click', () => {
+        if (on) picked.delete(render.preset.id);
+        else picked.add(render.preset.id);
+        viewing = render;
+        draw();
+      });
+      const foot = el('div', 'kiosk-area-foot');
+      foot.append(el('span', 'kiosk-area-name', render.preset.name), toggle);
+      tile.append(show, foot);
+      list.append(tile);
     }
-    for (let i = renders.length; i < total; i++) grid.append(el('div', 'kiosk-template kiosk-template--loading'));
-    const hint = price() ? `Ketuk yang paling Anda suka. Satu cetakan ${money(price())}.` : 'Ketuk yang paling Anda suka.';
-    return [
-      card('kiosk-card', cardHead(`${selected.size} orang`, 'Pilih template', hint), banner(), grid),
-      bar(button('Ganti orang', 'btn-outline btn-xl', () => go('faces'), 'users')),
-    ];
+    const count = chosen().length;
+    const total = el('div', 'kiosk-area-total');
+    total.append(el('span', 'kiosk-desc', count ? `${count} foto dipilih` : 'Tandai minimal satu area'), el('strong', '', price() ? money(count * price()) : 'Gratis'));
+    const next = button(price() ? 'Lanjut bayar' : 'Cetak sekarang', 'btn-gold btn-xl btn-block', () => (due() > 0 ? go('pay') : pay()), price() ? 'qr' : 'printer');
+    next.disabled = count === 0;
+    const side = card('kiosk-areas-side', el('h2', 'kiosk-big-title', 'Mau "main" ke mana?'), el('p', 'kiosk-desc', 'Ketuk area untuk melihat hasilnya, lalu tandai yang ingin dicetak.'), banner(), list, total, next);
+    const main = card('kiosk-areas-main', preview, positions(), note, bar(button('Bukan kami', 'btn-outline btn-lg', () => go('wall'))));
+    return [card('kiosk-split kiosk-split--areas', main, side)];
   }
 
-  // ---------- 4. pay ----------
+  // ---------- 3. pay ----------
   function order() {
     if (orderId) return ops.order(orderId);
     const created = ops.createOrder({
-      lines: [{ kind: 'preset', refId: chosen!.preset.id, label: `Preset AI · ${chosen!.preset.name}`, unitPrice: price(), qty: 1 }],
+      lines: chosen().map((render) => ({ kind: 'preset' as const, refId: render.preset.id, label: `Foto latar · ${render.preset.name}`, unitPrice: price(), qty: 1 })),
       presetId: null,
-      voucherCode: voucher?.code ?? '',
+      voucherCode: '',
       channel: 'booth',
       branchId: ops.branchOf(booth) ?? '',
       boothId: booth,
+      customerEmail: contact.includes('@') ? contact : '',
     });
     orderId = created.id;
     return created;
   }
 
-  /** Free after a voucher: the order closes at once. Otherwise the QRIS callback settles it. */
+  /** Free prints close the order at once; otherwise the QRIS callback settles it. */
   async function pay(): Promise<void> {
     if (qr) return;
     if (due() === 0 || order().status === 'paid') {
@@ -374,122 +622,142 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement): voi
     draw();
   }
 
-  function summary(): HTMLElement {
-    const thumb = el('img', 'kiosk-summary-image');
-    thumb.src = chosen!.url;
-    thumb.alt = chosen!.preset.name;
+  function payStep(): HTMLElement[] {
+    const thumbs = el('div', 'kiosk-pay-thumbs');
+    for (const render of chosen()) {
+      const img = el('img');
+      img.src = render.url;
+      img.alt = render.preset.name;
+      thumbs.append(img);
+    }
+    const field = el('input', 'input kiosk-input');
+    field.placeholder = '08xx xxxx xxxx atau email';
+    field.value = contact;
+    field.setAttribute('aria-label', 'WhatsApp atau email untuk softcopy');
+    field.addEventListener('input', () => (contact = field.value.trim()));
     const lines = el('dl', 'kiosk-lines');
-    lines.append(el('dt', '', chosen!.preset.name), el('dd', '', money(price())));
-    if (discount) lines.append(el('dt', '', `Voucher ${voucher!.code}`), el('dd', '', `−${money(discount)}`));
+    lines.append(el('dt', '', `${chosen().length} foto + softcopy`), el('dd', '', money(chosen().length * price())));
+    const left = card('kiosk-card', el('p', 'kiosk-kicker', 'Pesanan'), el('h2', 'kiosk-big-title', `${chosen().length} foto cetak`), thumbs, el('p', 'kiosk-field-label', 'WhatsApp atau email untuk softcopy'), field, lines);
+
+    const right = el('section', 'kiosk-card kiosk-pay');
+    right.append(el('p', 'kiosk-kicker', 'Ringkasan'));
     const total = el('div', 'kiosk-total');
     total.append(el('span', 'kiosk-kicker kiosk-kicker--ink', 'Total'), el('span', 'kiosk-total-value', money(due())));
-    return card('kiosk-hero kiosk-summary', thumb, lines, total);
-  }
-
-  function payStep(): HTMLElement[] {
-    const back = button('Template lain', 'btn-outline btn-xl', () => {
-      dropOrder();
-      go('templates');
-    }, 'frame');
-
+    right.append(total);
+    const problem = banner();
+    if (problem) right.append(problem);
     if (qr) {
-      const area = el('div', 'kiosk-qris');
       const frame = el('div', 'kiosk-qris-frame');
-      frame.append(qrCanvas(qr, 360));
-      area.append(frame);
+      frame.append(qrCanvas(qr, 300));
+      right.append(frame, el('p', 'kiosk-desc', 'Pindai QRIS dengan m-banking atau e-wallet.'));
       const payment = ops.order(orderId!).payments.find((entry) => entry.reference === reference);
       if (payment) {
         const exact = qrExact(ops, payment, { bahasa: true });
-        if (exact) area.append(exact);
-        area.append(qrClock(ops, orderId!, payment.id, (status) => {
+        if (exact) right.append(exact);
+        right.append(qrClock(ops, orderId!, payment.id, (status) => {
           if (status === 'paid') return;
           qr = '';
           reference = '';
           fail(status === 'expired' ? 'Waktu QR habis. Ketuk Bayar untuk QR baru.' : 'QR dibatalkan. Ketuk Bayar untuk QR baru.');
         }, (time) => `Berlaku ${time}`));
       }
-      const waiting = el('p', 'kiosk-waiting');
-      waiting.append(el('span', 'kiosk-live-dot'), el('span', '', 'Menunggu pembayaran. Cetakan keluar otomatis.'));
-      area.append(waiting);
-      if (ops.gateway.simulated) area.append(button('Simulasi bayar (uji coba)', 'btn-ghost btn-lg', () => ops.gateway.simulatePaid!(reference)));
-      const right = card('kiosk-card kiosk-pay', cardHead(`QRIS · ${ops.gateway.label}`, 'Scan untuk bayar', 'Pakai aplikasi bank atau e-wallet apa saja.'), banner(), area);
-      return [card('kiosk-split', summary(), right), bar(back)];
+      if (ops.gateway.simulated) right.append(button('Simulasi bayar (uji coba)', 'btn-ghost btn-lg', () => ops.gateway.simulatePaid!(reference)));
+    } else if (methodAllowed(ops.payments, 'qris', 'booth')) {
+      right.append(button(`Bayar ${money(due())} dengan QRIS`, 'btn-gold btn-xl btn-block', pay, 'qr'));
+    } else {
+      right.append(el('p', 'kiosk-desc', 'QRIS belum aktif di booth ini. Minta bantuan petugas.'));
     }
-
-    const code = el('input', 'input kiosk-input');
-    code.placeholder = 'Kode voucher';
-    code.autocomplete = 'off';
-    code.setAttribute('aria-label', 'Kode voucher');
-    const voucherRow = el('div', 'kiosk-voucher');
-    voucherRow.append(code, button('Pakai', 'btn-soft btn-xl', () => {
-      if (!code.value.trim()) throw new Error('Ketik kode voucher dulu.');
-      try {
-        ({ voucher, discount } = ops.redeemAtBooth(code.value, booth, price()));
-      } catch {
-        throw new Error('Kode voucher tidak berlaku di booth ini.');
-      }
-      draw();
-    }));
-
-    const qrisAllowed = methodAllowed(ops.payments, 'qris', 'booth');
-    const next = due() === 0
-      ? button('Cetak sekarang', 'btn-primary btn-xl', pay, 'printer')
-      : qrisAllowed
-        ? button(`Bayar ${money(due())}`, 'btn-primary btn-xl', pay, 'qr')
-        : null;
-    const methods = el('div', 'kiosk-method');
-    const tile = el('span', 'kiosk-method-icon');
-    tile.append(icon('qr'));
-    const methodText = el('div');
-    methodText.append(el('p', 'kiosk-method-title', 'QRIS'), el('p', 'kiosk-desc', qrisAllowed ? 'Semua aplikasi bank dan e-wallet' : 'Belum aktif di booth ini. Bayar di kasir, lalu ketik kode dari struk di kolom voucher.'));
-    methods.append(tile, methodText);
-    const right = card('kiosk-card kiosk-pay', cardHead('Pembayaran', 'Cara bayar', 'Bayar dengan QRIS, atau pakai voucher atau kode dari struk kasir.'), banner(), methods, el('p', 'kiosk-divider', 'punya voucher?'), voucherRow);
-    return [card('kiosk-split', summary(), right), next ? bar(back, next) : bar(back)];
+    const back = button('Pilih area lain', 'btn-outline btn-xl', () => {
+      dropOrder();
+      go('areas');
+    });
+    return [card('kiosk-split', left, right), bar(back)];
   }
 
-  // ---------- 5. making and printing ----------
-  /** Prints the filled template. */
+  // ---------- 4. printing ----------
   async function make(): Promise<void> {
     if (step === 'making' || step === 'done') return;
+    const renders = chosen();
+    printed = 0;
+    printing = renders.length;
     go('making');
-    const image = await canvasToBlob(chosen!.canvas, 'image/jpeg', 0.92);
     const number = orderId ? ops.order(orderId).number : '';
-    try {
-      await ops.print(booth, image, ops.printSizeFor(booth), 1);
-      result = `Ambil foto Anda di printer.${number ? ` Nomor pesanan ${number}.` : ''}`;
-    } catch {
-      result = `Foto Anda sudah jadi, tapi printer belum siap. Tunjukkan nomor pesanan${number ? ` ${number}` : ''} ke petugas.`;
+    let problem = '';
+    const files = [];
+    for (const render of renders) {
+      const image = await canvasToBlob(render.canvas, 'image/jpeg', 0.92);
+      files.push({ id: render.preset.id, kind: 'preset' as const, blob: image });
+      // The device's gallery keeps a copy, so staff can reprint or share it later.
+      await saveShot(image, 'preset', booth).catch((reason) => console.warn('Gallery copy skipped', reason));
+      try {
+        await ops.print(booth, image, ops.printSizeFor(booth), 1);
+      } catch {
+        problem = `Printer belum siap. Tunjukkan nomor pesanan ${number} ke petugas.`;
+      }
+      printed += 1;
+      draw();
     }
+    softcopy = await publishGallery(crypto.randomUUID().replaceAll('-', ''), ops.state.branding.brandName || ops.account.business, files, ops.state.settings.retentionDays);
     orderId = null;
     go('done');
+    if (problem) fail(problem);
   }
 
-  function finale(heading: string, description: string, working: boolean, ...extra: HTMLElement[]): HTMLElement {
-    const preview = el('img', `kiosk-final-image${working ? ' is-working' : ''}`);
-    preview.src = chosen!.url;
-    preview.alt = chosen!.preset.name;
-    const text = el('div', 'kiosk-final-text');
-    text.append(el('p', 'kiosk-kicker kiosk-kicker--ink', working ? 'Sedang diproses' : 'Selesai'), title(heading, 'kiosk-hero-title'), el('p', 'kiosk-hero-desc', description), ...extra);
-    return card('kiosk-hero kiosk-final', preview, text);
-  }
-
-  function makingStep(): HTMLElement[] {
-    const working = el('p', 'kiosk-waiting kiosk-waiting--ink');
-    working.append(el('span', 'kiosk-live-dot'), el('span', '', 'Mengirim ke printer'));
-    return [finale('Sedang dibuat', 'Foto Anda sedang dikirim ke printer.', true, working)];
-  }
-
-  function doneStep(): HTMLElement[] {
-    return [
-      finale('Terima kasih', result, false, el('p', 'kiosk-note', 'Layar kembali ke awal sebentar lagi.')),
-      bar(button('Selesai', 'btn-primary btn-xl', restart, 'check')),
-    ];
+  function printingCard(working: boolean): HTMLElement {
+    const shots = el('div', 'kiosk-print-stack');
+    for (const render of chosen().slice(0, 3)) {
+      const photo = el('figure', 'kiosk-polaroid');
+      const img = el('img');
+      img.src = render.url;
+      img.alt = render.preset.name;
+      photo.append(img, el('span', 'kiosk-polaroid-caption', render.preset.name));
+      shots.append(photo);
+    }
+    const count = printing || chosen().length;
+    const meter = el('div', 'kiosk-meter');
+    const fill = el('span');
+    fill.style.width = `${Math.round(((working ? printed : count) / Math.max(1, count)) * 100)}%`;
+    meter.append(fill);
+    const text = el('div', 'kiosk-done-text');
+    if (!working) text.append(mascot('/we/mounty-backpack.png', 'kiosk-mascot--done'));
+    text.append(
+      el('p', 'kiosk-kicker', working ? 'Sedang mencetak' : 'Selesai'),
+      el('h2', 'kiosk-big-title', working ? `Yeay! ${count} foto kalian lagi dicetak.` : `${count} foto kalian sudah jadi!`),
+      meter,
+    );
+    const problem = banner();
+    if (problem) text.append(problem);
+    if (!working && softcopy) {
+      const soft = el('div', 'kiosk-softcopy');
+      const words = el('div');
+      words.append(el('strong', '', 'Softcopy foto kalian'), el('p', 'kiosk-desc', 'Pindai QR ini untuk mengunduh. Tautan berlaku sesuai masa simpan foto.'));
+      soft.append(qrCanvas(softcopy, 120), words);
+      text.append(soft);
+    }
+    if (!working) {
+      text.append(
+        el('p', 'kiosk-desc', 'Ambil cetakan di slot printer, ya. Jangan lupa tag @dusun_bambu saat posting momenmu.'),
+        bar(
+          button('Selesai', 'btn-primary btn-xl', restart, 'check'),
+          button('Cari foto lain', 'btn-outline btn-xl', () => {
+            clearTimeout(doneTimer);
+            softcopy = null;
+            loadParties();
+            go('wall');
+          }),
+        ),
+      );
+    }
+    return card('kiosk-split kiosk-split--done', shots, text);
   }
 
   function drawProgress(): void {
-    const at = STEPS.findIndex((entry) => entry.step === (step === 'making' ? 'done' : step));
+    progress.hidden = step === 'welcome' || step === 'ticket';
+    // A free print has nothing to pay, so its steps skip Bayar.
+    const steps = price() ? STEPS : STEPS.filter((entry) => entry.step !== 'pay');
+    const at = steps.findIndex((entry) => entry.step === (step === 'making' ? 'done' : step));
     progress.replaceChildren();
-    for (const [index, { label }] of STEPS.entries()) {
+    for (const [index, { label }] of steps.entries()) {
       const item = el('li', index < at ? 'is-done' : index === at ? 'is-active' : '');
       const mark = el('span', 'kiosk-step-mark');
       if (index < at) mark.append(icon('check'));
@@ -501,14 +769,23 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement): voi
   }
 
   function draw(): void {
-    const steps: Record<Step, () => HTMLElement[]> = { scan: scanStep, faces: facesStep, templates: templatesStep, pay: payStep, making: makingStep, done: doneStep };
+    const steps: Record<Step, () => HTMLElement[]> = {
+      welcome: welcomeStep,
+      ticket: ticketStep,
+      wall: wallStep,
+      areas: areasStep,
+      pay: payStep,
+      making: () => [printingCard(true)],
+      done: () => [printingCard(false)],
+    };
     drawProgress();
+    root.classList.toggle('kiosk--welcome', step === 'welcome');
     root.replaceChildren(...steps[step]());
   }
 
-  // Faces arriving from the gate while the party picks show up at once.
+  // New parties from the queue camera show up on the wall while it is open.
   ops.store.subscribe(() => {
-    if (step === 'faces') draw();
+    if (step === 'wall') loadParties();
   });
   draw();
 }

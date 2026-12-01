@@ -5,7 +5,7 @@ import { canvasToBlob } from '../../render/overlay';
 import { blobUrl } from '../blobs';
 import type { FaceRecord, Preset } from '../model';
 import type { Ops } from '../ops';
-import { renderPreset, suggestPreset, type PresetLook } from '../presets';
+import { renderPreset, suggestPreset, type Placed, type PresetLook } from '../presets';
 
 export interface Render {
   preset: Preset;
@@ -44,13 +44,16 @@ async function lookFor(ops: Ops, preset: Preset): Promise<PresetLook> {
   return { ...base, frame: { frame, image: await imageOf(frame.image) } };
 }
 
-/** Every template filled with the faces, the suggested one first. Skips a template that fails. */
-export async function* fillTemplates(ops: Ops, faces: readonly ImageBitmap[]): AsyncGenerator<Render> {
-  const all = presetTemplates(ops);
+/**
+ * Every template filled with the faces, the suggested one first. Skips a template that fails.
+ * Given `people` cut out of camera photos, it fills only the Dusun Bambu scenes, with them in it.
+ */
+export async function* fillTemplates(ops: Ops, faces: readonly ImageBitmap[], people: readonly Placed[] = []): AsyncGenerator<Render> {
+  const all = presetTemplates(ops).filter((preset) => !people.length || preset.layout === 'scene');
   const suggested = suggestPreset(all, faces.length);
   for (const preset of [...all].sort((a, b) => Number(b.id === suggested?.id) - Number(a.id === suggested?.id))) {
     try {
-      const canvas = await renderPreset(preset, faces, await lookFor(ops, preset));
+      const canvas = await renderPreset(preset, faces, await lookFor(ops, preset), people);
       yield { preset, canvas, url: URL.createObjectURL(await canvasToBlob(canvas, 'image/jpeg', 0.9)) };
     } catch (error) {
       console.warn(`Preset ${preset.name} skipped`, error);

@@ -24,7 +24,8 @@ export interface Summary {
   total: number;
   /** Captures in the period of the same length just before this one. */
   previous: number;
-  snapshots: number;
+  /** Photos printed from Generated Photos. */
+  generated: number;
   sheets: number;
   days: DayCount[];
   points: Ranked<Point>[];
@@ -71,7 +72,7 @@ export function summarize(captures: readonly CaptureRecord[], sites: Sites, days
   return {
     total: inPeriod.length,
     previous: captures.filter((capture) => capture.createdAt >= previousFrom && capture.createdAt < from).length,
-    snapshots: inPeriod.filter((capture) => capture.kind === 'snapshot').length,
+    generated: inPeriod.filter((capture) => capture.kind === 'preset').length,
     sheets: inPeriod.filter((capture) => capture.kind === 'photobooth').length,
     days: starts.map((day) => ({ day, count: perDay.get(day)! })),
     points: rank(sites.points, pointCount),

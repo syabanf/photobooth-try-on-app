@@ -16,7 +16,7 @@ import { confirmDialog, formDialog } from '../../dialogs';
 import { methodAllowed, payable } from '../payments';
 import { availableFrames } from '../vouchers';
 import { qrClock, qrExact } from './pages/pos';
-import { photoDeliveryCheck, publishGallery } from '../delivery';
+import { publishGallery } from '../delivery';
 import { act, actionButton, badge, el, money, notice, pills, qrCanvas } from './kit';
 
 export interface SessionHooks {
@@ -28,7 +28,6 @@ export interface SessionHooks {
   stageCard: HTMLElement;
   cameraLive(): boolean;
   onSaved(): void;
-  openLocations(): void;
   openStaffControls(): void;
 }
 
@@ -86,9 +85,9 @@ export function mountSessionPanel(ops: Ops, hooks: SessionHooks) {
   let visible = false;
   let stopBts: (() => Promise<Blob | null>) | null = null;
   let unsubscribe: (() => void) | null = null;
-  let deliveryOrigin: string | null | undefined;
 
-  const booth = () => ops.hooks.devicePointId();
+  // The device's own booth, or the first active one: every device counts as set up.
+  const booth = () => ops.hooks.devicePointId() ?? ops.sites.points.find((point) => point.active)?.id ?? null;
   /** The frame's size, else the first priced size a printer at this booth takes. */
   const printSize = (): PaperSize => ops.state.frames.find((frame) => frame.id === flow.frameId)?.size ?? ops.printSizeFor(booth());
   const printPrice = () => ops.state.printPrices.find((entry) => entry.size === printSize())?.price ?? 0;
@@ -127,11 +126,7 @@ export function mountSessionPanel(ops: Ops, hooks: SessionHooks) {
   // ---------- 1. mode ----------
   function modeStep(): HTMLElement {
     const id = booth();
-    if (!id) {
-      const link = actionButton('Hubungkan perangkat ini ke booth', 'btn btn-primary');
-      link.addEventListener('click', hooks.openLocations);
-      return card('Booth', 'Pilih booth untuk perangkat ini. Harga, printer dan laporan mengikuti booth tersebut.', link);
-    }
+    if (!id) return card('Booth', 'Booth sedang tidak aktif. Minta bantuan staf.');
     const profile = ops.profile(id);
     const grid = el('div', 'mode-grid');
     let event: Voucher | null = null;
@@ -151,25 +146,7 @@ export function mountSessionPanel(ops: Ops, hooks: SessionHooks) {
       grid.append(button);
     }
     const intro = event ? `${(event as Voucher).code}: sesi gratis selama acara ini.` : ops.state.branding.welcome || 'Pilih yang ingin Anda buat.';
-    const preflight = el('div', 'booth-preflight');
-    preflight.append(el('p', 'kicker', 'Staf: cek unduhan di ponsel'));
-    const check = act('Cek lagi', 'btn btn-outline btn-sm', () => void checkDelivery());
-    preflight.setAttribute('role', 'status');
-    if (deliveryOrigin === undefined) preflight.append(el('p', 'field-hint', 'Mengecek server foto lokal…'));
-    else if (!deliveryOrigin) preflight.append(el('p', 'callout', 'Tautan ponsel belum tersedia. Jalankan aplikasi dengan pnpm serve, lalu cek lagi.'), check);
-    else preflight.append(
-      el('p', 'field-hint', 'Scan QR uji ini dengan ponsel yang terhubung ke Wi-Fi lokasi. Jika ponsel menampilkan “Ponsel terhubung”, ponsel bisa membuka tautan foto.'),
-      qrCanvas(`${deliveryOrigin}/connection-test`, 150),
-      check,
-    );
-    return card(ops.boothName(id), intro, grid.childElementCount ? grid : el('p', 'card-desc', 'Belum ada mode yang punya harga di sini. Atur harga di Pengaturan.'), preflight);
-  }
-
-  async function checkDelivery(): Promise<void> {
-    deliveryOrigin = undefined;
-    draw();
-    deliveryOrigin = await photoDeliveryCheck();
-    if (flow.step === 'mode') draw();
+    return card(ops.boothName(id), intro, grid.childElementCount ? grid : el('p', 'card-desc', 'Belum ada mode yang punya harga di sini. Atur harga di Pengaturan.'));
   }
 
   // ---------- 2. pay ----------
@@ -414,7 +391,7 @@ export function mountSessionPanel(ops: Ops, hooks: SessionHooks) {
           const art = await createImageBitmap((await fetch(await blobUrl(frame.image)).then((r) => r.blob())));
           sheet = composeFrame(art, frame.width, frame.height, frame.slots, shots);
         } else {
-          sheet = await composeBooth(shots, flow.mode === 'vintage' ? 'single' : 'strip', FRAMES[0], ops.state.branding.brandName || ops.account.business, new Date());
+          sheet = await composeBooth(shots, flow.mode === 'vintage' ? 'L' : 'C', FRAMES[0], ops.state.branding.brandName || ops.account.business, new Date());
         }
         flow.printBlob = await canvasToBlob(sheet);
         await keep('photobooth', flow.printBlob);
@@ -681,7 +658,6 @@ export function mountSessionPanel(ops: Ops, hooks: SessionHooks) {
       visible = true;
       preview();
       draw();
-      if (deliveryOrigin === undefined) void checkDelivery();
     },
     hide(): void {
       visible = false;

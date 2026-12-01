@@ -1,5 +1,5 @@
-// AI preset templates drawn on the device: each layout places the chosen faces into a designed
-// page at 1080 × 1350 (Instagram's 4:5). The AI pass then redraws the page from the preset's prompt.
+// Preset templates drawn on the device: each layout places the chosen faces into a designed page at
+// 1080 × 1350 (Instagram's 4:5). The scene layout puts the party in front of a Dusun Bambu place.
 
 import { composeFrame } from './frames';
 import type { Frame, Preset } from './model';
@@ -7,6 +7,7 @@ import type { Frame, Preset } from './model';
 export const PRESET_SIZE = { width: 1080, height: 1350 };
 
 export const LAYOUT_LABELS: Record<Preset['layout'], string> = {
+  scene: 'Latar Dusun Bambu',
   cover: 'Sampul majalah',
   polaroid: 'Polaroid',
   poster: 'Poster film',
@@ -24,7 +25,7 @@ export interface PresetLook {
   frame?: { frame: Frame; image: CanvasImageSource };
 }
 
-type Face = HTMLCanvasElement | ImageBitmap;
+type Face = HTMLCanvasElement | ImageBitmap | HTMLImageElement;
 
 const FONT = '"DM Sans", system-ui, sans-serif';
 
@@ -68,8 +69,39 @@ function fitSize(ctx: CanvasRenderingContext2D, value: string, max: number, weig
 const monthYear = (date: Date) => date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 const longDate = (date: Date) => date.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 
-export async function renderPreset(preset: Preset, faces: readonly Face[], look: PresetLook): Promise<HTMLCanvasElement> {
-  if (faces.length === 0) throw new Error('Pilih minimal satu wajah.');
+const scenes = new Map<string, Promise<HTMLImageElement>>();
+
+/** A scene photo, fetched once and kept for the next template. */
+export function scenePhoto(src: string): Promise<HTMLImageElement> {
+  let pending = scenes.get(src);
+  if (!pending) {
+    pending = new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => {
+        scenes.delete(src);
+        reject(new Error('Latar Dusun Bambu gagal dimuat.'));
+      };
+      image.src = src;
+    });
+    scenes.set(src, pending);
+  }
+  return pending;
+}
+
+/** A person cut out of a camera photo, standing at `x` across a scene (0 left edge, 1 right edge). */
+export interface Placed {
+  image: HTMLCanvasElement;
+  x: number;
+}
+
+/**
+ * Draws a template. A scene can take `people`, cut out of camera photos: they then stand together
+ * in the place, each where `x` puts them, instead of showing as face tiles.
+ */
+export async function renderPreset(preset: Preset, faces: readonly Face[], look: PresetLook, people: readonly Placed[] = []): Promise<HTMLCanvasElement> {
+  const standing = preset.layout === 'scene' ? people : [];
+  if (faces.length === 0 && standing.length === 0) throw new Error('Pilih minimal satu wajah.');
   await document.fonts.load(`800 40px "DM Sans"`).catch(() => undefined);
   const { width, height } = PRESET_SIZE;
   const canvas = document.createElement('canvas');
@@ -80,7 +112,38 @@ export async function renderPreset(preset: Preset, faces: readonly Face[], look:
   const brand = (look.brand || 'Photobooth').toUpperCase();
   const [first] = faces;
 
-  if (preset.layout === 'cover') {
+  if (preset.layout === 'scene') {
+    // The place fills the page; a green wash at the foot carries the party and the caption.
+    cover(ctx, await scenePhoto(preset.scene || '/brand/kabin.jpg'), 0, 0, width, height);
+    // Everyone the same height, standing on the bottom edge; a group stands a little smaller.
+    const tall = height * (standing.length > 1 ? 0.74 : 0.84);
+    for (const { image, x } of standing) {
+      const wide = Math.min(width * 0.7, (tall * image.width) / image.height);
+      const high = (wide * image.height) / image.width;
+      ctx.drawImage(image, x * width - wide / 2, height - high, wide, high);
+    }
+    const wash = ctx.createLinearGradient(0, height * 0.45, 0, height);
+    wash.addColorStop(0, 'rgb(16 38 31 / 0)');
+    wash.addColorStop(1, 'rgb(16 38 31 / 0.92)');
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, height * 0.45, width, height * 0.55);
+    const shown = standing.length ? [] : faces.slice(0, 4);
+    const gap = 26;
+    const faceW = Math.min(380, (width - 120 - gap * (shown.length - 1)) / shown.length);
+    const faceH = faceW * 1.25;
+    const left = (width - (faceW * shown.length + gap * (shown.length - 1))) / 2;
+    const top = height - 250 - faceH;
+    shown.forEach((face, index) => {
+      const x = left + index * (faceW + gap);
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.roundRect(x - 10, top - 10, faceW + 20, faceH + 20, 34);
+      ctx.fill();
+      rounded(ctx, face, x, top, faceW, faceH, 26);
+    });
+    text(ctx, preset.name, width / 2, height - 140, fitSize(ctx, preset.name, 84, 800, width - 120), 800, '#fff', 'center');
+    text(ctx, `${brand} · ${longDate(look.date)}`, width / 2, height - 82, 30, 600, '#f2c94c', 'center', 4);
+  } else if (preset.layout === 'cover') {
     cover(ctx, first, 0, 0, width, height);
     const shade = ctx.createLinearGradient(0, 0, 0, height);
     shade.addColorStop(0, 'rgb(0 0 0 / 0.45)');

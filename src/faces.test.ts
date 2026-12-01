@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FACE_OVAL } from './anchors';
-import { FACE_ASPECT, faceBox } from './faces';
+import { FACE_ASPECT, FACE_OVAL, faceBox } from './faces';
 
 /** A face outline as a circle of landmarks, in normalised coordinates. */
 function face(cx: number, cy: number, r: number) {

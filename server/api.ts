@@ -33,6 +33,7 @@ const OPEN = new Set(['session', 'current', 'business', 'needsOwner', 'setupOwne
 const GUARDED: Record<string, Permission> = {
   invite: 'staff.manage',
   resetAccess: 'staff.manage',
+  setPassword: 'staff.manage',
   setAccess: 'staff.manage',
   signInLog: 'staff.manage',
   saveLocation: 'settings.manage',

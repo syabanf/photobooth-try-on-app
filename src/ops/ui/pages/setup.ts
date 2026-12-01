@@ -1,29 +1,20 @@
-// The setup guide: everything a new venue fills in, in four stages, each step with its status and
+// The setup guide: everything a new venue fills in, in three stages, each step with its status and
 // one button that opens the right form. The dashboard shows the progress until the venue is ready.
 
-import { cameraSetupDialog } from '../../../dslr/setup-dialog';
 import { icon } from '../../../icons';
 import type { View } from '../../../ui';
 import { setupProgress, setupSteps, type SetupStep, type SetupStepId } from '../../setup';
 import type { PageContext } from '../router';
 import { act, badge, el, page } from '../kit';
 import { showDevicesTab } from './devices';
-import { showPaymentsTab } from './payments';
 
 const STAGES: { title: string; detail: string; steps: SetupStepId[] }[] = [
   { title: 'Tempat', detail: 'Lokasi usaha dan perangkat mana yang berdiri di mana.', steps: ['locations', 'device', 'kiosk'] },
-  { title: 'Penjualan', detail: 'Harga dan cara pelanggan membayar.', steps: ['prices', 'payments'] },
   { title: 'Perangkat keras', detail: 'Kamera dan printer di setiap booth.', steps: ['camera', 'printer'] },
   { title: 'Tampilan dan tim', detail: 'Merek Anda di setiap layar, dan orang yang menjalankannya.', steps: ['branding', 'frames', 'team'] },
 ];
 
-/** Opens a page and, when it has one, the section the step lives in. */
-function openAt(nav: (view: View) => void, view: View, anchor?: string): void {
-  nav(view);
-  if (anchor) requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-}
-
-export function renderSetup({ ops, nav, redraw }: PageContext): HTMLElement {
+export function renderSetup({ ops, nav }: PageContext): HTMLElement {
   const steps = setupSteps(ops.state, ops.sites, ops.hooks.devicePointId());
   const progress = setupProgress(steps);
   const root = page('Panduan setup', 'Semua yang perlu disiapkan sebelum pelanggan datang, berurutan. Setiap langkah membuka formulirnya sendiri dan tercentang otomatis setelah diisi.');
@@ -32,29 +23,16 @@ export function renderSetup({ ops, nav, redraw }: PageContext): HTMLElement {
     locations: () => nav('sites'),
     device: () => document.dispatchEvent(new Event('vto:pick-device')),
     kiosk: () => nav('queue'),
-    prices: () => openAt(nav, 'settings', 'settings-booths'),
-    camera: () => {
-      // Straight to the camera setup of the first booth still without one.
-      const booth = ops.sites.points.find((point) => point.active && !ops.state.cameras.some((profile) => profile.boothId === point.id));
-      if (booth) cameraSetupDialog(ops, booth.id, redraw);
-      else {
-        showDevicesTab('cameras');
-        nav('devices');
-      }
-    },
+    camera: () => nav('cameras'),
     printer: () => {
       showDevicesTab('printers');
       nav('devices');
-    },
-    payments: () => {
-      showPaymentsTab('gateway');
-      nav('payments');
     },
     branding: () => nav('branding'),
     frames: () => nav('frames'),
     team: () => nav('staff'),
   };
-  const labels: Record<SetupStepId, string> = { locations: 'Tambah lokasi', device: 'Hubungkan perangkat', kiosk: 'Buka antrean', prices: 'Atur harga', camera: 'Atur kamera', printer: 'Tambah printer', payments: 'Atur pembayaran', branding: 'Buka merek', frames: 'Unggah bingkai', team: 'Undang tim' };
+  const labels: Record<SetupStepId, string> = { locations: 'Tambah lokasi', device: 'Hubungkan perangkat', kiosk: 'Buka antrean', camera: 'Atur kamera', printer: 'Tambah printer', branding: 'Buka merek', frames: 'Unggah bingkai', team: 'Undang tim' };
 
   // ---------- progress ----------
   const next = steps.find((step) => !step.done && !step.optional) ?? steps.find((step) => !step.done);

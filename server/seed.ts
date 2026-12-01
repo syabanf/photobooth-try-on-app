@@ -7,8 +7,11 @@
 //
 // The passwords and PINs below are for testing only and are listed in server/seed/accounts.md.
 
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createLocalBackend, type AccountBackend, type KeyValueStore } from '../src/account/backend';
+import type { Point } from '../src/account/model';
 import { findApprover, ROLES } from '../src/ops/access';
 import type { SimulatedGateway } from '../src/ops/adapters';
 import type { CartLine } from '../src/ops/ops';
@@ -31,6 +34,8 @@ export const PEOPLE: { role: Role; name: string; email: string; password: string
   { role: 'operator', name: 'Ayu Operator', email: 'ayu@dusunbambu.test', password: 'Operator-uji-2026', pin: '7777' },
 ];
 
+/** Illustrated dummy faces, drawn for the seed: no real person's photo. */
+const FACES_DIR = 'server/seed/wajah';
 const TABLES = ['workspace', 'users', 'sessions', 'auth_events', 'idempotency', 'roles', 'role_permissions', 'pin_attempts', 'locations', 'points', 'documents', 'records', 'record_lists', 'activity_log', 'blobs'];
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -68,7 +73,7 @@ function shimLocalStorage(): void {
   });
 }
 
-export async function seed(db: Db, { reset = false, days = 30 } = {}): Promise<{ orders: number; refunds: number; shifts: number }> {
+export async function seed(db: Db, { reset = false, days = 30, dataDir = process.env.PHOTO_DATA_DIR || '.photo-delivery' } = {}): Promise<{ orders: number; refunds: number; shifts: number; faces: number }> {
   shimLocalStorage();
   if (reset) await db.query(`truncate ${TABLES.join(', ')} cascade`);
   if ((await db.query('select 1 from workspace')).rowCount) throw new Error('Database sudah berisi data Dusun Bambu. Pakai pnpm db:reset untuk mengosongkannya dulu.');
@@ -90,10 +95,16 @@ export async function seed(db: Db, { reset = false, days = 30 } = {}): Promise<{
   roles.set(session.member.userId, 'owner');
 
   const location = await backend.saveLocation({ name: 'Dusun Bambu Lembang', city: 'Bandung Barat', address: 'Jl. Kolonel Masturi No.KM. 11, Lembang' });
-  const booths = [];
   for (const [name, code] of [['Booth Saung', 'SAUNG'], ['Booth Leuweung', 'LEUWEUNG'], ['Kiosk Gerbang', 'GERBANG']]) {
-    booths.push(await backend.savePoint({ locationId: location.id, name, code, active: true }));
+    await backend.savePoint({ locationId: location.id, name, code, active: true });
   }
+  // Fixed booth ids, so kiosk and photobooth links keep working after every reseed.
+  const sitesKey = `vto:sites:${account.id}`;
+  const accountStore = tables.store(box);
+  const stored = JSON.parse(accountStore.getItem(sitesKey)!) as { points: Point[] };
+  for (const point of stored.points) point.id = `booth-${point.code.toLowerCase()}`;
+  accountStore.setItem(sitesKey, JSON.stringify(stored));
+  const booths: Point[] = (await backend.sites()).points;
 
   // ---------- the business, run by Ops on a simulated clock ----------
   const today = Math.floor((Date.now() + WIB) / DAY) * DAY - WIB;
@@ -121,6 +132,12 @@ export async function seed(db: Db, { reset = false, days = 30 } = {}): Promise<{
   await ops.saveStaff({ ...owner, email: ownerInput.email, name: ownerInput.name }, ownerInput.pin);
 
   for (const booth of booths) ops.saveProfile({ pointId: booth.id, categoryId: 'photobox', timeZone: 'Asia/Jakarta', modes: MODES });
+  // A DNP printer at every booth, loaded with paper, so prints go through from the first run.
+  ops.edit('devices.manage', 'printer.save', 'Menambah printer DNP di setiap booth.', (draft) => {
+    for (const booth of booths) {
+      draft.printers.push({ id: `dnp-${booth.code.toLowerCase()}`, name: `DNP DS-RX1HS · ${booth.name}`, brand: 'dnp', boothIds: [booth.id], sizes: ['2R', '4R', '6R'], paperLeft: 700, lowThreshold: 50, status: 'ok', error: '' });
+    }
+  });
   ops.edit('settings.manage', 'product.save', 'Menambah suvenir.', (draft) => {
     draft.products.push(
       { id: 'gantungan-bambu', name: 'Gantungan kunci bambu', sku: 'SVR-01', price: 15_000, stock: 400 },
@@ -233,13 +250,50 @@ export async function seed(db: Db, { reset = false, days = 30 } = {}): Promise<{
     ops.closeShift(shift.id, expected + off);
   }
 
+  // ---------- try every flow today without paying ----------
+  // AI presets print for free, and an event voucher makes every booth session free, from now on.
+  actAs(session.member.userId);
+  ops.savePresetPrice(0);
+  ops.saveVoucher({ code: 'UJICOBA', kind: 'free', value: 0, scope: 'multi', boothIds: [], maxUses: 100_000, validFrom: '', validTo: '', happyHour: null, frameIds: [], eventMode: true, active: true });
+
+  // ---------- the gate's photos of each party still in line ----------
+  // Illustrated faces (server/seed/wajah), so presets and the kiosk run end to end without a camera.
+  const faceFiles = readdirSync(FACES_DIR).filter((name) => name.endsWith('.jpg')).sort();
+  mkdirSync(join(dataDir, 'blobs'), { recursive: true });
+  const blobIds: string[] = [];
+  for (const name of faceFiles) {
+    const bytes = readFileSync(join(FACES_DIR, name));
+    const blobId = randomBytes(16).toString('hex');
+    writeFileSync(join(dataDir, 'blobs', blobId), bytes);
+    await db.query('insert into blobs (id, type, size, created_by) values ($1, $2, $3, $4)', [blobId, 'image/jpeg', bytes.length, 'seed']);
+    blobIds.push(blobId);
+  }
+  const NAMES = ['Rina', 'Dimas', 'Ayu', 'Bayu', 'Sinta', 'Raka', 'Nadia', 'Fajar', 'Laras', 'Yoga', 'Putri', 'Arif'];
+  const parties = [...ops.state.tickets].sort((a, b) => b.createdAt - a.createdAt).filter((ticket) => ticket.status === 'waiting').slice(0, 8);
+  const gate = booths[2] ?? booths[0];
+  let faces = 0;
+  actAs(operators[0]);
+  for (const [party, ticket] of parties.entries()) {
+    const size = 2 + (party % 3);
+    ops.store.update(
+      (draft) => {
+        for (let k = 0; k < size; k += 1) {
+          const at = (party * 3 + k) % blobIds.length;
+          draft.faces.unshift({ id: randomUUID(), image: blobIds[at], boothId: gate.id, ticketId: ticket.id, name: k === 0 ? NAMES[at] : '', createdAt: ticket.createdAt + 60_000 });
+        }
+      },
+      { kind: 'face.capture', message: `${gate.name} memotret ${size} wajah untuk tiket ${ticket.number}.`, staffId: operators[0], branchId: location.id },
+    );
+    faces += size;
+  }
+
   // ---------- into Postgres, in one transaction ----------
   const records = await RecordStore.load(db, account.id);
   const writes = kv.entries().filter(([key]) => parseKey(records.prefix, key));
   await records.apply(writes, session.member.userId, 'seed');
   for (const userId of roles.keys()) tables.syncRole(userId);
   await tables.flush();
-  return { orders: ops.state.orders.length, refunds, shifts: ops.state.shifts.length };
+  return { orders: ops.state.orders.length, refunds, shifts: ops.state.shifts.length, faces };
 }
 
 // Run from the command line: node dist-server/seed.js [--reset]
@@ -258,7 +312,7 @@ if (process.argv[1]?.endsWith('seed.js')) {
   migrate(db)
     .then(() => seed(db, { reset }))
     .then((done) => {
-      console.log(`Seeded Dusun Bambu: ${done.orders} orders, ${done.refunds} refunds, ${done.shifts} shifts. Accounts: server/seed/accounts.md`);
+      console.log(`Seeded Dusun Bambu: ${done.orders} orders, ${done.refunds} refunds, ${done.shifts} shifts, ${done.faces} faces. Accounts: server/seed/accounts.md`);
       process.exit(0);
     })
     .catch((error) => {

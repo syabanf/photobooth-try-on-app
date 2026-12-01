@@ -9,7 +9,7 @@ RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
-# The face, pose, hand and background models ship inside the image, so a booth without internet
+# The face, hand and background models ship inside the image, so a booth without internet
 # still tracks. Building needs internet once for this step.
 RUN pnpm models && pnpm build
 

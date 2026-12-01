@@ -38,7 +38,7 @@ export async function hasServer(): Promise<boolean> {
 }
 
 export function createServerBackend(): AccountBackend {
-  const methods = ['session', 'current', 'business', 'needsOwner', 'setupOwner', 'signIn', 'signOut', 'changePassword', 'members', 'invite', 'resetAccess', 'setAccess', 'inviteFor', 'acceptInvite', 'confirmMember', 'signInLog', 'sites', 'saveLocation', 'deleteLocation', 'savePoint', 'deletePoint'] as const;
+  const methods = ['session', 'current', 'business', 'needsOwner', 'setupOwner', 'signIn', 'signOut', 'changePassword', 'members', 'invite', 'resetAccess', 'setPassword', 'setAccess', 'inviteFor', 'acceptInvite', 'confirmMember', 'signInLog', 'sites', 'saveLocation', 'deleteLocation', 'savePoint', 'deletePoint'] as const;
   const backend = Object.fromEntries(methods.map((method) => [method, rpc(method)])) as unknown as AccountBackend;
   return {
     ...backend,

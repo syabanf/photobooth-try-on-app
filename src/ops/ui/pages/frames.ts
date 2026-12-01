@@ -114,7 +114,7 @@ function editPreset(ops: PageContext['ops'], preset?: Preset): void {
     submitLabel: 'Simpan',
     fields: [
       { name: 'name', label: 'Nama', value: preset?.name ?? '', placeholder: 'Contoh: Potret wisuda' },
-      { name: 'layout', label: 'Tata letak', value: preset?.layout ?? 'cover', options: (Object.keys(LAYOUT_LABELS) as Preset['layout'][]).map((layout) => ({ value: layout, label: LAYOUT_LABELS[layout] })) },
+      { name: 'layout', label: 'Tata letak', value: preset?.layout ?? 'scene', options: (Object.keys(LAYOUT_LABELS) as Preset['layout'][]).map((layout) => ({ value: layout, label: LAYOUT_LABELS[layout] })) },
       { name: 'frameId', label: 'Bingkai (untuk tata letak bingkai)', value: preset?.frameId ?? '', options: [{ value: '', label: 'Tidak ada' }, ...ops.state.frames.map((frame) => ({ value: frame.id, label: frame.name }))] },
       { name: 'active', label: 'Tampilkan di halaman Preset AI', value: preset?.active ?? true },
     ],

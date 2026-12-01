@@ -24,41 +24,51 @@
   --font-sans: 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
 
   /* project supplies */
-  /* Dusun Bambu: the logo's deep green leads, its cream answers it on dark surfaces. */
-  --accent: #1e4a3c;
-  --accent-strong: #163a2f;
-  --accent-soft: #e3ece7;
-  --cream: #e6deb0;
-  --cream-soft: #f4efd9;
-  /* Dusun Bambu's poster yellow, for guest screens only and only on dark green (9:1 on --ink). */
-  --gold: #f2c94c;
-  --info: #2563eb;
-  --info-soft: #e8effd;
+  /* WE Family Playground (Logo & Color Palette): navy leads buttons and links, dark green carries
+     the menu, sunny yellow marks the one thing to press on a guest screen, and the logo's red,
+     orange, green and sky blue play the supporting parts. */
+  --accent: #194e76;
+  --accent-strong: #123a59;
+  --accent-soft: #e2edf5;
+  --cream: #fce47e;
+  --cream-soft: #fef6d3;
+  /* The logo's yellow, for the main button on guest screens; dark text on it reads at 10:1. */
+  --gold: #f3d03e;
+  --info: #194e76;
+  --info-soft: #e2edf5;
+  --we-red: #d83e39;
+  --we-orange: #f18b33;
+  --we-yellow: #f3d03e;
+  --we-green: #5a975e;
+  --we-sky: #73cdee;
+  --we-pink: #f28b88;
+  --we-peach: #f6bc93;
+  /* The rainbow from the mascot sheet, for a thin playful stripe. */
+  --we-rainbow: linear-gradient(90deg, var(--we-red) 0 20%, var(--we-orange) 20% 40%, var(--we-yellow) 40% 60%, var(--we-green) 60% 80%, var(--we-sky) 80% 100%);
 
   /* neutral ladder */
-  --ink: #10261f;
-  --ink-2: #18322a;
-  --ink-3: #213d33;
+  --ink: #314635;
+  --ink-2: #3b5540;
+  --ink-3: #46634b;
   --on-ink: #ffffff;
-  --on-ink-muted: #9fb3aa;
-  --surface: #f2f0e8;
-  --surface-2: #f7f5ee;
+  --on-ink-muted: #b9cbbb;
+  --surface: #eef6fa;
+  --surface-2: #f5fafc;
   --card: #ffffff;
-  --border: #e5e1d3;
+  --border: #dbe7ee;
   --silver: #c0c0c0;
   --chart-muted: #d4d3d6;
-  /* 4.6:1 on the cream canvas, so small secondary text reads on a bright venue tablet. */
-  --muted: #6b6b6b;
-  --body: #333333;
-  --foreground: #14201b;
+  /* 4.6:1 on the sky canvas, so small secondary text reads on a bright venue tablet. */
+  --muted: #5f6466;
+  --body: #414042;
+  --foreground: #232527;
 
-  --success: #059669;
-  --success-soft: #d1fae5;
-  --warning: #d97706;
-  --warning-soft: #fef3c7;
-  /* Errors keep their own red: the brand green would read as success. */
-  --danger: #c2412d;
-  --danger-soft: #fbe9e5;
+  --success: #3f7d44;
+  --success-soft: #e1f0e2;
+  --warning: #c26a17;
+  --warning-soft: #fdebd8;
+  --danger: #c2332e;
+  --danger-soft: #fbe5e4;
 
   --radius-card: 24px;
   --radius-hero: 28px;
@@ -183,16 +193,12 @@ p {
 }
 
 .rail-brand {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 16px;
-  background: rgb(255 255 255 / 0.05);
-  font-weight: 800;
-  font-size: 13px;
-  letter-spacing: 0.02em;
+  display: block;
+  width: 56px;
+  height: auto;
+  flex: none;
+  align-self: center;
+  margin-inline: auto;
 }
 
 .rail-action,
@@ -453,8 +459,6 @@ p {
 /* A linked booth shows only the customer session. Staff can leave from the header. */
 .shell.booth-customer-mode .rail,
 .shell.booth-customer-mode .bottombar,
-.shell.booth-customer-mode .device-card,
-.shell.booth-customer-mode #cameraPick,
 .shell.booth-customer-mode #handToggle,
 .shell.booth-customer-mode #modes,
 .shell.booth-customer-mode #accountButton {
@@ -622,8 +626,7 @@ p {
 .btn:focus-visible,
 .pill-tab:focus-visible,
 .rail-item:focus-visible,
-.bar-item:focus-visible,
-.item:focus-visible {
+.bar-item:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent);
 }
@@ -756,16 +759,6 @@ p {
   color: var(--on-ink);
 }
 
-.pill-tab.has-item::after {
-  content: '';
-  position: absolute;
-  top: 6px;
-  right: 10px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-}
 
 /* ---------- stage ---------- */
 
@@ -1001,58 +994,6 @@ p {
   text-align: center;
 }
 
-/* ---------- item grid ---------- */
-
-.item-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 10px 8px 8px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--surface-2);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 120ms, transform 120ms;
-}
-
-.item:hover {
-  background: var(--surface);
-}
-
-.item:active {
-  transform: scale(0.98);
-}
-
-.item img {
-  width: 100%;
-  aspect-ratio: 1;
-  object-fit: contain;
-}
-
-.item-name {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.item.is-selected {
-  background: var(--card);
-  color: var(--foreground);
-  box-shadow: inset 0 0 0 2px var(--ink);
-}
-
 .size {
   display: flex;
   align-items: center;
@@ -1254,7 +1195,7 @@ p {
 
 .layout-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -1264,7 +1205,7 @@ p {
   align-items: center;
   gap: 4px;
   min-width: 0;
-  padding: 14px 8px 12px;
+  padding: 12px 6px 10px;
   border: 0;
   border-radius: 16px;
   background: var(--surface-2);
@@ -1297,43 +1238,48 @@ p {
   color: var(--muted);
 }
 
-/* A drawing of the sheet, so the choice reads before any photo is taken. */
-.layout-diagram {
-  display: grid;
-  gap: 3px;
-  height: 72px;
-  padding: 5px;
-  border-radius: 6px;
-  background: var(--card);
-  box-shadow: 0 0 0 1px var(--border);
-}
-
-.layout-tile.is-active .layout-diagram {
+/* A drawing of the sheet, so the choice reads before any photo is taken: dark paper with white
+   photo windows, as on the layout master. */
+.layout-sheet {
+  position: relative;
+  display: block;
+  height: 64px;
+  border-radius: 3px;
   background: var(--ink);
-  box-shadow: none;
+  box-shadow: 0 2px 6px -2px rgb(0 0 0 / 0.35);
 }
 
-.layout-diagram > i {
-  border-radius: 2px;
-  background: var(--silver);
+.layout-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 64px;
 }
 
-.layout-tile.is-active .layout-diagram > i {
-  background: var(--accent);
+.layout-sheet--wide {
+  width: 100%;
+  height: auto;
 }
 
-.layout-diagram--strip {
-  width: 30px;
-  grid-template-rows: repeat(4, 1fr);
+.layout-sheet > i {
+  position: absolute;
+  border-radius: 1px;
+  background: #fff;
 }
 
-.layout-diagram--grid {
-  width: 64px;
-  grid-template-columns: repeat(2, 1fr);
+.layout-tile.is-active .layout-sheet > i {
+  background: var(--we-yellow);
 }
 
-.layout-diagram--single {
-  width: 64px;
+.layout-groups {
+  display: grid;
+  gap: 14px;
+}
+
+.layout-group {
+  display: grid;
+  gap: 8px;
 }
 
 .booth-meta {
@@ -1896,10 +1842,6 @@ p {
   .gallery-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-
-  .item-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
 }
 
 /* ---------- desktop: inspector column, expandable rail ---------- */
@@ -1908,21 +1850,33 @@ p {
   .shell {
     padding: 16px;
   }
+
+  /* Camera and steps side by side, both inside one screen: the camera fits the height left under
+     the header, and a long step panel scrolls on its own instead of the page. */
+  .stage-layout {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+
+  .stage {
+    max-height: calc(100dvh - 190px);
+  }
+
+  .stage-layout .inspector {
+    max-height: calc(100dvh - 170px);
+    overflow-y: auto;
+    padding-bottom: 8px;
+  }
 }
 
 @media (min-width: 1280px) {
   .stage-layout {
-    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-columns: minmax(0, 1fr) 380px;
   }
 
   /* Keep the camera in view while the controls beside it scroll. */
   .stage-card {
     position: sticky;
     top: 0;
-  }
-
-  .item-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .gallery-grid {
@@ -1939,10 +1893,10 @@ p {
     padding: 16px 12px;
   }
 
+
   .rail.is-expanded .rail-brand {
-    width: 100%;
-    justify-content: flex-start;
-    padding-left: 14px;
+    width: 128px;
+    margin-block: 4px;
   }
 
   .rail.is-expanded .rail-action {
@@ -2228,28 +2182,9 @@ p {
   background: var(--accent);
 }
 
-.device-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
-}
-
-.device-text {
-  flex: 1;
-  min-width: 0;
-}
-
 .device-name {
   font-size: 15px;
   font-weight: 700;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.device-text .card-desc {
-  margin-top: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4119,18 +4054,6 @@ p {
   gap: 10px;
 }
 
-.booth-preflight {
-  display: grid;
-  justify-items: start;
-  gap: 10px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
-}
-
-.booth-customer-mode .booth-preflight {
-  display: none;
-}
-
 .extra-prints {
   align-items: center;
 }
@@ -5376,70 +5299,17 @@ body.display-mode {
 /* ---------- ticket entry ---------- */
 
 /* The scanner types into this field; it stays focusable but out of sight. */
-.kiosk-scan {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  opacity: 0;
-}
 
 .kiosk-pad {
   align-items: center;
   gap: 16px;
 }
 
-.kiosk-reader {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  width: 100%;
-  padding: 18px 20px;
-  border-radius: 20px;
-  background: var(--surface-2);
-}
 
-.kiosk-reader-rings {
-  position: relative;
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  width: 96px;
-  height: 96px;
-}
 
-.kiosk-ring {
-  position: absolute;
-  width: 72px;
-  height: 72px;
-  border: 2px solid color-mix(in srgb, var(--brand-accent) 40%, transparent);
-  border-radius: 50%;
-  animation: kiosk-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
-}
 
-.kiosk-ring--outer {
-  width: 96px;
-  height: 96px;
-  border-width: 1px;
-  border-color: color-mix(in srgb, var(--brand-accent) 20%, transparent);
-  animation: kiosk-pulse 2s ease-in-out infinite;
-}
 
-.kiosk-reader-disc {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: var(--brand-ink);
-  color: var(--on-ink);
-}
 
-.kiosk-reader-disc svg {
-  width: 26px;
-  height: 26px;
-}
 
 .kiosk-reader-title {
   margin: 0;
@@ -5984,30 +5854,6 @@ body.display-mode {
     padding: 10px 16px;
   }
 
-  .kiosk-reader-rings {
-    width: 72px;
-    height: 72px;
-  }
-
-  .kiosk-ring {
-    width: 56px;
-    height: 56px;
-  }
-
-  .kiosk-ring--outer {
-    width: 72px;
-    height: 72px;
-  }
-
-  .kiosk-reader-disc {
-    width: 44px;
-    height: 44px;
-  }
-
-  .kiosk-reader .kiosk-desc {
-    margin-top: 2px;
-  }
-
   .kiosk-typed {
     padding-block: 6px;
   }
@@ -6169,7 +6015,6 @@ body.display-mode {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .kiosk-ring,
   .kiosk-live-dot,
   .kiosk-final-image.is-working,
   .kiosk-template--loading {
@@ -6188,38 +6033,7 @@ body.display-mode {
   flex-shrink: 0;
 }
 
-/* ---------- camera source and AI presets ---------- */
-
-.stage-tool {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 6;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 60%;
-  height: 34px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: rgb(16 17 18 / 0.55);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 600;
-  backdrop-filter: blur(6px);
-  cursor: pointer;
-}
-
-.stage-tool span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.stage-tool:hover {
-  background: rgb(16 17 18 / 0.75);
-}
+/* ---------- AI presets ---------- */
 
 .face-grid {
   display: grid;
@@ -7005,14 +6819,12 @@ body.display-mode {
 }
 
 /* On the big dark-green cards the green accent would vanish, so the cream takes its place there. */
-.auth-hero,
 .hero-card,
 .setup-hero {
   --accent: var(--cream);
   --accent-strong: #d9cf9b;
 }
 
-.auth-hero .btn-primary,
 .hero-card .btn-primary,
 .setup-hero .btn-primary {
   color: var(--ink);
@@ -7098,12 +6910,6 @@ body.display-mode {
 
 /* ---------- Dusun Bambu photography on the screens guests see ---------- */
 /* Photos from dusunbambu.id under a dark green wash, so white and gold text stay readable. */
-.auth-hero {
-  background:
-    linear-gradient(180deg, rgb(16 38 31 / 0.55) 0%, rgb(16 38 31 / 0.82) 55%, rgb(16 38 31 / 0.96) 100%),
-    url('/brand/kabin.jpg') center 30% / cover,
-    var(--ink);
-}
 
 .tv-now {
   background:
@@ -7146,110 +6952,52 @@ body.display-mode {
   color: var(--gold);
 }
 
-/* ---------- Photobooth: Dusun Bambu forest green (docs/design/photobooth-referensi.md) ---------- */
-/* The guest-facing page trades the cream canvas for forest green: ferns and bamboo in the corners,
-   gold for the one thing to press, and bamboo poles drawn around the camera. The menu keeps the
-   staff palette. */
-body:has(.shell[data-view='photobooth']) {
-  background: #0c1f19;
+/* ---------- Photobooth and Generated Photos: the WE playground ---------- */
+/* The guest-facing pages borrow the mascot sheet: a pale sky with the sun and clouds along the top,
+   the mascots' trees rising from both bottom corners, and a rainbow stripe over the page. The menu
+   keeps the staff palette. */
+body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
+  background: #e4f2f9;
 }
 
-.shell[data-view='photobooth'] .workspace {
-  --surface: #10261f;
-  --surface-2: #1a352c;
-  --card: #1e3a32;
-  --border: #2d4b41;
-  --foreground: #f4f1e6;
-  --body: #dbe5df;
-  --muted: #a9bcb3;
-  --silver: #6f8a7f;
-  --accent: var(--gold);
-  --accent-strong: #e5b93a;
-  --accent-soft: rgb(242 201 76 / 0.16);
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.25), 0 14px 32px -18px rgb(0 0 0 / 0.6);
-  --shadow-glow: 0 10px 24px -10px rgb(242 201 76 / 0.45);
-  color-scheme: dark;
-  color: var(--foreground);
+.shell:is([data-view='photobooth'], [data-view='presets']) .workspace {
+  --surface: #eaf6fc;
+  --surface-2: #f4fafd;
+  --card: #ffffff;
+  --border: #d6e8f1;
+  --accent-soft: #e2edf5;
+  position: relative;
+  /* Room under the rainbow and along the sides, so the title and the cards never touch an edge. */
+  padding: 26px 20px 0;
+  overflow: hidden;
   border-radius: var(--radius-hero);
-  /* Fern fronds and bamboo canes rising from both bottom corners, a shade lighter than the green. */
   background:
-    url('/brand/pakis-kiri-bawah.svg') left bottom / auto min(46vh, 420px) no-repeat,
-    url('/brand/pakis-kanan-bawah.svg') right bottom / auto min(56vh, 520px) no-repeat,
-    #10261f;
+    var(--we-rainbow) left top / 100% 6px no-repeat,
+    url('/we/sky.png') right 24px top 18px / min(46vw, 520px) auto no-repeat,
+    url('/we/trees.png') left -40px bottom -10px / min(34vw, 380px) auto no-repeat,
+    url('/we/trees.png') right -60px bottom -10px / min(30vw, 340px) auto no-repeat,
+    #eaf6fc;
 }
 
-.shell[data-view='photobooth'] .topbar {
-  padding-inline: 12px;
+.shell:is([data-view='photobooth'], [data-view='presets']) .topbar {
+  padding: 0 4px 4px;
 }
 
-/* Gold is the button to press; its text stays dark green (9:1). */
-.shell[data-view='photobooth'] .btn-primary,
-.shell[data-view='photobooth'] .pill-tab.is-active,
-.shell[data-view='photobooth'] .step.is-active {
-  background: var(--gold);
-  color: var(--ink);
+/* The chosen layout and backdrop carry a navy ring. */
+.shell:is([data-view='photobooth'], [data-view='presets']) .layout-tile.is-active,
+.shell:is([data-view='photobooth'], [data-view='presets']) .bg-tile.is-active {
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-.shell[data-view='photobooth'] .btn-primary:hover {
-  background: var(--accent-strong);
-}
-
-.shell[data-view='photobooth'] .step.is-active .step-num {
-  background: rgb(16 38 31 / 0.15);
-  color: var(--ink);
-}
-
-.shell[data-view='photobooth'] .btn-outline {
-  background: transparent;
-  border-color: rgb(255 255 255 / 0.28);
-  color: var(--foreground);
-}
-
-.shell[data-view='photobooth'] .layout-tile.is-active,
-.shell[data-view='photobooth'] .bg-tile.is-active {
-  box-shadow: inset 0 0 0 2px var(--gold);
-}
-
-.shell[data-view='photobooth'] .layout-tile.is-active .layout-diagram {
-  background: var(--ink);
-}
-
-.shell[data-view='photobooth'] .swatch.is-active {
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.2), 0 0 0 3px var(--card), 0 0 0 5px var(--gold);
-}
-
-.shell[data-view='photobooth'] .input {
-  background: var(--surface-2);
-  color: var(--foreground);
-}
-
-/* Bamboo poles inside the camera frame, as in the reference: thin stalks with their nodes. */
-.shell[data-view='photobooth'] .stage-card::after {
+/* A rainbow edge along the bottom of the camera, like the stripe on the mascot sheet. */
+.shell:is([data-view='photobooth'], [data-view='presets']) .stage-card::after {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: auto 0 0;
   z-index: 2;
+  height: 6px;
   pointer-events: none;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
-  background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='170'%3E%3Cg stroke='%23ffffff' stroke-opacity='.22' stroke-width='1.5' fill='none'%3E%3Cpath d='M18 0v170M52 0v170'/%3E%3Cpath d='M18 58h12M52 126h12'/%3E%3C/g%3E%3C/svg%3E") left top / 72px 170px repeat-y,
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='170'%3E%3Cg stroke='%23ffffff' stroke-opacity='.22' stroke-width='1.5' fill='none'%3E%3Cpath d='M20 0v170M54 0v170'/%3E%3Cpath d='M54 40h-12M20 110h-12'/%3E%3C/g%3E%3C/svg%3E") right top / 72px 170px repeat-y;
-}
-
-/* The step forward is gold too, like Ambil foto in the reference. */
-.shell[data-view='photobooth'] .btn-secondary {
-  background: var(--gold);
-  color: var(--ink);
-}
-
-.shell[data-view='photobooth'] .sheet-float {
-  background: rgb(16 38 31 / 0.88);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), var(--shadow-float);
-}
-
-.shell[data-view='photobooth'] .sheet-float-label {
-  color: var(--gold);
+  background: var(--we-rainbow);
 }
 
 /* The countdown sits in a gold ring, as in the reference. */
@@ -7258,9 +7006,9 @@ body:has(.shell[data-view='photobooth']) {
   position: absolute;
   width: clamp(150px, 24vw, 260px);
   aspect-ratio: 1;
-  border: 5px solid var(--gold);
+  border: 6px solid var(--gold);
   border-radius: 50%;
-  background: rgb(16 38 31 / 0.72);
+  background: rgb(25 78 118 / 0.78);
 }
 
 .shell[data-view='photobooth'] .booth-countdown {
@@ -7269,4 +7017,1078 @@ body:has(.shell[data-view='photobooth']) {
 
 .shell[data-view='photobooth'] .booth-countdown::before {
   z-index: -1;
+}
+
+/* ---------- fun touches on the guest photo flows ---------- */
+.confetti {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.fun-step {
+  color: var(--accent);
+}
+
+.fun-title {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+/* Under the countdown number, below the gold ring. */
+.booth-countdown {
+  flex-direction: column;
+}
+
+.booth-countdown-number {
+  line-height: 1;
+  animation: count-pop 0.9s ease-out;
+}
+
+.booth-countdown-caption {
+  position: absolute;
+  top: calc(50% + clamp(90px, 14vw, 150px));
+  padding: 8px 18px;
+  border-radius: var(--radius-pill);
+  background: rgb(25 78 118 / 0.78);
+  color: #fff;
+  font-size: clamp(18px, 2.4vw, 28px);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  text-shadow: none;
+}
+
+@keyframes count-pop {
+  0% { transform: scale(1.35); opacity: 0; }
+  35% { transform: scale(0.96); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+/* Picking a layout, backdrop, photo or template gives a little bounce. */
+.shell:is([data-view='photobooth'], [data-view='presets']) :is(.layout-tile, .bg-tile, .preset-tile, .face-tile, .step) {
+  transition: transform 0.15s ease;
+}
+
+.shell:is([data-view='photobooth'], [data-view='presets']) :is(.layout-tile, .bg-tile, .preset-tile, .face-tile):active {
+  transform: scale(0.95);
+}
+
+.shell:is([data-view='photobooth'], [data-view='presets']) :is(.layout-tile, .bg-tile).is-active {
+  animation: tile-pop 0.28s ease-out;
+}
+
+@keyframes tile-pop {
+  0% { transform: scale(0.94); }
+  60% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .booth-countdown-number,
+  .shell :is(.layout-tile, .bg-tile).is-active {
+    animation: none;
+  }
+}
+
+/* ---------- photo studio kiosk: WE Dusun Bambu flow ---------- */
+.display--kiosk .btn-gold {
+  background: var(--gold);
+  color: var(--ink);
+  box-shadow: 0 10px 24px -12px rgb(242 201 76 / 0.7);
+}
+
+.display--kiosk .btn-gold:hover {
+  background: #e5b93a;
+}
+
+.display--kiosk .btn-glass {
+  border: 1px solid rgb(255 255 255 / 0.45);
+  background: rgb(255 255 255 / 0.08);
+  color: #fff;
+}
+
+.display--kiosk .btn-block {
+  width: 100%;
+}
+
+.kiosk-timer {
+  margin-left: 12px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.kiosk-big-title {
+  margin: 0;
+  font-size: clamp(26px, 3vw, 40px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.kiosk-field-label {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* 0. welcome: the cabins full width, the headline over them, the gold badge in the corner. */
+.kiosk-welcome {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: min(76vh, 720px);
+  padding: clamp(28px, 5vw, 80px);
+  overflow: hidden;
+  border-radius: var(--radius-hero);
+  background:
+    linear-gradient(90deg, rgb(16 38 31 / 0.92) 0%, rgb(16 38 31 / 0.7) 45%, rgb(16 38 31 / 0.15) 100%),
+    url('/brand/kabin.jpg') center 35% / cover,
+    var(--ink);
+  color: #fff;
+}
+
+.kiosk-welcome-text {
+  display: grid;
+  gap: 18px;
+  max-width: 620px;
+}
+
+.kiosk-welcome-kicker {
+  margin: 0;
+  color: var(--gold);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.kiosk-welcome-title {
+  margin: 0;
+  font-size: clamp(36px, 5vw, 64px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+
+.kiosk-welcome-mark {
+  color: var(--gold);
+  text-decoration: underline;
+  text-decoration-color: #e2734a;
+  text-decoration-thickness: 5px;
+  text-underline-offset: 10px;
+}
+
+.kiosk-welcome-desc {
+  margin: 0;
+  color: rgb(255 255 255 / 0.85);
+  font-size: clamp(16px, 1.5vw, 20px);
+  line-height: 1.5;
+}
+
+.kiosk-welcome-badge {
+  position: absolute;
+  top: clamp(20px, 3vw, 40px);
+  right: clamp(20px, 3vw, 40px);
+  display: grid;
+  place-content: center;
+  width: clamp(120px, 12vw, 160px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--gold);
+  color: var(--ink);
+  text-align: center;
+  transform: rotate(8deg);
+  box-shadow: 0 14px 30px -14px rgb(0 0 0 / 0.6);
+}
+
+.kiosk-welcome-badge span {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.kiosk-welcome-badge strong {
+  font-size: clamp(16px, 1.6vw, 20px);
+  line-height: 1.1;
+}
+
+.kiosk-pad--solo {
+  width: min(560px, 100%);
+  margin: 0 auto;
+}
+
+/* 1. the wall: the picked photo large on the left, every party pinned on the right. */
+.kiosk-split--wall {
+  grid-template-columns: minmax(280px, 0.9fr) minmax(0, 1.6fr);
+}
+
+.kiosk-wall-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: clamp(20px, 2.4vw, 32px);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+
+.kiosk-polaroid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 10px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 10px 24px -12px rgb(16 17 18 / 0.35);
+  transform: rotate(var(--tilt, 0deg));
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  cursor: pointer;
+}
+
+.kiosk-polaroid img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  border-radius: 2px;
+  background: var(--surface-2);
+}
+
+.kiosk-polaroid-caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.kiosk-polaroid--big {
+  transform: rotate(-1.5deg);
+  cursor: default;
+}
+
+.kiosk-polaroid--big .kiosk-polaroid-caption strong {
+  color: var(--foreground);
+}
+
+.kiosk-wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  align-content: start;
+  gap: 22px;
+  padding: 18px;
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+}
+
+.kiosk-polaroid:hover,
+.kiosk-polaroid.is-current {
+  transform: rotate(0deg) scale(1.04);
+}
+
+.kiosk-polaroid.is-current {
+  box-shadow: 0 0 0 4px var(--gold), 0 14px 30px -14px rgb(16 17 18 / 0.4);
+}
+
+/* 2. areas: the big preview with its PRATINJAU mark, the list of spots to tick. */
+.kiosk-split--areas {
+  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+}
+
+.kiosk-areas-main,
+.kiosk-areas-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: clamp(18px, 2vw, 28px);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+
+.kiosk-preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 320px;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.kiosk-preview img {
+  display: block;
+  width: 100%;
+  max-height: 62vh;
+  object-fit: contain;
+}
+
+.kiosk-watermark {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: rgb(255 255 255 / 0.55);
+  font-size: clamp(40px, 7vw, 96px);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  transform: rotate(-24deg);
+  pointer-events: none;
+  text-shadow: 0 2px 12px rgb(0 0 0 / 0.25);
+}
+
+.kiosk-areas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.kiosk-area {
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.kiosk-area.is-viewing {
+  box-shadow: inset 0 0 0 3px var(--ink);
+}
+
+.kiosk-area-show {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.kiosk-area-show img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.kiosk-area-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.kiosk-area-name {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.kiosk-area-print {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kiosk-area-print.is-on {
+  border-color: transparent;
+  background: #e2734a;
+  color: #fff;
+}
+
+.kiosk-area-print svg {
+  width: 14px;
+  height: 14px;
+}
+
+.kiosk-area-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.kiosk-area-total strong {
+  font-size: clamp(24px, 2.4vw, 32px);
+  font-weight: 800;
+}
+
+/* 3. pay */
+.kiosk-pay-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.kiosk-pay-thumbs img {
+  width: 110px;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  border-radius: 10px;
+}
+
+/* 4. printing: the polaroids on a dotted mat, the progress on the right. */
+.kiosk-split--done {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.kiosk-print-stack {
+  display: grid;
+  place-items: center;
+  min-height: 420px;
+  padding: 32px;
+  border-radius: var(--radius-card);
+  background: radial-gradient(circle, #f2c94c 2.2px, transparent 2.6px) 0 0 / 46px 46px, radial-gradient(circle, #e2734a 2.2px, transparent 2.6px) 23px 23px / 46px 46px, var(--cream-soft);
+}
+
+.kiosk-print-stack .kiosk-polaroid {
+  grid-area: 1 / 1;
+  width: min(300px, 80%);
+}
+
+.kiosk-print-stack .kiosk-polaroid:nth-child(1) { transform: rotate(-6deg); }
+.kiosk-print-stack .kiosk-polaroid:nth-child(2) { transform: rotate(4deg) translateX(30px); }
+.kiosk-print-stack .kiosk-polaroid:nth-child(3) { transform: rotate(-2deg) translateX(-24px) translateY(18px); }
+
+.kiosk-done-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  padding: clamp(20px, 2.4vw, 36px);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+
+.kiosk-meter {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+}
+
+.kiosk-meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #e2734a;
+  transition: width 0.6s ease;
+}
+
+.kiosk-softcopy {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.kiosk-softcopy canvas {
+  border-radius: 8px;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  .kiosk-split--wall,
+  .kiosk-split--areas,
+  .kiosk-split--done {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kiosk-polaroid,
+  .kiosk-meter span {
+    transition: none;
+  }
+}
+
+/* On the welcome photo the two buttons sit on the picture, not on the white foot bar. */
+.kiosk-welcome .kiosk-bar,
+.kiosk-wall-pick .kiosk-bar,
+.kiosk-areas-main .kiosk-bar,
+.kiosk-done-text .kiosk-bar {
+  position: static;
+  justify-content: flex-start;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* Generated Photos inside the app: the studio flow under the page title, beside the menu. */
+.studio-view {
+  /* The kiosk styles read the display screens' brand colours; inside the app they are the app's. */
+  --brand-accent: var(--accent);
+  --brand-ink: var(--ink);
+  --brand-bg: var(--surface);
+  --brand-accent-strong: color-mix(in srgb, var(--accent) 86%, #000);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+
+.studio-view[hidden] {
+  display: none;
+}
+
+.studio-view .studio-head {
+  justify-content: flex-end;
+}
+
+.studio-view .studio-content {
+  width: 100%;
+}
+
+/* A photo ticked on the studio wall. */
+.kiosk-polaroid.is-picked {
+  outline: 4px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.kiosk-polaroid-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 4px 12px -4px rgb(16 38 31 / 0.5);
+}
+
+.kiosk-polaroid-check svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Where each person stands in the new photo. */
+.kiosk-cast {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--surface-2);
+}
+
+.kiosk-cast-row {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  align-items: center;
+  gap: 14px;
+}
+
+.kiosk-cast-face {
+  width: 48px;
+  height: 64px;
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.kiosk-cast-track {
+  display: grid;
+  gap: 2px;
+}
+
+.kiosk-cast-slider {
+  width: 100%;
+  height: 32px;
+  accent-color: var(--accent);
+}
+
+.kiosk-cast-ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ---------- Sign-in: the WE playground ---------- */
+/* A bright sky with the mascot scene, dark text, and the logo's colours on the perk tiles. */
+.auth {
+  background: #e4f2f9;
+}
+
+.auth-hero {
+  background:
+    var(--we-rainbow) left top / 100% 8px no-repeat,
+    url('/we/mascots.png') right -20px bottom -24px / min(52%, 460px) auto no-repeat,
+    linear-gradient(180deg, #d4eefa 0%, #f2faff 70%);
+  color: var(--foreground);
+}
+
+.auth-hero::after {
+  display: none;
+}
+
+.auth-hero .kicker {
+  color: var(--accent);
+}
+
+.auth-hero .accent-dot {
+  color: var(--we-red);
+}
+
+.auth-lede {
+  color: var(--body);
+}
+
+.auth-perks {
+  max-width: 48%;
+  color: var(--body);
+}
+
+.auth-perks strong {
+  color: var(--foreground);
+}
+
+.perk-icon {
+  color: #fff;
+}
+
+.perk-icon--red {
+  background: var(--we-red);
+}
+
+.perk-icon--yellow {
+  background: var(--we-yellow);
+  color: var(--foreground);
+}
+
+.perk-icon--green {
+  background: var(--we-green);
+}
+
+.auth-hero .rail-brand {
+  align-self: flex-start;
+  width: 150px;
+  margin-inline: 0;
+}
+
+@media (max-width: 767px) {
+  .auth-hero {
+    background:
+      var(--we-rainbow) left top / 100% 6px no-repeat,
+      linear-gradient(180deg, #d4eefa 0%, #f2faff 100%);
+  }
+
+  .auth-hero .rail-brand {
+    width: 84px;
+  }
+}
+
+/* Mounty, bobbing gently beside the studio's waiting and finished messages. */
+.kiosk-mascot {
+  display: block;
+  height: auto;
+  margin-inline: auto;
+  animation: mascot-bob 2.6s ease-in-out infinite;
+}
+
+.kiosk-mascot--wave {
+  width: min(260px, 40vw);
+  margin-bottom: 8px;
+}
+
+.kiosk-mascot--done {
+  width: min(180px, 30vw);
+  margin: 0 0 8px;
+}
+
+@keyframes mascot-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kiosk-mascot {
+    animation: none;
+  }
+}
+
+/* Before sign-in the account button reads "Masuk" for staff. */
+.account-pill--signin {
+  padding: 0 16px;
+  gap: 8px;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.account-pill--signin svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------- Kamera & CCTV: question, wizard, and what is set up ---------- */
+.cam-ask,
+.cam-wizard,
+.cam-now {
+  display: grid;
+  gap: 16px;
+}
+
+.cam-ask-title {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.cam-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.cam-choices--small {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 280px));
+}
+
+.cam-choice {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 18px;
+  border: 2px solid transparent;
+  border-radius: 20px;
+  background: var(--surface-2);
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 120ms, border-color 120ms, background-color 120ms;
+}
+
+.cam-choice:hover {
+  background: var(--accent-soft);
+}
+
+.cam-choice:active {
+  transform: scale(0.98);
+}
+
+.cam-choice.is-active {
+  border-color: var(--accent);
+  background: var(--card);
+}
+
+.cam-choice strong {
+  font-size: 16px;
+}
+
+.cam-choice-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  border-radius: 14px;
+  background: var(--gold);
+  color: var(--foreground);
+}
+
+.cam-choice:nth-child(2) .cam-choice-icon {
+  background: var(--we-sky);
+}
+
+.cam-choice:nth-child(3) .cam-choice-icon {
+  background: var(--we-peach);
+}
+
+.cam-wizard {
+  padding: 20px;
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.cam-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cam-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cam-steps li.is-active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.cam-steps li.is-done {
+  color: var(--success);
+}
+
+.cam-step-mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 12px;
+}
+
+.cam-steps li.is-active .cam-step-mark {
+  background: #fff;
+  color: var(--accent);
+}
+
+.cam-step-mark svg {
+  width: 14px;
+  height: 14px;
+}
+
+.cam-wizard-body {
+  display: grid;
+  gap: 14px;
+  max-width: 640px;
+}
+
+.cam-q {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.cam-error {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.cam-wizard-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 640px;
+}
+
+.cam-list {
+  display: grid;
+  gap: 8px;
+}
+
+.cam-list-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 2px solid transparent;
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cam-list-row:hover {
+  border-color: var(--accent-soft);
+}
+
+.cam-list-row.is-active {
+  border-color: var(--accent);
+}
+
+.cam-list-row .badge {
+  margin-left: auto;
+}
+
+.cam-check {
+  display: grid;
+  gap: 10px;
+}
+
+.cam-screen {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
+  background: var(--ink);
+}
+
+.cam-screen > :is(video, img) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cam-check-status {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.cam-check-status[data-state='ok'] {
+  color: var(--success);
+}
+
+.cam-check-status[data-state='error'] {
+  color: var(--danger);
+}
+
+.cctv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.cctv-tile {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 10px;
+  border-radius: 20px;
+  background: var(--surface-2);
+}
+
+.cctv-caption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cctv-caption > div {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+/* The check picture stays small enough that the wizard's buttons stay on screen. */
+.cam-check {
+  width: min(100%, 520px);
+}
+
+.cam-check .cam-screen {
+  max-height: 34vh;
+}
+
+/* Generated Photos frames the Generated Photo Studio web app; it fills the page under the title. */
+.studio-view .studio-head:empty {
+  display: none;
+}
+
+.studio-frame {
+  display: block;
+  width: 100%;
+  height: calc(100dvh - 150px);
+  min-height: 520px;
+  border: 0;
+  border-radius: var(--radius-hero);
+  background: #e7f4fb;
+  box-shadow: var(--shadow-card);
+}
+
+/* The camera button names the camera in use; a long USB name stays on one line. */
+.camera-pick span {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Photobooth: the WE Photo Studio tone ---------- */
+/* Bold rounded headings, white pills on the sky, a green main button with a pressed-in edge, and a
+   stepper whose finished steps turn green and whose current step wears a yellow number on navy. */
+.shell[data-view='photobooth'] :is(#viewTitle, .fun-title) {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.shell[data-view='photobooth'] .topbar :is(.btn, .badge, .account-pill) {
+  border-color: transparent;
+  background: #fff;
+  box-shadow: 0 4px 14px -6px rgb(25 78 118 / 0.25);
+  text-decoration: none;
+}
+
+#studioLink {
+  text-decoration: none;
+}
+
+.shell[data-view='photobooth'] .booth-flow :is(.btn-primary, .btn-secondary) {
+  background: #47894c;
+  color: #fff;
+  box-shadow: 0 4px 0 #2f6334;
+  font-weight: 800;
+}
+
+.shell[data-view='photobooth'] .booth-flow :is(.btn-primary, .btn-secondary):active {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #2f6334;
+}
+
+.shell[data-view='photobooth'] .booth-flow .btn-outline {
+  border-color: var(--border);
+  background: #fff;
+  font-weight: 700;
+}
+
+.shell[data-view='photobooth'] .stepper {
+  background: #fff;
+  box-shadow: 0 4px 14px -6px rgb(25 78 118 / 0.2);
+}
+
+.shell[data-view='photobooth'] .step.is-active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.shell[data-view='photobooth'] .step.is-active .step-num {
+  background: var(--we-yellow);
+  color: var(--foreground);
+}
+
+.shell[data-view='photobooth'] .step.is-done .step-num {
+  background: var(--we-green);
+  color: #fff;
+}
+
+.shell[data-view='photobooth'] .booth-flow {
+  border-radius: 28px;
 }

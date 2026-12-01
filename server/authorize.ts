@@ -99,6 +99,8 @@ const KINDS: Record<string, Permission | Permission[] | 'free' | 'approval'> = {
   'printer.paper': 'devices.manage',
   'printer.status': 'devices.manage',
   'rule.save': 'devices.manage',
+  'cctv.save': 'devices.manage',
+  'cctv.delete': 'devices.manage',
   'rule.delete': 'devices.manage',
   'frame.add': 'frames.manage',
   'frame.save': 'frames.manage',
@@ -138,6 +140,7 @@ const FIELDS: Record<string, Permission | 'free'> = {
   ads: 'branding.manage',
   printers: 'devices.manage',
   cameras: 'devices.manage',
+  cctv: 'devices.manage',
   rules: 'devices.manage',
 };
 

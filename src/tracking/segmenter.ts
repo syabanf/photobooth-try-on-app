@@ -44,8 +44,12 @@ export function getSegmenter(): Promise<ImageSegmenter> {
 let buffer: SegmentMask | null = null;
 let input: HTMLCanvasElement | null = null;
 
-function downscale(video: HTMLVideoElement): HTMLCanvasElement {
-  const height = Math.max(1, Math.round((INPUT_WIDTH * video.videoHeight) / video.videoWidth));
+/** A live camera frame, or a still photo already drawn on a canvas. */
+type Source = HTMLVideoElement | HTMLCanvasElement;
+
+function downscale(video: Source): HTMLCanvasElement {
+  const [width, tall] = video instanceof HTMLVideoElement ? [video.videoWidth, video.videoHeight] : [video.width, video.height];
+  const height = Math.max(1, Math.round((INPUT_WIDTH * tall) / width));
   input ??= document.createElement('canvas');
   if (input.width !== INPUT_WIDTH || input.height !== height) {
     input.width = INPUT_WIDTH;
@@ -61,7 +65,7 @@ function downscale(video: HTMLVideoElement): HTMLCanvasElement {
  */
 export function segmentForVideo(
   segmenter: ImageSegmenter,
-  video: HTMLVideoElement,
+  video: Source,
   timestamp: number,
 ): SegmentMask | null {
   const result = segmenter.segmentForVideo(downscale(video), timestamp);

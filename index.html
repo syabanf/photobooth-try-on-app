@@ -3,11 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#1e4a3c" />
-    <title>Dusun Bambu Photobooth</title>
+    <meta name="theme-color" content="#194e76" />
+    <title>WE Family Playground Photobooth</title>
     <meta name="description" content="Photobooth, preset AI, antrean dan kasir untuk Dusun Bambu." />
-    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="/icon.svg" />
+    <link rel="icon" href="/we/icon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/we/icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preload" href="/src/assets/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -16,16 +16,16 @@
     <div id="authScreen" class="auth" hidden>
       <div class="ambient" aria-hidden="true"></div>
       <section class="auth-hero">
-        <div class="rail-brand" aria-hidden="true">DB</div>
+        <img class="rail-brand" src="/we/we-logo-mark.png" alt="WE Family Playground" />
         <div class="auth-hero-copy">
-          <p class="kicker">Dusun Bambu · Photobooth</p>
-          <h1>Setiap kunjungan pulang membawa foto<span class="accent-dot">.</span></h1>
-          <p class="auth-lede">Masuk untuk menjalankan gerbang, booth dan kasir. Setiap kru hanya melihat yang dibutuhkan perannya.</p>
+          <p class="kicker">WE Family Playground · Dusun Bambu</p>
+          <h1>Halo, kru WE<span class="accent-dot">!</span></h1>
+          <p class="auth-lede">Masuk untuk membuka Generated Photos, galeri, kamera dan pengguna. Photobooth tetap bisa dipakai pengunjung tanpa masuk.</p>
         </div>
         <ul class="auth-perks">
-          <li><span class="perk-icon"><i data-icon="qr"></i></span><span><strong>Sekali pindai di gerbang</strong>, seluruh rombongan langsung difoto.</span></li>
-          <li><span class="perk-icon"><i data-icon="sparkles"></i></span><span><strong>Preset AI</strong> dibayar dan dicetak di tempat.</span></li>
-          <li><span class="perk-icon"><i data-icon="users"></i></span><span><strong>Peran untuk setiap kru:</strong> pemilik, supervisor, kasir, operator.</span></li>
+          <li><span class="perk-icon perk-icon--red"><i data-icon="aperture"></i></span><span><strong>Photobooth</strong> dengan stiker dan latar seru.</span></li>
+          <li><span class="perk-icon perk-icon--yellow"><i data-icon="images"></i></span><span><strong>Foto gabungan</strong> di sudut-sudut Dusun Bambu.</span></li>
+          <li><span class="perk-icon perk-icon--green"><i data-icon="users"></i></span><span><strong>Akses per peran</strong> untuk setiap kru.</span></li>
         </ul>
       </section>
 
@@ -38,11 +38,11 @@
       <div class="ambient" aria-hidden="true"></div>
 
       <aside id="rail" class="rail" aria-label="Menu utama">
-        <div class="rail-brand" aria-hidden="true">DB</div>
+        <img class="rail-brand" src="/we/we-logo-mark.png" alt="WE Family Playground" />
         <button id="railCapture" type="button" class="rail-action" aria-label="Ambil foto" title="Ambil foto">
           <i data-icon="camera"></i>
         </button>
-        <!-- Built from the page menu in src/ui.ts: Dashboard, then every group of pages. -->
+        <!-- Built from the page menu in src/ui.ts. -->
         <nav id="railNav" class="rail-nav" aria-label="Halaman"></nav>
         <button id="railToggle" type="button" class="rail-toggle" aria-label="Bentangkan menu">
           <i data-icon="expand" class="when-collapsed"></i>
@@ -54,8 +54,8 @@
       <div class="workspace">
         <header class="topbar">
           <div class="topbar-title">
-            <p id="viewKicker" class="kicker">Coba pakai virtual</p>
-            <h1><span id="viewTitle">Coba pakai</span><span class="accent-dot">.</span></h1>
+            <p id="viewKicker" class="kicker">Foto dengan timer</p>
+            <h1><span id="viewTitle">Photobooth</span><span class="accent-dot">.</span></h1>
           </div>
           <div class="topbar-actions">
             <p class="status-row">
@@ -63,6 +63,12 @@
               <button id="retry" type="button" class="btn btn-outline btn-sm" hidden>Coba lagi</button>
             </p>
             <button id="boothModeToggle" type="button" class="btn btn-outline btn-sm" hidden>Kontrol staf</button>
+            <a id="studioLink" class="btn btn-outline" target="_blank" rel="noopener" title="Buka Generated Photo Studio">
+              <i data-icon="images"></i><span>Generated Photo Studio</span>
+            </a>
+            <button id="cameraPick" type="button" class="btn btn-outline camera-pick" title="Pilih kamera">
+              <i data-icon="camera"></i><span id="cameraName">Kamera</span>
+            </button>
             <button id="handToggle" type="button" class="btn btn-outline hand-toggle" aria-pressed="false">
               <i data-icon="hand"></i><span>Kontrol tangan</span>
             </button>
@@ -73,6 +79,12 @@
         </header>
 
         <main class="main">
+          <!-- Generated Photos: the photo studio flow, run inside the app beside the menu. -->
+          <section id="studioView" class="studio-view display--kiosk" hidden>
+            <header class="studio-head display-head"></header>
+            <div class="studio-content display-content"></div>
+          </section>
+
           <section id="dashboardView" class="dashboard" hidden>
             <div class="dash-toolbar">
               <p class="field-hint">Menghitung hasil foto yang tersimpan di perangkat ini.</p>
@@ -131,9 +143,6 @@
 
           <section id="stageView" class="stage-layout">
             <div class="stage-card">
-              <button id="cameraPick" type="button" class="stage-tool" title="Sumber kamera">
-                <i data-icon="camera"></i><span id="cameraName">Kamera</span>
-              </button>
               <div class="stage">
                 <video id="cam" autoplay muted playsinline></video>
                 <canvas id="overlay"></canvas>
@@ -156,53 +165,14 @@
               <div id="sessionPanel" class="panel-stack" hidden></div>
               <div id="presetPanel" class="panel-stack" hidden></div>
               <div id="gatePanel" class="panel-stack" hidden></div>
-              <section class="card device-card">
-                <span class="tile tile--ink"><i data-icon="point"></i></span>
-                <div class="device-text">
-                  <p class="kicker">Perangkat ini</p>
-                  <p id="deviceName" class="device-name">Belum ada booth</p>
-                  <p id="deviceMeta" class="card-desc">Hasil foto belum terhubung ke booth.</p>
-                </div>
-                <button id="deviceChange" type="button" class="btn btn-outline btn-sm">Pilih booth</button>
-              </section>
-              <div id="tryonPanel" class="panel-stack">
-                <section class="card">
-                  <header class="card-head">
-                    <div>
-                      <h2 class="card-title">Pakai</h2>
-                      <p class="card-desc">Satu item per kategori, dipakai bersamaan. Ketuk item yang dipakai untuk melepasnya.</p>
-                    </div>
-                  </header>
-                  <div class="card-body">
-                    <nav id="tabs" class="pill-tabs pill-tabs--full" aria-label="Kategori item"></nav>
-                    <div id="strip" class="item-grid" aria-label="Item"></div>
-                    <button id="stripMore" type="button" class="btn btn-outline btn-sm btn-block" hidden></button>
-                    <label class="size">
-                      <span>Ukuran</span>
-                      <input id="size" type="range" min="70" max="150" step="1" value="100" />
-                      <output id="sizeValue">100%</output>
-                    </label>
-                  </div>
-                  <footer class="card-foot">
-                    <label class="btn btn-outline">
-                      <i data-icon="upload"></i>Unggah PNG
-                      <input id="upload" type="file" accept="image/png" hidden />
-                    </label>
-                    <button id="snap" type="button" class="btn btn-primary"><i data-icon="camera"></i>Foto</button>
-                  </footer>
-                </section>
-
-                <p class="tip">Angkat ✌️ untuk hitung mundur foto 3 detik. Foto masuk ke galeri.</p>
-              </div>
-
               <div id="boothPanel" class="panel-stack" hidden>
                 <section class="card booth-flow">
                   <header class="card-head">
                     <div>
-                      <h2 class="card-title">Photobooth</h2>
+                      <p id="boothStepCount" class="kicker fun-step"></p>
+                      <h2 id="boothTitle" class="card-title fun-title">Photobooth</h2>
                       <p id="boothStepHint" class="card-desc"></p>
                     </div>
-                    <span id="boothStepCount" class="step-count"></span>
                   </header>
                   <div class="card-body">
                     <nav id="boothSteps" class="stepper" aria-label="Langkah photobooth">
@@ -213,20 +183,7 @@
                     </nav>
 
                     <div class="step-panel" data-panel="0">
-                      <div id="boothLayouts" class="layout-grid">
-                        <button type="button" class="layout-tile is-active" data-layout="strip">
-                          <span class="layout-diagram layout-diagram--strip"><i></i><i></i><i></i><i></i></span>
-                          <span class="layout-name">Strip</span><span class="layout-meta">4 foto</span>
-                        </button>
-                        <button type="button" class="layout-tile" data-layout="grid">
-                          <span class="layout-diagram layout-diagram--grid"><i></i><i></i><i></i><i></i></span>
-                          <span class="layout-name">Grid</span><span class="layout-meta">4 foto</span>
-                        </button>
-                        <button type="button" class="layout-tile" data-layout="single">
-                          <span class="layout-diagram layout-diagram--single"><i></i></span>
-                          <span class="layout-name">Tunggal</span><span class="layout-meta">1 foto</span>
-                        </button>
-                      </div>
+                      <div id="boothLayouts" class="layout-groups"></div>
                     </div>
 
                     <div class="step-panel" data-panel="1" hidden>
@@ -337,13 +294,8 @@
       </div>
 
       <nav class="bottombar" aria-label="Menu utama">
-        <button type="button" class="bar-item" data-view="dashboard"><i data-icon="dashboard"></i><span class="bar-label">Beranda</span></button>
-        <button type="button" class="bar-item" data-view="session"><i data-icon="booth"></i><span class="bar-label">Booth</span></button>
+        <button type="button" class="bar-item" data-view="photobooth"><i data-icon="aperture"></i><span class="bar-label">Photobooth</span></button>
         <button id="barCapture" type="button" class="bar-action" aria-label="Ambil foto"><i data-icon="camera"></i></button>
-        <button type="button" class="bar-item" data-view="queue"><i data-icon="queue"></i><span class="bar-label">Antrean</span></button>
-        <button id="barMore" type="button" class="bar-item">
-          <i data-icon="more"></i><span class="bar-label">Lainnya</span><span class="rail-badge" data-gallery-count hidden>0</span>
-        </button>
       </nav>
 
       <div id="shareDialog" class="dialog-root" hidden>

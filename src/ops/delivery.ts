@@ -10,7 +10,7 @@ export interface DeliveryFile {
 }
 
 /** The booth can check its local photo service; a phone scan still confirms LAN access. */
-export async function photoDeliveryCheck(): Promise<string | null> {
+async function photoDeliveryCheck(): Promise<string | null> {
   try {
     const response = await fetch('/api/delivery-config', { cache: 'no-store' });
     if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return null;

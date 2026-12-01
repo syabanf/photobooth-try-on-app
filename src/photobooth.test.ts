@@ -1,39 +1,36 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CELL_ASPECT, boothSheet, runBoothSession, shotsFor, type BoothHooks } from './photobooth';
+import { LAYOUTS, boothSheet, runBoothSession, shotsFor, type BoothHooks } from './photobooth';
 
-describe('boothSheet', () => {
-  it('stacks four cells for a strip, four in a 2x2 grid, one for a single', () => {
-    expect(boothSheet('strip').cells).toHaveLength(shotsFor('strip'));
-    expect(shotsFor('strip')).toBe(4);
-    expect(shotsFor('grid')).toBe(4);
-    expect(shotsFor('single')).toBe(1);
+describe('layout master', () => {
+  it('has the twelve layouts with their pose counts', () => {
+    expect(LAYOUTS.map((layout) => `${layout.id}${shotsFor(layout.id)}`).join(' ')).toBe('A3 B3 C4 D4 E4 F4 G3 H3 I2 J2 K2 L1');
   });
 
-  it('keeps every cell at the 4:3 photo aspect', () => {
-    for (const layout of ['strip', 'grid', 'single'] as const) {
-      for (const cell of boothSheet(layout).cells) {
-        expect(cell.h / cell.w).toBeCloseTo(CELL_ASPECT, 2);
+  it('prints a strip twice, side by side, with the same shots on each', () => {
+    const sheet = boothSheet('C');
+    expect(sheet.width).toBe(1200);
+    expect(sheet.cells).toHaveLength(8);
+    expect(sheet.cells.map((cell) => cell.shot)).toEqual([0, 1, 2, 3, 0, 1, 2, 3]);
+    expect(sheet.cells[4].x).toBe(sheet.cells[0].x + 600);
+  });
+
+  it('keeps every photo and caption inside the sheet, apart from each other', () => {
+    for (const { id } of LAYOUTS) {
+      const sheet = boothSheet(id);
+      const boxes = [...sheet.cells, ...sheet.captions];
+      for (const box of boxes) {
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.w).toBeLessThanOrEqual(sheet.width);
+        expect(box.y + box.h).toBeLessThanOrEqual(sheet.height);
       }
+      boxes.forEach((a, i) =>
+        boxes.slice(i + 1).forEach((b) => {
+          const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+          expect(overlap, `layout ${id}`).toBe(false);
+        }),
+      );
     }
-  });
-
-  it('fits every cell and the caption inside the sheet without overlap', () => {
-    for (const layout of ['strip', 'grid', 'single'] as const) {
-      const sheet = boothSheet(layout);
-      for (const cell of sheet.cells) {
-        expect(cell.x + cell.w).toBeLessThanOrEqual(sheet.width);
-        expect(cell.y + cell.h).toBeLessThanOrEqual(sheet.caption.y);
-      }
-      expect(sheet.caption.y + sheet.caption.h).toBeLessThanOrEqual(sheet.height);
-    }
-  });
-
-  it('lays the grid out two across', () => {
-    const [a, b, c] = boothSheet('grid').cells;
-    expect(b.y).toBe(a.y);
-    expect(b.x).toBeGreaterThan(a.x);
-    expect(c.x).toBe(a.x);
-    expect(c.y).toBeGreaterThan(a.y);
   });
 });
 

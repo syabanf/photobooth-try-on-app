@@ -22,7 +22,7 @@ describe('setupSteps', () => {
     expect(setupProgress(steps)).toMatchObject({ done: 0, ready: false });
     expect(step(steps, 'camera').missing).toBe('Tambah booth dulu');
     // Steps that need a booth wait for one; the first step and the optional extras do not.
-    expect(steps.filter((entry) => entry.blocked).map((entry) => entry.id)).toEqual(['device', 'kiosk', 'prices', 'camera', 'printer']);
+    expect(steps.filter((entry) => entry.blocked).map((entry) => entry.id)).toEqual(['device', 'kiosk', 'camera', 'printer']);
   });
 
   it('ticks the kiosk step once a kiosk was opened', () => {
@@ -39,7 +39,6 @@ describe('setupSteps', () => {
     const steps = setupSteps(state, sites, 'b1');
     expect(step(steps, 'locations').done).toBe(true);
     expect(step(steps, 'device').done).toBe(true);
-    expect(step(steps, 'prices')).toMatchObject({ done: false, missing: 'Belum dikonfirmasi: Booth 2' });
     expect(step(steps, 'camera')).toMatchObject({ done: false, missing: 'Belum diatur: Booth 2' });
     expect(step(steps, 'printer').missing).toBe('Belum ada printer: Booth 1, Booth 2');
   });
@@ -51,9 +50,8 @@ describe('setupSteps', () => {
       state.cameras.push({ boothId: id, driver: 'webcam', preview: state.cameras[0]?.preview ?? { iso: 400, aperture: 4, shutter: '1/60', whiteBalance: 'auto', exposureComp: 0, pictureStyle: 'standard' }, capture: { iso: 200, aperture: 5.6, shutter: '1/125', whiteBalance: 'flash', exposureComp: 0, pictureStyle: 'portrait' }, secondaryDeviceId: '' });
     }
     state.printers.push({ id: 'p1', name: 'DNP', brand: 'dnp', boothIds: ['b1', 'b2'], sizes: ['4R'], paperLeft: 400, lowThreshold: 50, status: 'ok', error: '' });
-    state.settings.payments.gateway = { ...state.settings.payments.gateway, merchantId: 'M123', clientKey: 'SB-Mid-client-x' };
     const progress = setupProgress(setupSteps(state, sites, null));
     expect(progress.ready).toBe(true);
-    expect(progress.done).toBe(5);
+    expect(progress.done).toBe(3);
   });
 });

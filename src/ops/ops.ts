@@ -320,6 +320,14 @@ export class Ops {
     return invite;
   }
 
+  /** Sets a login for a team member: their email as the username and a password chosen for them. */
+  async setMemberPassword(staffId: string, password: string): Promise<void> {
+    const person = this.teamMate(staffId);
+    await this.accounts!.setPassword({ userId: person.id, name: person.name, email: person.email }, password);
+    await this.refreshMembers();
+    this.commit('auth.reset', `Mengatur username dan kata sandi ${person.name}.`, () => {});
+  }
+
   async setMemberAccess(staffId: string, enabled: boolean): Promise<void> {
     const person = this.teamMate(staffId);
     await this.accounts!.setAccess(person.id, enabled);
