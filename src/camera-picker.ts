@@ -28,8 +28,8 @@ export async function pickCamera(onPick: (source: CameraSource) => void): Promis
         name: 'url',
         label: 'Link kamera IP',
         value: current.kind === 'ip' ? current.url : '',
-        placeholder: 'http://192.168.1.20:1984/api/stream.mjpeg?src=booth1',
-        hint: 'Untuk kamera RTSP, jalankan go2rtc atau MediaMTX di sampingnya lalu tempel link MJPEG atau HLS darinya. Kamera atau bridge harus mengizinkan halaman ini (CORS).',
+        placeholder: 'rtsp://admin:sandi@192.168.1.20:554/stream1',
+        hint: 'Link RTSP (rtsp://user:sandi@IP:554/...), MJPEG atau HLS. RTSP diputar lewat server booth; kamera MJPEG atau HLS harus mengizinkan halaman ini (CORS).',
       },
       {
         name: 'format',

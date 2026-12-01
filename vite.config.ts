@@ -3,6 +3,8 @@ import { defineConfig } from 'vitest/config';
 import { handleCameraProxy } from './scripts/camera-proxy.mjs';
 // @ts-expect-error: the same.
 import { qrisHandler } from './scripts/qris-mutations.mjs';
+// @ts-expect-error: the same.
+import { handleRtspBridge } from './scripts/rtsp-bridge.mjs';
 
 const dataDir = process.env.PHOTO_DATA_DIR || '.photo-delivery';
 const handleQris = qrisHandler(`${dataDir}/qris.json`);
@@ -17,7 +19,7 @@ export default defineConfig(({ isSsrBuild }) => ({
         // The same /api as `pnpm serve`, loaded through Vite so server/ edits apply on reload.
         const api = process.env.DATABASE_URL ? server.ssrLoadModule('/server/entry.ts').then((entry) => entry.startApi(process.env.DATABASE_URL, dataDir)) : null;
         server.middlewares.use((req, res, next) => {
-          if (handleCameraProxy(req, res) || handleQris(req, res)) return;
+          if (handleCameraProxy(req, res) || handleRtspBridge(req, res) || handleQris(req, res)) return;
           if (!api) return next();
           void api.then((ready) => ready.handle(req, res, new URL(req.url ?? '/', 'http://localhost'))).then((handled) => !handled && next(), next);
         });

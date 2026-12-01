@@ -8092,3 +8092,46 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 .shell[data-view='photobooth'] .booth-flow {
   border-radius: 28px;
 }
+
+/* ---------- Portrait screens: a booth monitor turned on its side ---------- */
+/* The camera takes the top half at full width, and the steps sit under it in the rest of the
+   screen, scrolling inside their card when a step runs long. The page itself never scrolls. */
+@media (orientation: portrait) and (min-width: 700px) {
+  .stage-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    height: calc(100dvh - 150px);
+  }
+
+  .stage-card {
+    position: relative;
+    flex: none;
+  }
+
+  /* The camera's own shape is set inline from the video; here it fills the width instead. */
+  .stage {
+    width: 100%;
+    height: 50dvh;
+    max-height: none;
+    aspect-ratio: auto !important;
+  }
+
+  .stage > video,
+  .stage > canvas {
+    object-fit: cover;
+  }
+
+  .stage-layout .inspector {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+  }
+
+  /* With the full width, the layouts spread out instead of four to a row. */
+  .stage-layout .layout-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+}

@@ -2,8 +2,8 @@
 // camera by URL, or a DSLR's live view over the network. Every source ends up as a MediaStream, so
 // try-on and recording treat an IP camera exactly like a webcam.
 //
-// Browsers cannot open RTSP. An RTSP camera goes through a small bridge such as go2rtc or
-// MediaMTX, which serves it as MJPEG or as a video stream the browser plays.
+// Browsers cannot open RTSP, so an rtsp:// camera plays through the booth server's bridge
+// (scripts/rtsp-bridge.mjs), which serves it as MJPEG.
 
 import type { DslrLink } from './ops/model';
 import { dslrClient } from './dslr/protocol';
@@ -33,8 +33,16 @@ export function writeSource(source: CameraSource): void {
   }
 }
 
-/** HLS, MP4 and WebM links play in a video element; everything else is read as MJPEG. */
+const isRtsp = (url: string) => /^rtsps?:/i.test(url);
+
+/** The address the browser loads: an RTSP camera goes through the booth server's bridge. */
+export function playableUrl(url: string): string {
+  return isRtsp(url) ? `/api/rtsp?url=${encodeURIComponent(url)}` : url;
+}
+
+/** HLS, MP4 and WebM links play in a video element; RTSP and everything else is read as MJPEG. */
 export function guessFormat(url: string): 'mjpeg' | 'video' {
+  if (isRtsp(url)) return 'mjpeg';
   const path = url.split(/[?#]/)[0].toLowerCase();
   return /\.(m3u8|mp4|webm|mov)$/.test(path) ? 'video' : 'mjpeg';
 }
@@ -51,12 +59,9 @@ export function checkIpUrl(url: string): string {
   try {
     parsed = new URL(url.trim());
   } catch {
-    throw new Error('Tempel link lengkap, diawali http:// atau https://.');
+    throw new Error('Tempel link lengkap, diawali rtsp://, http:// atau https://.');
   }
-  if (parsed.protocol === 'rtsp:' || parsed.protocol === 'rtsps:') {
-    throw new Error('Browser tidak bisa membuka RTSP. Jalankan go2rtc atau MediaMTX di samping kamera, lalu tempel link MJPEG atau HLS darinya.');
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('Pakai link http:// atau https://.');
+  if (!['rtsp:', 'rtsps:', 'http:', 'https:'].includes(parsed.protocol)) throw new Error('Pakai link rtsp://, http:// atau https://.');
   return parsed.toString();
 }
 
@@ -185,7 +190,7 @@ async function openDslr(link: DslrLink): Promise<OpenedSource> {
 const PREFERRED = { width: { ideal: 1280 }, height: { ideal: 720 } };
 
 export async function openSource(source: CameraSource): Promise<OpenedSource> {
-  if (source.kind === 'ip') return openIp(source.url, source.format);
+  if (source.kind === 'ip') return openIp(playableUrl(source.url), source.format);
   if (source.kind === 'dslr') return openDslr(source.link);
   if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('Camera API unavailable', 'SecurityError');
   const video: MediaTrackConstraints =

@@ -384,6 +384,8 @@ function layoutTile(def: LayoutDef, active: boolean): HTMLButtonElement {
   // A wide 4R sheet fills the tile's width; a tall strip or portrait sheet fills its height.
   sheet.className = `layout-sheet${def.width > def.height ? ' layout-sheet--wide' : ''}`;
   sheet.style.aspectRatio = `${def.width} / ${def.height}`;
+  // A wide sheet fills the tile's width, up to the width that keeps it as tall as its slot.
+  if (def.width > def.height) sheet.style.maxWidth = `${Math.round((64 * def.width) / def.height)}px`;
   for (const cell of def.cells) {
     const window = document.createElement('i');
     Object.assign(window.style, {

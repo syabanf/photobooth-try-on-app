@@ -12,6 +12,7 @@ import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip } from 'node:zlib';
 import { fromBoothComputer } from './booth-only.mjs';
 import { handleCameraProxy } from './camera-proxy.mjs';
+import { handleRtspBridge } from './rtsp-bridge.mjs';
 import { qrisHandler } from './qris-mutations.mjs';
 
 const port = Number(process.env.PORT || 4173);
@@ -78,7 +79,7 @@ async function bytes(req, limit) {
 }
 
 async function serve(req, res) {
-  if (handleCameraProxy(req, res) || handleQris(req, res)) return;
+  if (handleCameraProxy(req, res) || handleRtspBridge(req, res) || handleQris(req, res)) return;
   const url = new URL(req.url || '/', 'http://localhost');
   if (api && (await api.handle(req, res, url))) return;
   if (url.pathname === '/connection-test' && req.method === 'GET') {

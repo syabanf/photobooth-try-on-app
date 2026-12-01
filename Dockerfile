@@ -22,7 +22,9 @@ ENV NODE_ENV=production \
     PHOTO_DATA_DIR=/data
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/dist-server ./dist-server
-COPY --from=build /app/scripts/serve.mjs /app/scripts/camera-proxy.mjs /app/scripts/qris-mutations.mjs /app/scripts/booth-only.mjs ./scripts/
+COPY --from=build /app/scripts/serve.mjs /app/scripts/camera-proxy.mjs /app/scripts/rtsp-bridge.mjs /app/scripts/qris-mutations.mjs /app/scripts/booth-only.mjs ./scripts/
+# ffmpeg turns RTSP cameras into MJPEG the browser can show (scripts/rtsp-bridge.mjs).
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /data && chown node:node /data
 USER node
 VOLUME /data

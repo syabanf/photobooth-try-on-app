@@ -3,7 +3,7 @@
 // USB, a webcam or IP stream, or the simulator), and for a webcam on this device pick it and check
 // the picture. CCTV: name, link, check. Below sit what is set up now, live.
 
-import { checkIpUrl, describeSource, guessFormat, listCameras, readSource, writeSource, type CameraSource } from '../../../camera-source';
+import { checkIpUrl, describeSource, guessFormat, listCameras, playableUrl, readSource, writeSource, type CameraSource } from '../../../camera-source';
 import { cameraSetupForm } from '../../../dslr/setup-dialog';
 import { icon, type IconName } from '../../../icons';
 import type { CctvCamera } from '../../model';
@@ -49,7 +49,7 @@ function streamView(url: string, format: 'mjpeg' | 'video', onState?: (ok: boole
     const image = el('img') as HTMLImageElement;
     image.addEventListener('load', () => onState?.(true), { once: true });
     image.addEventListener('error', () => onState?.(false), { once: true });
-    image.src = url;
+    image.src = playableUrl(url);
     image.alt = '';
     return image;
   }
@@ -57,7 +57,7 @@ function streamView(url: string, format: 'mjpeg' | 'video', onState?: (ok: boole
   Object.assign(video, { muted: true, autoplay: true, playsInline: true, loop: true });
   video.addEventListener('playing', () => onState?.(true), { once: true });
   video.addEventListener('error', () => onState?.(false), { once: true });
-  video.src = url;
+  video.src = playableUrl(url);
   return video;
 }
 
@@ -168,7 +168,7 @@ export function renderCameras({ ops, redraw }: PageContext): HTMLElement {
       return select;
     };
     const ipFields = () => [
-      field('Link stream', text(wizard.url, 'http://192.168.1.30:1984/api/stream.mjpeg?src=cam1', (value) => (wizard.url = value)), 'RTSP tidak bisa dibuka browser. Jalankan go2rtc atau MediaMTX di samping kamera lalu tempel link MJPEG atau HLS darinya.'),
+      field('Link stream', text(wizard.url, 'rtsp://admin:sandi@192.168.1.30:554/stream1', (value) => (wizard.url = value)), 'Link RTSP dari kamera atau CCTV (rtsp://user:sandi@IP:554/...), atau link MJPEG atau HLS. RTSP diputar lewat server booth.'),
       field('Jenis stream', options([['auto', 'Deteksi dari link'], ['mjpeg', 'MJPEG (motion JPEG)'], ['video', 'Video (HLS, MP4, WebM)']], wizard.format, (value) => (wizard.format = value as typeof wizard.format))),
     ];
     const checkedUrl = () => {
