@@ -254,9 +254,25 @@ Sejak itu semua penjualan tercatat atas nama orang tersebut, dan menu mengikuti 
 
 Layar-layar ini terbuka dalam keadaan terkunci. Staf membukanya lewat ikon gembok di pojok, dengan email dan kata sandi anggota tim yang aktif.
 
-Perangkat yang dipakai untuk TV atau kiosk perlu masuk ke aplikasi staf sekali. Setelah itu tautan layarnya bisa dibuka di perangkat tersebut.
+Layar TV, layar pelanggan, dan kiosk dibuka **tanpa login**: cukup buka tautannya di perangkat itu. Layar-layar ini hanya melihat data yang dibutuhkan, tanpa PIN, email, atau nomor HP staf dan tamu. TV dan layar pelanggan hanya menampilkan data, sedangkan kiosk hanya boleh menjual preset AI di booth-nya, membatalkan pesanannya sendiri, dan mencetak. Hanya dashboard staf yang butuh login.
 
 Jalankan browser TV dan kiosk dalam mode layar penuh, misalnya `chrome --kiosk`, supaya pengunjung tidak bisa menutup tab.
+
+### Perangkat khusus photobooth
+
+Komputer atau tablet di area photobooth bisa langsung membuka **Photobooth** layar penuh, **tanpa login** dan tanpa menu sistem. Photobooth hanya memakai kamera, galeri di perangkat itu, dan printernya, jadi tidak perlu akun. Perangkat staf tetap membuka sistem seperti biasa.
+
+Ada tiga cara menjadikan perangkat sebagai photobooth:
+
+- Di halaman **Masuk**, tekan **Buka photobooth** di bagian bawah.
+- Buka tautan `http://<IP-komputer-booth>:4173/#photobooth` di perangkat itu.
+- Dari sistem, buka **Photobooth**, lalu tekan **Mode photobooth saja** di kanan atas.
+
+Pilihan ini tersimpan di perangkat tersebut. Setelah dimuat ulang atau dinyalakan lagi, perangkat langsung kembali ke Photobooth. Menu dan tombol akun disembunyikan, jadi tamu hanya melihat kamera dan langkah photobooth.
+
+Untuk keluar, tekan **Kontrol staf** lalu masukkan email dan kata sandi anggota tim yang aktif. Perangkat kembali ke halaman Masuk, atau langsung ke sistem kalau browser itu masih menyimpan sesi. Kata sandi yang salah dihitung sama seperti saat masuk.
+
+Halaman **Booth** (sesi berbayar) tetap butuh login, karena halaman itu mencatat pesanan. Di perangkat yang terhubung ke booth, **Mode pelanggan** menyembunyikan menu, dan keluarnya juga dengan email serta kata sandi.
 
 ## 11. Backup dan pemulihan
 

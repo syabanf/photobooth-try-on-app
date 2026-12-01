@@ -154,8 +154,12 @@ export async function seed(db: Db, { reset = false, days = 30 } = {}): Promise<{
     return lines;
   };
 
-  for (let day = 0; day < days; day += 1) {
+  // The past days run whole; today runs up to the last half hour, with its shift still open.
+  const now = Date.now();
+  for (let day = 0; day <= days; day += 1) {
     const start = today - (days - day) * DAY;
+    const ongoing = day === days;
+    if (ongoing && now < start + 9.5 * HOUR) break;
     const weekend = [0, 6].includes(new Date(start + WIB).getUTCDay());
     const cashier = cashiers[day % 2];
     const operator = operators[day % 2];
@@ -168,7 +172,7 @@ export async function seed(db: Db, { reset = false, days = 30 } = {}): Promise<{
     const times = Array.from({ length: visits }, () => {
       const hour = rand() < 0.45 ? 13 + rand() * 3 : 9.25 + rand() * 11.5;
       return Math.round(start + hour * HOUR);
-    }).sort((a, b) => a - b);
+    }).filter((at) => !ongoing || at < now - 30 * 60_000).sort((a, b) => a - b);
 
     for (const at of times) {
       clock = at;
@@ -210,6 +214,8 @@ export async function seed(db: Db, { reset = false, days = 30 } = {}): Promise<{
         ops.endSession(started.id, rand() < 0.6, '');
       }
     }
+
+    if (ongoing) break;
 
     // The queue empties by closing: guests with a session code from the till are called in turn.
     clock = start + 20.75 * HOUR;

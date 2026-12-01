@@ -25,9 +25,7 @@ export default defineConfig(({ isSsrBuild }) => ({
     },
   ],
   optimizeDeps: { exclude: ['@mediapipe/tasks-vision'] },
-  // LiveKit (512 kB) is the largest chunk and loads only when someone starts Decart AI mode, so
-  // the warning stays quiet for it and still fires if an eagerly loaded chunk grows past it.
-  build: { chunkSizeWarningLimit: 520, copyPublicDir: !isSsrBuild },
+  build: { copyPublicDir: !isSsrBuild },
   // The server bundle carries its dependencies (pg), so the image needs no node_modules.
   ssr: isSsrBuild ? { noExternal: true, external: ['pg-native'] } : undefined,
   test: { include: ['src/**/*.test.ts', 'server/**/*.test.ts'], environment: 'node' },

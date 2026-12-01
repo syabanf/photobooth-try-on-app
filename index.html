@@ -66,10 +66,6 @@
             <button id="handToggle" type="button" class="btn btn-outline hand-toggle" aria-pressed="false">
               <i data-icon="hand"></i><span>Kontrol tangan</span>
             </button>
-            <div id="modes" class="pill-tabs" aria-label="Mode tampilan">
-              <button id="modeLocal" type="button" class="pill-tab is-active">Di perangkat</button>
-              <button id="modeAi" type="button" class="pill-tab"><i data-icon="sparkles"></i>Decart AI</button>
-            </div>
             <button id="accountButton" type="button" class="account-pill" aria-label="Akun">
               <span id="accountInitials" class="avatar"></span>
             </button>
@@ -141,7 +137,6 @@
               <div class="stage">
                 <video id="cam" autoplay muted playsinline></video>
                 <canvas id="overlay"></canvas>
-                <video id="remote" autoplay muted playsinline hidden></video>
               </div>
               <div id="boothHud" class="booth-hud" hidden>
                 <span id="boothShotLabel" class="hud-badge"></span>
@@ -197,32 +192,6 @@
                   </footer>
                 </section>
 
-                <section id="aiPanel" class="card" hidden>
-                  <header class="card-head">
-                    <div>
-                      <h2 class="card-title">Decart AI</h2>
-                      <p class="card-desc">Model di server menggambar ulang setiap frame dengan pakaian yang dipilih.</p>
-                    </div>
-                  </header>
-                  <div class="card-body">
-                    <div class="field-row">
-                      <input
-                        id="apiKey"
-                        class="input"
-                        type="password"
-                        placeholder="API key Decart"
-                        autocomplete="off"
-                        spellcheck="false"
-                      />
-                      <button id="aiConnect" type="button" class="btn btn-secondary">Hubungkan</button>
-                    </div>
-                    <p class="callout">
-                      <strong>Kamera dikirim ke Decart.</strong> Decart menagih per detik streaming, dan mode ini
-                      hanya mengganti pakaian. Key hanya disimpan di tab ini dan hilang saat tab ditutup.
-                    </p>
-                  </div>
-                </section>
-
                 <p class="tip">Angkat ✌️ untuk hitung mundur foto 3 detik. Foto masuk ke galeri.</p>
               </div>
 
@@ -261,24 +230,6 @@
                     </div>
 
                     <div class="step-panel" data-panel="1" hidden>
-                      <div id="bgModes" class="pill-tabs pill-tabs--full">
-                        <button type="button" class="pill-tab is-active" data-blend="swap">Ganti latar</button>
-                        <button type="button" class="pill-tab" data-blend="ai"><i data-icon="sparkles"></i>Paduan AI</button>
-                      </div>
-                      <div id="aiBlend" class="form-stack" hidden>
-                        <input
-                          id="boothApiKey"
-                          class="input"
-                          type="password"
-                          placeholder="API key Decart"
-                          autocomplete="off"
-                          spellcheck="false"
-                        />
-                        <p class="callout">
-                          <strong>Setiap foto dikirim ke Decart</strong> bersama latar yang dipilih, lalu kembali digambar ulang di
-                          adegan itu lengkap dengan cahaya dan bayangannya. Decart menagih per gambar, dan key hanya disimpan di tab ini.
-                        </p>
-                      </div>
                       <div id="bgTabs" class="pill-tabs pill-tabs--full">
                         <button type="button" class="pill-tab is-active" data-bg-tab="scenery">Pemandangan</button>
                         <button type="button" class="pill-tab" data-bg-tab="studio">Studio</button>

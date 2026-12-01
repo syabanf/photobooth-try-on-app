@@ -27,6 +27,8 @@ export interface ServerStoreOptions {
   onRoles(overrides: Partial<Record<Role, Permission[]>>): void;
   fetch?: typeof fetch;
   events?: (url: string) => EventSource;
+  /** A screen that runs without sign-in: it reads records with secrets taken out, and only the kiosk writes. */
+  display?: 'queue' | 'customer' | 'kiosk';
 }
 
 export type ServerStore = Required<KeyValueStore> & { status: ServerStatus; onStatus(listener: () => void): void };
@@ -35,6 +37,7 @@ type Job = { writes: readonly KeyWrite[]; meta?: BatchMeta };
 
 export async function openServerRecords(appVersion: string, options: ServerStoreOptions): Promise<ServerStore> {
   const request = options.fetch ?? fetch.bind(globalThis);
+  const query = options.display ? `?display=${options.display}` : '';
   const origin = uuid();
   const status: ServerStatus = { connected: true, savedAt: null, waiting: 0, version: null, error: null };
   const statusListeners = new Set<() => void>();
@@ -61,7 +64,7 @@ export async function openServerRecords(appVersion: string, options: ServerStore
   };
 
   async function load(): Promise<void> {
-    const response = await request('/api/records', { credentials: 'same-origin' });
+    const response = await request(`/api/records${query}`, { credentials: 'same-origin' });
     if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error ?? 'Server tidak memberikan data.');
     const body = (await response.json()) as { rev: string | null; entries: [string, string][] };
     confirmed = new Map(body.entries);
@@ -88,7 +91,7 @@ export async function openServerRecords(appVersion: string, options: ServerStore
         const job = queue[0];
         let response: Response;
         try {
-          response = await request('/api/records', {
+          response = await request(`/api/records${query}`, {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
@@ -119,7 +122,7 @@ export async function openServerRecords(appVersion: string, options: ServerStore
   }
 
   function listen(): void {
-    const source = (options.events ?? ((url) => new EventSource(url)))('/api/events');
+    const source = (options.events ?? ((url) => new EventSource(url)))(`/api/events${query}`);
     source.addEventListener('hello', (event) => {
       const hello = JSON.parse((event as MessageEvent).data) as { version: string; rev: string | null };
       status.version = hello.version;

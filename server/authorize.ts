@@ -31,7 +31,8 @@ export function parseKey(prefix: string, key: string): ParsedKey | null {
 }
 
 export interface Actor {
-  id: string;
+  /** Null for the kiosk, which acts for nobody. */
+  id: string | null;
   permissions: ReadonlySet<Permission>;
 }
 

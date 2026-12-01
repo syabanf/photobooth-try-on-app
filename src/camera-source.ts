@@ -1,6 +1,6 @@
 // Where this device's picture comes from: a USB or built-in camera picked by name, an IP
-// camera by URL, or a DSLR's live view over the network. Every source ends up as a MediaStream, so try-on, recording and Decart treat an
-// IP camera exactly like a webcam.
+// camera by URL, or a DSLR's live view over the network. Every source ends up as a MediaStream, so
+// try-on and recording treat an IP camera exactly like a webcam.
 //
 // Browsers cannot open RTSP. An RTSP camera goes through a small bridge such as go2rtc or
 // MediaMTX, which serves it as MJPEG or as a video stream the browser plays.

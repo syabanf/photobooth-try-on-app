@@ -30,6 +30,8 @@
   --accent-soft: #e3ece7;
   --cream: #e6deb0;
   --cream-soft: #f4efd9;
+  /* Dusun Bambu's poster yellow, for guest screens only and only on dark green (9:1 on --ink). */
+  --gold: #f2c94c;
   --info: #2563eb;
   --info-soft: #e8effd;
 
@@ -7092,4 +7094,179 @@ body.display-mode {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* ---------- Dusun Bambu photography on the screens guests see ---------- */
+/* Photos from dusunbambu.id under a dark green wash, so white and gold text stay readable. */
+.auth-hero {
+  background:
+    linear-gradient(180deg, rgb(16 38 31 / 0.55) 0%, rgb(16 38 31 / 0.82) 55%, rgb(16 38 31 / 0.96) 100%),
+    url('/brand/kabin.jpg') center 30% / cover,
+    var(--ink);
+}
+
+.tv-now {
+  background:
+    linear-gradient(120deg, rgb(16 38 31 / 0.94) 0%, rgb(16 38 31 / 0.78) 60%, rgb(16 38 31 / 0.55) 100%),
+    url('/brand/latar-sarang.jpg') center / cover,
+    var(--brand-ink);
+}
+
+.tv-now-number {
+  color: var(--gold);
+}
+
+.tv-now-idle,
+.tv-kicker {
+  text-transform: uppercase;
+}
+
+.display--checkin {
+  --brand-ink: #fff;
+  background:
+    linear-gradient(180deg, rgb(16 38 31 / 0.6) 0%, rgb(16 38 31 / 0.9) 70%, rgb(16 38 31 / 0.97) 100%),
+    url('/brand/kabin.jpg') center 30% / cover,
+    var(--ink);
+  color: #fff;
+}
+
+.display--checkin .display-queue {
+  color: var(--gold);
+}
+
+.display--checkin .display-hero {
+  text-transform: uppercase;
+}
+
+.display--checkin .display-label {
+  opacity: 0.85;
+}
+
+.display--checkin .display-period {
+  color: var(--gold);
+}
+
+/* ---------- Photobooth: Dusun Bambu forest green (docs/design/photobooth-referensi.md) ---------- */
+/* The guest-facing page trades the cream canvas for forest green: ferns and bamboo in the corners,
+   gold for the one thing to press, and bamboo poles drawn around the camera. The menu keeps the
+   staff palette. */
+body:has(.shell[data-view='photobooth']) {
+  background: #0c1f19;
+}
+
+.shell[data-view='photobooth'] .workspace {
+  --surface: #10261f;
+  --surface-2: #1a352c;
+  --card: #1e3a32;
+  --border: #2d4b41;
+  --foreground: #f4f1e6;
+  --body: #dbe5df;
+  --muted: #a9bcb3;
+  --silver: #6f8a7f;
+  --accent: var(--gold);
+  --accent-strong: #e5b93a;
+  --accent-soft: rgb(242 201 76 / 0.16);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.25), 0 14px 32px -18px rgb(0 0 0 / 0.6);
+  --shadow-glow: 0 10px 24px -10px rgb(242 201 76 / 0.45);
+  color-scheme: dark;
+  color: var(--foreground);
+  border-radius: var(--radius-hero);
+  /* Fern fronds and bamboo canes rising from both bottom corners, a shade lighter than the green. */
+  background:
+    url('/brand/pakis-kiri-bawah.svg') left bottom / auto min(46vh, 420px) no-repeat,
+    url('/brand/pakis-kanan-bawah.svg') right bottom / auto min(56vh, 520px) no-repeat,
+    #10261f;
+}
+
+.shell[data-view='photobooth'] .topbar {
+  padding-inline: 12px;
+}
+
+/* Gold is the button to press; its text stays dark green (9:1). */
+.shell[data-view='photobooth'] .btn-primary,
+.shell[data-view='photobooth'] .pill-tab.is-active,
+.shell[data-view='photobooth'] .step.is-active {
+  background: var(--gold);
+  color: var(--ink);
+}
+
+.shell[data-view='photobooth'] .btn-primary:hover {
+  background: var(--accent-strong);
+}
+
+.shell[data-view='photobooth'] .step.is-active .step-num {
+  background: rgb(16 38 31 / 0.15);
+  color: var(--ink);
+}
+
+.shell[data-view='photobooth'] .btn-outline {
+  background: transparent;
+  border-color: rgb(255 255 255 / 0.28);
+  color: var(--foreground);
+}
+
+.shell[data-view='photobooth'] .layout-tile.is-active,
+.shell[data-view='photobooth'] .bg-tile.is-active {
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+
+.shell[data-view='photobooth'] .layout-tile.is-active .layout-diagram {
+  background: var(--ink);
+}
+
+.shell[data-view='photobooth'] .swatch.is-active {
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.2), 0 0 0 3px var(--card), 0 0 0 5px var(--gold);
+}
+
+.shell[data-view='photobooth'] .input {
+  background: var(--surface-2);
+  color: var(--foreground);
+}
+
+/* Bamboo poles inside the camera frame, as in the reference: thin stalks with their nodes. */
+.shell[data-view='photobooth'] .stage-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='170'%3E%3Cg stroke='%23ffffff' stroke-opacity='.22' stroke-width='1.5' fill='none'%3E%3Cpath d='M18 0v170M52 0v170'/%3E%3Cpath d='M18 58h12M52 126h12'/%3E%3C/g%3E%3C/svg%3E") left top / 72px 170px repeat-y,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='170'%3E%3Cg stroke='%23ffffff' stroke-opacity='.22' stroke-width='1.5' fill='none'%3E%3Cpath d='M20 0v170M54 0v170'/%3E%3Cpath d='M54 40h-12M20 110h-12'/%3E%3C/g%3E%3C/svg%3E") right top / 72px 170px repeat-y;
+}
+
+/* The step forward is gold too, like Ambil foto in the reference. */
+.shell[data-view='photobooth'] .btn-secondary {
+  background: var(--gold);
+  color: var(--ink);
+}
+
+.shell[data-view='photobooth'] .sheet-float {
+  background: rgb(16 38 31 / 0.88);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), var(--shadow-float);
+}
+
+.shell[data-view='photobooth'] .sheet-float-label {
+  color: var(--gold);
+}
+
+/* The countdown sits in a gold ring, as in the reference. */
+.shell[data-view='photobooth'] .booth-countdown::before {
+  content: '';
+  position: absolute;
+  width: clamp(150px, 24vw, 260px);
+  aspect-ratio: 1;
+  border: 5px solid var(--gold);
+  border-radius: 50%;
+  background: rgb(16 38 31 / 0.72);
+}
+
+.shell[data-view='photobooth'] .booth-countdown {
+  isolation: isolate;
+}
+
+.shell[data-view='photobooth'] .booth-countdown::before {
+  z-index: -1;
 }

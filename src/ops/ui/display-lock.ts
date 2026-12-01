@@ -6,6 +6,8 @@
 
 import { formDialog } from '../../dialogs';
 import { icon } from '../../icons';
+import type { AccountBackend } from '../../account/backend';
+import type { Staff } from '../model';
 import type { Ops } from '../ops';
 import { el } from './kit';
 
@@ -53,6 +55,34 @@ export function enforceDisplayLock(): void {
   window.addEventListener('popstate', restore);
 }
 
+/**
+ * Asks for an active team member's email and password before `onConfirmed` runs. Wrong passwords
+ * count toward the same lock as sign-in, and the Sign-in log records each unlock.
+ */
+export function askStaff(
+  team: { accounts: AccountBackend | null; accountId: string; staff?: readonly Staff[] },
+  text: { title: string; submitLabel: string; description?: string },
+  onConfirmed: () => void,
+): void {
+  formDialog({
+    title: text.title,
+    description: text.description ?? 'Khusus petugas. Masuk dengan email dan kata sandi akun tim Anda.',
+    submitLabel: text.submitLabel,
+    fields: [
+      { name: 'email', label: 'Email', value: '', type: 'email' },
+      { name: 'password', label: 'Kata sandi', value: '', type: 'password' },
+    ],
+    async submit(values) {
+      if (!team.accounts) throw new Error('Akun tidak tersedia di layar ini.');
+      const member = await team.accounts.confirmMember(team.accountId, String(values.email), String(values.password));
+      // Signed in, the staff list also turns away people taken off the team since their last sign-in.
+      const person = team.staff?.find((entry) => entry.id === member.userId);
+      if (team.staff && (person ? !person.active : !member.userId.startsWith('owner-'))) throw new Error(`${member.name} tidak aktif di tim ini.`);
+      onConfirmed();
+    },
+  });
+}
+
 /** The lock button in the corner of a display, and the sign-in that unlocks it. */
 export function mountLockControl(ops: Ops, host: HTMLElement): void {
   const bar = el('div', 'display-lock');
@@ -82,25 +112,11 @@ export function mountLockControl(ops: Ops, host: HTMLElement): void {
     bar.append(lock, leave);
   };
 
-  function unlock(): void {
-    formDialog({
-      title: 'Buka kunci layar',
-      description: 'Khusus petugas. Masuk dengan email dan kata sandi akun tim Anda.',
-      submitLabel: 'Buka kunci',
-      fields: [
-        { name: 'email', label: 'Email', value: '', type: 'email' },
-        { name: 'password', label: 'Kata sandi', value: '', type: 'password' },
-      ],
-      async submit(values) {
-        if (!ops.accounts) throw new Error('Akun tidak tersedia di layar ini.');
-        const member = await ops.accounts.confirmMember(ops.account.id, String(values.email), String(values.password));
-        const person = ops.state.staff.find((entry) => entry.id === member.userId);
-        if (person ? !person.active : !member.userId.startsWith('owner-')) throw new Error(`${member.name} tidak aktif di tim ini.`);
-        write(null);
-        draw();
-      },
+  const unlock = () =>
+    askStaff({ accounts: ops.accounts, accountId: ops.account.id, staff: ops.state.staff }, { title: 'Buka kunci layar', submitLabel: 'Buka kunci' }, () => {
+      write(null);
+      draw();
     });
-  }
 
   draw();
 }

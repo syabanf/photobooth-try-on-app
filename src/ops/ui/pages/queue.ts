@@ -142,10 +142,7 @@ function ticketDialog(ticket: Ticket): void {
   openDialog({ title: `Tiket ${ticket.number}`, body: [body], footer: [open, done] });
 }
 
-/**
- * Opens the kiosk in its own tab for one booth. The tab inherits this tab's Decart key, so the
- * kiosk can make AI prints; without one it prints the filled template.
- */
+/** Opens the kiosk in its own tab for one booth; it prints the template filled with the party's faces. */
 function openKiosk(ops: PageContext['ops']): void {
   const open = (boothId: string) => {
     window.open(`${location.pathname}#display=kiosk&booth=${encodeURIComponent(boothId)}&lock=1`, 'vto-kiosk');

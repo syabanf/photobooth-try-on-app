@@ -91,12 +91,21 @@ function scenery(id: string, label: string, path: string): Background {
   return { id, label, kind: 'image', src: commons(path, 1280), thumb: commons(path, 330) };
 }
 
+/** Dusun Bambu's own photos (dusunbambu.id), served from public/brand. */
+function venue(id: string, label: string, name: string): Background {
+  const base = `${import.meta.env.BASE_URL}brand/${name}`;
+  return { id, label, kind: 'image', src: `${base}.jpg`, thumb: `${base}-kecil.jpg` };
+}
+
 /**
- * Scenery photos from Wikimedia Commons, each released as CC0 or public domain, so they need no
+ * Dusun Bambu's places first, then scenery photos from Wikimedia Commons, each released as CC0 or public domain, so they need no
  * permission or credit. Commons serves them with open CORS headers, which keeps captured frames
  * exportable. File pages: commons.wikimedia.org/wiki/File:<name>.
  */
 export const SCENERY: readonly Background[] = [
+  venue('dusun-kabin', 'Kabin bambu', 'latar-kabin'),
+  venue('dusun-sarang', 'Rumah sarang', 'latar-sarang'),
+  venue('dusun-api', 'Tari api', 'latar-tari-api'),
   scenery('beach', 'Pantai', '4/4a/Serene_Tropical_Beach_with_Lush_Greenery.jpg'),
   scenery('rice', 'Sawah', 'a/ac/Nagari_tuo_pariangan_desa_terindah_di_dunia.jpg'),
   scenery('forest', 'Hutan', '7/75/Forest_Away_Path.jpg'),

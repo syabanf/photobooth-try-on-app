@@ -21,18 +21,15 @@ import { detectPose, getPoseLandmarker } from './tracking/pose';
 import { getSegmenter, segmentForVideo, type SegmentMask } from './tracking/segmenter';
 import { nextTimestamp } from './tracking/vision';
 import { COMMONS_HATS, loadStoreCatalog } from './store-catalog';
-import { CAMERA_VIEWS, isOpsView, mountUi, type Mode, type StatusKind, type View } from './ui';
+import { CAMERA_VIEWS, isOpsView, mountUi, type StatusKind, type View } from './ui';
 import { mountBoothPanel } from './booth-panel';
-import { NO_BACKGROUND, drawBackdrop, type Background } from './backgrounds';
+import { NO_BACKGROUND, type Background } from './backgrounds';
 import { BackgroundLayer } from './render/background-layer';
-import { StickerLayer, drawStickers, type PlacedSticker } from './stickers';
-import { coverCrop } from './fit';
+import { StickerLayer, drawStickers } from './stickers';
 import { countByPoint, saveShot } from './gallery';
 import { mountGalleryView, type GalleryFilter } from './gallery-view';
 import { mountShareDialog } from './share-dialog';
 import { composeBooth, runBoothSession, shotsFor } from './photobooth';
-import { readStoredKey, storeKey } from './decart-key';
-import type { RealTimeClient } from '@decartai/sdk';
 import { browserStore, createLocalBackend, type AccountBackend } from './account/backend';
 import { createServerBackend, hasServer } from './account/server-backend';
 import { useBlobServer } from './ops/blobs';
@@ -52,7 +49,7 @@ import { mayOpen, mountOpsRouter, type OpsRouter } from './ops/ui/router';
 import { mountSessionPanel } from './ops/ui/session-panel';
 import { renderToday } from './ops/ui/today';
 import { notice } from './ops/ui/kit';
-import { confirmDialog } from './dialogs';
+import { askStaff } from './ops/ui/display-lock';
 
 /**
  * Sample products from dummyjson.com and hats from Wikimedia fill the try-on rail in development.
@@ -61,8 +58,6 @@ import { confirmDialog } from './dialogs';
  */
 const DEMO_CATALOG = import.meta.env.DEV || import.meta.env.VITE_DEMO_CATALOG === '1';
 
-/** The Decart SDK (and LiveKit behind it) loads the first time someone uses AI mode or an AI blend. */
-const decartSdk = () => import('./decart');
 
 /** One Euro settings for landmarks in pixels: steady while the wearer holds still, quick to follow a turn. */
 const TRACK_FILTER = { minCutoff: 1.2, beta: 0.01 };
@@ -95,12 +90,11 @@ const frameFilters: Record<RigidCategory, OneEuroFilter> = {
 const garmentFilter = new OneEuroFilter(TRACK_FILTER);
 
 const video = document.querySelector<HTMLVideoElement>('#cam')!;
-const remoteVideo = document.querySelector<HTMLVideoElement>('#remote')!;
 const overlay = new Overlay(document.querySelector<HTMLCanvasElement>('#overlay')!);
 const garmentLayer = new GarmentLayer();
 const handCursor = new HandCursor();
 const backgroundLayer = new BackgroundLayer();
-const stickers = new StickerLayer(document.querySelector<HTMLElement>('.stage-card')!, () => visibleVideo());
+const stickers = new StickerLayer(document.querySelector<HTMLElement>('.stage-card')!, () => video);
 /** ✌️ in Try on: a 3 second countdown, then one snapshot. */
 const snapTrigger = new CaptureTrigger({ gestures: ['Victory'], holdFrames: 8, countdownMs: 3000, cooldownMs: 3000 });
 /** ✌️ in Photobooth: start at once, since every shot already has its own countdown. */
@@ -131,10 +125,8 @@ const state = {
   status: '',
   /** Last message the render loop wrote, so it only overwrites its own text. */
   loopStatus: null as string | null,
-  mode: 'local' as Mode,
   /** The index-and-thumb cursor, for working the app from a step back. */
   handControl: false,
-  decart: null as RealTimeClient | null,
   view: 'tryon' as View,
   background: NO_BACKGROUND,
   /** A backdrop tile under the mouse, shown instead of the chosen one until the pointer leaves. */
@@ -175,8 +167,6 @@ const ui = mountUi(document.body, {
     // The booth flow has its own start button; the accent button leaves it alone mid-session.
     else if (state.view !== 'session') showView('tryon');
   },
-  onMode: switchMode,
-  onConnectAi: connectAi,
   onHandControl() {
     state.handControl = !state.handControl;
     ui.setHandControl(state.handControl);
@@ -233,7 +223,7 @@ let dashboard: DashboardView | null = null;
 
 /** The camera is on screen and drawn here: try-on overlays, backdrops and tracking apply. */
 function onDevice(): boolean {
-  return state.mode === 'local' && CAMERA_VIEWS.includes(state.view);
+  return CAMERA_VIEWS.includes(state.view);
 }
 
 /** The loop runs while the camera is drawn here, or anywhere while the hand drives the cursor. */
@@ -256,8 +246,8 @@ function showView(view: View): void {
     setStatus('Selesaikan sesi booth ini sebelum pindah.', 'warn');
     return;
   }
-  if (customerMode && state.view === 'session' && view !== 'session') {
-    setStatus('Buka Kontrol staf untuk keluar dari booth.', 'warn');
+  if (customerMode && CUSTOMER_VIEWS.includes(state.view) && view !== state.view) {
+    setStatus('Buka Kontrol staf untuk keluar dari layar ini.', 'warn');
     return;
   }
   state.view = view;
@@ -293,29 +283,21 @@ function showView(view: View): void {
   syncLoop();
 }
 
-/** The video on screen: Decart's generated stream once it arrives, otherwise the camera. */
-function visibleVideo(): HTMLVideoElement {
-  return state.mode === 'ai' && !remoteVideo.hidden ? remoteVideo : video;
-}
-
 const stageEl = document.querySelector<HTMLElement>('.stage')!;
 
 /** Shapes the stage like the video on screen, so no height goes to letterbox bars. */
 function fitStage(): void {
-  const source = visibleVideo();
+  const source = video;
   if (source.videoWidth && source.videoHeight) {
     stageEl.style.aspectRatio = `${source.videoWidth} / ${source.videoHeight}`;
   }
 }
-for (const element of [video, remoteVideo]) {
-  element.addEventListener('loadedmetadata', fitStage);
-  element.addEventListener('resize', fitStage);
-}
+video.addEventListener('loadedmetadata', fitStage);
+video.addEventListener('resize', fitStage);
 
 /** What the viewer sees right now, including the garment. */
 function currentFrame(): HTMLCanvasElement {
-  const source = visibleVideo();
-  return captureFrame(source, source === video ? overlay.canvas : null);
+  return captureFrame(video, overlay.canvas);
 }
 
 /** A photobooth shot: the frame plus the stickers placed on it. */
@@ -323,34 +305,6 @@ function boothFrame(): HTMLCanvasElement {
   const frame = currentFrame();
   drawStickers(frame, stickers.list());
   return frame;
-}
-
-/** The backdrop as a still at camera size, for Decart's reference; null for blur, which has no picture. */
-async function scenePicture(background: Background): Promise<Blob | null> {
-  if (background.kind === 'blur') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  drawBackdrop(canvas.getContext('2d')!, background, canvas.width, canvas.height);
-  return canvasToBlob(canvas, 'image/jpeg', 0.9);
-}
-
-/** Has Decart redraw one shot in the scene, fits the result back to the shot's size, then adds the stickers. */
-async function blendShot(
-  shot: HTMLCanvasElement,
-  placed: readonly PlacedSticker[],
-  apiKey: string,
-  scene: Promise<Blob | null>,
-): Promise<HTMLCanvasElement> {
-  const { blendIntoScene } = await decartSdk();
-  const blended = await createImageBitmap(await blendIntoScene(apiKey, await canvasToBlob(shot, 'image/jpeg', 0.92), await scene));
-  const out = document.createElement('canvas');
-  out.width = shot.width;
-  out.height = shot.height;
-  const crop = coverCrop(blended.width, blended.height, out.height / out.width);
-  out.getContext('2d')!.drawImage(blended, crop.x, crop.y, crop.w, crop.h, 0, 0, out.width, out.height);
-  drawStickers(out, placed);
-  return out;
 }
 
 function shownBackground(): Background {
@@ -365,7 +319,7 @@ function backgroundActive(): boolean {
 /** Redraws the sheet preview from the live camera: what Start would print right now. */
 async function refreshPreview(): Promise<void> {
   if (state.view !== 'photobooth' || state.booth.running || state.previewBusy) return;
-  if (!state.cameraLive || visibleVideo().videoWidth === 0) {
+  if (!state.cameraLive || video.videoWidth === 0) {
     booth.showPreview(null);
     return;
   }
@@ -395,19 +349,7 @@ async function startPhotobooth(): Promise<void> {
     return;
   }
   const settings = booth.settings();
-  const blend = settings.blend === 'ai';
-  if (blend && state.background.kind === 'none') {
-    setStatus('Pilih latar untuk paduan AI.', 'warn');
-    return;
-  }
-  if (blend && !settings.apiKey) {
-    setStatus('Tempel API key Decart untuk paduan AI.', 'warn');
-    return;
-  }
   const total = shotsFor(settings.layout);
-  // Each blend starts as soon as its shot is taken, so Decart works through the next countdown.
-  const scene = blend ? scenePicture(state.background) : Promise.resolve(null);
-  const blends: Promise<HTMLCanvasElement>[] = [];
   state.booth.running = true;
   state.booth.cancelled = false;
   booth.setRunning(true);
@@ -416,30 +358,17 @@ async function startPhotobooth(): Promise<void> {
 
   try {
     const shots = await runBoothSession(total, settings.seconds, {
-      // The blend adds the stickers after Decart, so the model never redraws them.
-      capture: blend ? currentFrame : boothFrame,
+      capture: boothFrame,
       countdown: (seconds) => booth.countdown(seconds),
       flash: () => booth.flash(),
-      shot: (index, _total, frame) => {
-        booth.progress(index + 1, total);
-        if (!blend) return;
-        const pending = blendShot(frame, [...stickers.list()], settings.apiKey, scene);
-        // Handled by Promise.all below; this stops a failure during the run, or after a cancel, going unhandled.
-        pending.catch(() => {});
-        blends.push(pending);
-      },
+      shot: (index) => booth.progress(index + 1, total),
       cancelled: () => state.booth.cancelled,
     });
     if (!shots) {
       setStatus('Photobooth dibatalkan.', 'info');
       return;
     }
-    if (blend) {
-      booth.working('Memadukan dengan AI…');
-      setStatus(`Decart sedang memadukan ${total} foto ke latar…`, 'info');
-    }
-    const final = blend ? await Promise.all(blends) : shots;
-    const sheet = await composeBooth(final, settings.layout, settings.frame, settings.caption, new Date());
+    const sheet = await composeBooth(shots, settings.layout, settings.frame, settings.caption, new Date());
     const blob = await canvasToBlob(sheet);
     await saveShot(blob, 'photobooth', devicePoint(), settings.layout);
     booth.setResult(blob);
@@ -447,71 +376,12 @@ async function startPhotobooth(): Promise<void> {
     setStatus('Lembar foto tersimpan di galeri.', 'ok');
   } catch (e) {
     console.error(e);
-    // The Decart SDK rejects with plain { code, message } objects rather than Errors.
-    const reason = (e as { message?: string } | null)?.message ?? String(e);
-    setStatus(blend ? `Paduan AI gagal: ${reason}` : 'Photobooth gagal.', 'error');
+    setStatus('Photobooth gagal.', 'error');
   } finally {
     state.booth.running = false;
     state.booth.armed = false;
     booth.setRunning(false);
     booth.hideHud();
-  }
-}
-
-/** Swaps between the on-device overlay and the generated stream coming back from Decart. */
-function switchMode(mode: Mode): void {
-  if (state.mode === mode) return;
-  state.mode = mode;
-  ui.setMode(mode);
-
-  if (mode === 'local') {
-    state.decart?.disconnect();
-    state.decart = null;
-    remoteVideo.hidden = true;
-    remoteVideo.srcObject = null;
-    video.hidden = false;
-    overlay.canvas.hidden = false;
-    syncLoop();
-    setStatus('Siap', 'ok');
-    return;
-  }
-
-  overlay.clear();
-  syncLoop();
-  setStatus('Tempel API key Decart, lalu tekan Hubungkan.');
-}
-
-async function connectAi(apiKey: string): Promise<void> {
-  if (!apiKey) {
-    setStatus('Mode ini butuh API key Decart.', 'warn');
-    return;
-  }
-  const stream = video.srcObject as MediaStream | null;
-  if (!stream) {
-    setStatus('Nyalakan kamera dulu.', 'warn');
-    return;
-  }
-
-  storeKey(apiKey);
-  setStatus('Menghubungkan ke Decart…');
-  try {
-    const { connect: connectDecart, wearGarment } = await decartSdk();
-    state.decart = await connectDecart(apiKey, stream, {
-      onRemoteStream(remote) {
-        remoteVideo.srcObject = remote;
-        remoteVideo.hidden = false;
-        video.hidden = true;
-        overlay.canvas.hidden = true;
-        setStatus('Streaming ke Decart. Ditagih per detik.', 'ok');
-      },
-      onClosed: (reason) => setStatus(`Decart: ${reason}`, 'warn', true),
-      onError: (message) => setStatus(`Decart: ${message}`, 'error'),
-    });
-    const worn = state.worn.clothing;
-    if (worn) await wearGarment(state.decart, worn);
-  } catch (e) {
-    console.error(e);
-    setStatus(e instanceof Error ? `Decart: ${e.message}` : 'Decart tidak bisa dihubungi.', 'error', true);
   }
 }
 
@@ -573,21 +443,6 @@ async function wear(item: CatalogItem): Promise<void> {
 }
 
 function toggleItem(item: CatalogItem): void {
-  if (state.mode === 'ai') {
-    if (item.category !== 'clothing') {
-      setStatus('Decart AI hanya mengganti pakaian.', 'warn');
-      return;
-    }
-    state.worn.clothing = item;
-    refreshUi();
-    const client = state.decart;
-    if (client) {
-      decartSdk()
-        .then(({ wearGarment }) => wearGarment(client, item))
-        .catch((e) => setStatus(`Decart: ${e.message}`, 'error'));
-    }
-    return;
-  }
   if (state.worn[item.category]?.id === item.id) takeOff(item.category);
   else void wear(item);
 }
@@ -889,52 +744,109 @@ async function boot(): Promise<void> {
 }
 
 refreshUi();
-ui.setMode('local');
 ui.setView('tryon');
 stickers.setVisible(false);
 /** The preview follows the live camera, backdrop and stickers, so it refreshes on a slow beat too. */
 setInterval(() => void refreshPreview(), 1000);
-ui.setAiKey(readStoredKey());
 void loadStoreItems();
 
 /** The booth business layer, set up once someone signs in. */
 let business: { ops: Ops; router: OpsRouter; session: ReturnType<typeof mountSessionPanel>; presets: ReturnType<typeof mountPresetPanel>; gate: ReturnType<typeof mountGatePanel> } | null = null;
+/**
+ * Screens a device can be handed to guests on: the menus and staff controls hide, and only a team
+ * member's email and password bring them back. The booth flow needs the device linked to a booth;
+ * the photobooth runs on any device.
+ */
+const CUSTOMER_VIEWS: View[] = ['session', 'photobooth'];
 let customerMode = false;
 let staffExitAuthorized = false;
 const boothModeToggle = document.querySelector<HTMLButtonElement>('#boothModeToggle')!;
 
+/**
+ * What this device opens on: the system with its menus, or the photobooth alone. A photobooth
+ * device opens with no sign-in, since the photobooth needs only the camera, this device's gallery
+ * and its printer. Set from the photobooth page or a `#photobooth` link, and kept on this device.
+ */
+const PHOTOBOOTH_DEVICE = 'vto:photobooth-device';
+function photoboothOnly(): boolean {
+  try {
+    return localStorage.getItem(PHOTOBOOTH_DEVICE) === '1';
+  } catch {
+    return false;
+  }
+}
+function setPhotoboothOnly(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(PHOTOBOOTH_DEVICE, '1');
+    else localStorage.removeItem(PHOTOBOOTH_DEVICE);
+  } catch {
+    // No storage: the mode lasts until the page reloads.
+  }
+}
+/** Dusun Bambu, read without a session, so staff can unlock a photobooth device. */
+let photoboothAccountId = '';
+
+/** A photobooth device: the camera and the photobooth steps, no sign-in and no menus. */
+async function openPhotoboothDevice(): Promise<void> {
+  photoboothAccountId = (await backend.business())?.id ?? '';
+  document.querySelector<HTMLElement>('.shell')!.hidden = false;
+  customerMode = true;
+  showView('photobooth');
+  void gallery.refresh();
+}
+
 function updateCustomerShell(): void {
-  const atBooth = state.view === 'session' && !!sites?.devicePointId();
+  const atBooth = (state.view === 'session' && !!sites?.devicePointId()) || state.view === 'photobooth';
   document.querySelector('.shell')!.classList.toggle('booth-customer-mode', atBooth && customerMode);
   boothModeToggle.hidden = !atBooth;
-  boothModeToggle.textContent = customerMode ? 'Kontrol staf' : 'Mode pelanggan';
+  boothModeToggle.textContent = customerMode ? 'Kontrol staf' : state.view === 'photobooth' ? 'Mode photobooth saja' : 'Mode pelanggan';
 }
 
 boothModeToggle.addEventListener('click', () => {
-  if (customerMode) {
-    if (business?.session.step() === 'shoot') {
-      setStatus('Tunggu pemotretan selesai sebelum membuka kontrol staf.', 'warn');
+  if (!customerMode) {
+    // The photobooth device runs signed out, so it starts over from its own entry.
+    if (state.view === 'photobooth') {
+      setPhotoboothOnly(true);
+      location.reload();
       return;
     }
-    const inSession = business?.session.step() !== 'mode';
-    confirmDialog({
-      title: 'Buka kontrol staf?',
-      message: inSession ? 'Sesi yang berjalan tetap tersimpan agar staf bisa melanjutkannya.' : 'Layar pelanggan ditutup dan menu staf dibuka.',
-      confirmLabel: 'Buka kontrol staf',
-      async run() {
-        customerMode = false;
-        staffExitAuthorized = true;
-        try {
-          showView('dashboard');
-        } finally {
-          staffExitAuthorized = false;
-        }
-      },
-    });
-  } else {
     customerMode = true;
     updateCustomerShell();
+    return;
   }
+  if (business?.session.step() === 'shoot' || state.booth.running) {
+    setStatus('Tunggu pemotretan selesai sebelum membuka kontrol staf.', 'warn');
+    return;
+  }
+  const inSession = state.view === 'session' && business?.session.step() !== 'mode';
+  const team = business
+    ? { accounts: business.ops.accounts, accountId: business.ops.account.id, staff: business.ops.state.staff }
+    : { accounts: backend, accountId: photoboothAccountId };
+  askStaff(
+    team,
+    {
+      title: 'Buka kontrol staf',
+      description: inSession
+        ? 'Khusus petugas. Sesi yang berjalan tetap tersimpan agar staf bisa melanjutkannya.'
+        : 'Khusus petugas. Perangkat ini kembali membuka sistem dengan menu staf.',
+      submitLabel: 'Buka kontrol staf',
+    },
+    () => {
+      if (!business) {
+        // Back to the sign-in screen, or the system if this browser still has a session.
+        setPhotoboothOnly(false);
+        location.reload();
+        return;
+      }
+      customerMode = false;
+      staffExitAuthorized = true;
+      try {
+        showView('dashboard');
+      } finally {
+        staffExitAuthorized = false;
+      }
+    },
+  );
 });
 /** Where each role starts its day: the cashier at the till, the operator at the booth. */
 function homeView(ops: Ops): View {
@@ -1038,6 +950,12 @@ async function startBusiness(account: Account): Promise<Ops> {
 async function start(): Promise<void> {
   onServer = await hasServer();
   backend = onServer ? createServerBackend() : createLocalBackend(browserStore());
+  // A `#photobooth` link turns this device into a photobooth, which opens with no sign-in.
+  if (location.hash === '#photobooth') {
+    setPhotoboothOnly(true);
+    history.replaceState(null, '', location.pathname);
+  }
+  if (photoboothOnly()) return openPhotoboothDevice();
   const session = await signedIn(backend);
   const { account } = session;
   document.querySelector<HTMLElement>('.shell')!.hidden = false;

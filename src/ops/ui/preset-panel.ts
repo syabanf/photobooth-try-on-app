@@ -1,8 +1,7 @@
 // AI presets beside the camera: the party's ticket (or a fresh face capture) brings up the faces
 // the entrance camera took, the customer picks who is in the picture, sees every template already
-// filled with them, pays for the one they like, and the AI redraws it for the print.
+// filled with them, pays for the one they like, and prints it.
 
-import { readStoredKey, storeKey } from '../../decart-key';
 import { saveShot } from '../../gallery';
 import { canvasToBlob } from '../../render/overlay';
 import { blobUrl } from '../blobs';
@@ -41,9 +40,6 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
   const selected = new Set<string>();
   let renders: Render[] = [];
   let chosen: Render | null = null;
-  let aiBlob: Blob | null = null;
-  let aiUrl = '';
-  let showAi = false;
   let renderToken = 0;
   const faceBitmap = faceBitmaps();
   const templates = () => presetTemplates(ops);
@@ -88,7 +84,6 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
     ticket = null;
     selected.clear();
     visit.clear();
-    clearAi();
     orderId = null;
     paid = false;
     voucher = null;
@@ -165,7 +160,7 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
     saved.hidden = ops.state.settings.faceLibrary !== 'all' || ops.state.faces.length === 0;
     saved.addEventListener('click', () => go('faces'));
     content.push(saved);
-    return card('Preset AI', 'Scan tiket Anda untuk mencari foto yang diambil di gerbang, atau foto wajah Anda di sini. Pilih template, lalu AI membuatnya tampak nyata.', ...content);
+    return card('Preset AI', 'Scan tiket Anda untuk mencari foto yang diambil di gerbang, atau foto wajah Anda di sini. Pilih template, lalu cetak.', ...content);
   }
 
   // ---------- 2. faces ----------
@@ -262,7 +257,6 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
       if (render.preset.id === suggested?.id) tile.append(badge('Disarankan', 'info'));
       tile.addEventListener('click', () => {
         chosen = render;
-        clearAi();
         go(priced() && !paid ? 'pay' : 'result');
       });
       grid.append(tile);
@@ -358,7 +352,7 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
           // The gateway callback marks the order paid; that unlocks the print.
           unsubscribe = ops.store.subscribe(() => {
             if (orderId && amountDue(ops.order(orderId)) === 0 && step === 'pay') {
-              notice('Lunas. AI mulai bekerja.', 'ok');
+              notice('Lunas. Siap dicetak.', 'ok');
               settle();
             }
           });
@@ -377,71 +371,13 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
   }
 
   // ---------- 5. result ----------
-  function clearAi(): void {
-    if (aiUrl) URL.revokeObjectURL(aiUrl);
-    aiBlob = null;
-    aiUrl = '';
-    showAi = false;
-  }
-
-  async function makeAi(): Promise<void> {
-    const key = readStoredKey();
-    if (!key) throw new Error('Tempel API key Decart dulu.');
-    busy = 'AI sedang menggambar ulang template Anda…';
-    draw();
-    try {
-      const template = await canvasToBlob(chosen!.canvas, 'image/jpeg', 0.92);
-      const { restylePreset } = await import('../../decart');
-      aiBlob = await restylePreset(key, template, chosen!.preset.prompt);
-      aiUrl = URL.createObjectURL(aiBlob);
-      showAi = true;
-    } finally {
-      busy = '';
-      draw();
-    }
-  }
-
-  async function current(): Promise<Blob> {
-    return showAi && aiBlob ? aiBlob : canvasToBlob(chosen!.canvas, 'image/jpeg', 0.92);
-  }
+  const current = () => canvasToBlob(chosen!.canvas, 'image/jpeg', 0.92);
 
   function resultStep(): HTMLElement {
     const preview = el('img', 'preset-result');
-    preview.src = showAi && aiUrl ? aiUrl : chosen!.url;
+    preview.src = chosen!.url;
     preview.alt = chosen!.preset.name;
     preview.style.aspectRatio = `${PRESET_SIZE.width} / ${PRESET_SIZE.height}`;
-
-    const ai = el('div', 'form-stack');
-    if (!readStoredKey()) {
-      const keyRow = el('div', 'field-row');
-      const key = el('input', 'input');
-      key.type = 'password';
-      key.placeholder = 'API key Decart, untuk dibuat dengan AI';
-      key.autocomplete = 'off';
-      keyRow.append(key, act('Simpan key', 'btn btn-outline', () => {
-        if (!key.value.trim()) throw new Error('Tempel key-nya.');
-        storeKey(key.value.trim());
-        draw();
-      }));
-      ai.append(keyRow, el('p', 'field-hint', 'Key hanya tersimpan di tab ini dan hilang saat tab ditutup. Setiap gambar AI ditagih oleh Decart.'));
-    } else if (aiBlob) {
-      const toggle = el('div', 'pill-tabs pill-tabs--full');
-      for (const [value, label] of [[true, 'AI'], [false, 'Template']] as const) {
-        const button = el('button', `pill-tab${showAi === value ? ' is-active' : ''}`, label);
-        button.type = 'button';
-        button.addEventListener('click', () => {
-          showAi = value;
-          draw();
-        });
-        toggle.append(button);
-      }
-      ai.append(toggle);
-    } else {
-      const make = actionButton(busy || 'Buat dengan AI', 'btn btn-primary btn-block');
-      make.disabled = !!busy;
-      make.addEventListener('click', () => makeAi().catch((error) => notice(`AI: ${(error as { message?: string })?.message ?? error}`, 'error')));
-      ai.append(make);
-    }
 
     const actions = el('div', 'field-row');
     const id = booth();
@@ -464,7 +400,7 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
     const nav = el('div', 'field-row');
     nav.append(act('Template lain', 'btn btn-ghost', () => go('templates')), act('Selesai', 'btn btn-ghost', reset));
     const paidNote = paid && orderId ? ` Lunas, pesanan ${ops.order(orderId).number}.` : '';
-    return card(chosen!.preset.name, (showAi ? 'Dibuat AI dari template Anda.' : 'Template Anda. Buat dengan AI agar terlihat seperti foto asli.') + paidNote, preview, ai, actions, nav);
+    return card(chosen!.preset.name, `Template berisi wajah Anda, siap dicetak.${paidNote}`, preview, actions, nav);
   }
 
   function draw(): void {

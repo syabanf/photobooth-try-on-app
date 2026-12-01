@@ -2,7 +2,6 @@ import { CATEGORY_LABELS, loadImage, type CatalogItem, type Category } from './c
 import { openDialog } from './dialogs';
 import { hydrateIcons, icon, type IconName } from './icons';
 
-export type Mode = 'local' | 'ai';
 export type OpsView = 'setup' | 'faces' | 'roles' | 'signins' | 'history' | 'pos' | 'queue' | 'sales' | 'payments' | 'reports' | 'vouchers' | 'frames' | 'branding' | 'devices' | 'staff' | 'settings';
 export type View = 'dashboard' | 'tryon' | 'photobooth' | 'gallery' | 'sites' | 'session' | 'presets' | 'gate' | OpsView;
 
@@ -19,8 +18,6 @@ export interface UiHandlers {
   onSelect(item: CatalogItem): void;
   onUpload(file: File): void;
   onSize(factor: number): void;
-  onMode(mode: Mode): void;
-  onConnectAi(apiKey: string): void;
   onHandControl(): void;
   onView(view: View): void;
   /** The round accent button in the rail and the bottom bar. */
@@ -37,8 +34,6 @@ export interface UiApi {
   renderStrip(items: CatalogItem[], selectedId: string | null): void;
   setSnapshotEnabled(enabled: boolean): void;
   setSize(factor: number): void;
-  setMode(mode: Mode): void;
-  setAiKey(apiKey: string): void;
   setView(view: View): void;
   setGalleryCount(count: number): void;
   setHandControl(on: boolean): void;
@@ -200,10 +195,6 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
   const stripMore = $<HTMLButtonElement>('#stripMore');
   const upload = $<HTMLInputElement>('#upload');
   const snap = $<HTMLButtonElement>('#snap');
-  const modeLocal = $<HTMLButtonElement>('#modeLocal');
-  const modeAi = $<HTMLButtonElement>('#modeAi');
-  const aiPanel = $<HTMLElement>('#aiPanel');
-  const apiKey = $<HTMLInputElement>('#apiKey');
   const size = $<HTMLInputElement>('#size');
   const sizeValue = $<HTMLOutputElement>('#sizeValue');
   const rail = $<HTMLElement>('#rail');
@@ -270,9 +261,6 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
   });
   snap.addEventListener('click', handlers.onSnapshot);
   retry.addEventListener('click', handlers.onRetry);
-  modeLocal.addEventListener('click', () => handlers.onMode('local'));
-  modeAi.addEventListener('click', () => handlers.onMode('ai'));
-  $<HTMLButtonElement>('#aiConnect').addEventListener('click', () => handlers.onConnectAi(apiKey.value.trim()));
   const handToggle = $<HTMLButtonElement>('#handToggle');
   handToggle.addEventListener('click', handlers.onHandControl);
   size.addEventListener('input', () => {
@@ -363,14 +351,6 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
     setSnapshotEnabled(enabled) {
       snap.disabled = !enabled;
     },
-    setMode(mode) {
-      modeLocal.classList.toggle('is-active', mode === 'local');
-      modeAi.classList.toggle('is-active', mode === 'ai');
-      aiPanel.hidden = mode !== 'ai';
-    },
-    setAiKey(key) {
-      apiKey.value = key;
-    },
     setSize(factor) {
       const percent = Math.round(factor * 100);
       size.value = String(percent);
@@ -385,11 +365,13 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
         current.querySelector('.rail-group-head')?.setAttribute('aria-expanded', 'true');
       }
       for (const button of moreButtons) button.dataset.active = String(onMore(view));
+      // Pages with their own look, such as the photobooth's forest green, style from this.
+      $<HTMLElement>('.shell').dataset.view = view;
       $<HTMLElement>('#viewKicker').textContent = VIEWS[view].kicker;
       $<HTMLElement>('#viewTitle').textContent = VIEWS[view].title;
       const camera = CAMERA_VIEWS.includes(view);
       $<HTMLElement>('#stageView').hidden = !camera;
-      // Camera status, hand control and the render mode mean nothing on a page without the camera.
+      // Camera status and hand control mean nothing on a page without the camera.
       $<HTMLElement>('.status-row').hidden = !camera;
       $<HTMLElement>('#handToggle').hidden = !camera;
       $<HTMLElement>('#galleryView').hidden = view !== 'gallery';
@@ -401,7 +383,6 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
       $<HTMLElement>('#gatePanel').hidden = view !== 'gate';
       $<HTMLElement>('#tryonPanel').hidden = view !== 'tryon';
       $<HTMLElement>('#boothPanel').hidden = view !== 'photobooth';
-      $<HTMLElement>('#modes').hidden = !camera;
       for (const button of captureButtons) {
         button.setAttribute('aria-label', VIEWS[view].capture);
         button.title = VIEWS[view].capture;

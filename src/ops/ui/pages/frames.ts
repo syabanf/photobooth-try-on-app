@@ -110,25 +110,22 @@ function presetsSection(ops: PageContext['ops']): HTMLElement {
 function editPreset(ops: PageContext['ops'], preset?: Preset): void {
   formDialog({
     title: preset ? `Ubah ${preset.name}` : 'Tambah preset AI',
-    description: 'Decart butuh 20 sampai 30 kata: tampilan yang diinginkan, pencahayaan, dan apa yang harus tetap.',
+    description: 'Template yang diisi wajah tamu lalu dicetak.',
     submitLabel: 'Simpan',
     fields: [
       { name: 'name', label: 'Nama', value: preset?.name ?? '', placeholder: 'Contoh: Potret wisuda' },
       { name: 'layout', label: 'Tata letak', value: preset?.layout ?? 'cover', options: (Object.keys(LAYOUT_LABELS) as Preset['layout'][]).map((layout) => ({ value: layout, label: LAYOUT_LABELS[layout] })) },
       { name: 'frameId', label: 'Bingkai (untuk tata letak bingkai)', value: preset?.frameId ?? '', options: [{ value: '', label: 'Tidak ada' }, ...ops.state.frames.map((frame) => ({ value: frame.id, label: frame.name }))] },
-      { name: 'prompt', label: 'Prompt AI', value: preset?.prompt ?? '', type: 'textarea', placeholder: 'Restyle as a graduation portrait: navy studio backdrop, soft key light, gown and cap, proud smile kept as it is.' },
       { name: 'active', label: 'Tampilkan di halaman Preset AI', value: preset?.active ?? true },
     ],
     danger: preset && !preset.builtIn ? { label: 'Hapus', run: (close) => { ops.edit('frames.manage', 'preset.delete', `Preset AI ${preset.name} dihapus.`, (draft) => { draft.aiPresets = draft.aiPresets.filter((entry) => entry.id !== preset.id); }); close(); } } : undefined,
     async submit(values) {
       const name = String(values.name).trim();
-      const prompt = String(values.prompt).trim();
       const layout = values.layout as Preset['layout'];
       if (!name) throw new Error('Isi nama.');
-      if (prompt.split(/\s+/).length < 8) throw new Error('Tulis prompt yang lebih lengkap: tampilan, pencahayaan, dan apa yang harus tetap.');
       if (layout === 'frame' && !values.frameId) throw new Error('Pilih bingkai untuk tata letak ini.');
       ops.edit('frames.manage', 'preset.save', `Preset AI ${name} disimpan.`, (draft) => {
-        const fields = { name, layout, prompt, frameId: layout === 'frame' ? String(values.frameId) : null, active: values.active as boolean };
+        const fields = { name, layout, prompt: preset?.prompt ?? '', frameId: layout === 'frame' ? String(values.frameId) : null, active: values.active as boolean };
         const existing = draft.aiPresets.find((entry) => entry.id === preset?.id);
         if (existing) Object.assign(existing, fields);
         else draft.aiPresets.push({ id: ops.store.id(), builtIn: false, ...fields });

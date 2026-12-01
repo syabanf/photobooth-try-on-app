@@ -33,22 +33,20 @@ export async function startDisplay(): Promise<boolean> {
     document.body.textContent = 'Buka aplikasi staf di perangkat ini dan atur pemilik Dusun Bambu dulu.';
     return true;
   }
-  // On the booth server a screen reads with the session of whoever set it up, so it needs one sign-in.
+  // On the booth server a screen runs with no sign-in: it reads the records with secrets taken out,
+  // and only the kiosk may sell. Opened from a signed-in browser, it uses that person's session.
   const me = onServer ? await backend.me!().catch(() => null) : null;
-  if (onServer && !me) {
-    document.body.textContent = 'Masuk sekali di aplikasi staf pada perangkat ini, lalu buka tautan layar ini lagi.';
-    return true;
-  }
+  const display = onServer && !me ? (route.kind === 'kiosk' ? 'kiosk' : route.kind === 'customer' ? 'customer' : 'queue') : undefined;
   const records = onServer
-    ? await openServerRecords(APP_VERSION, { onFailure: (message) => console.error(message), onVersion: () => location.reload(), onRoles: setRoleOverrides })
+    ? await openServerRecords(APP_VERSION, { display, onFailure: (message) => console.error(message), onVersion: () => location.reload(), onRoles: setRoleOverrides })
     : await openRecords((error) => console.error('Could not save to this device.', error));
   if (onServer) useBlobServer();
   // The kiosk sells and prints for a booth: the one in its link, or the one this device belongs to.
   const boothId = route.kind === 'kiosk' ? (route.boothId ?? localStorage.getItem(`vto:device-point:${account.id}`)) : null;
   const ops = new Ops(new OpsStore(records, account.id, account.business), account, { toast: () => {}, devicePointId: () => boothId });
-  ops.sites = await backend.sites();
+  ops.sites = display ? ((await (await fetch('/api/public/sites')).json()) as typeof ops.sites) : await backend.sites();
   ops.accounts = backend;
-  if (me) ops.useServer(me);
+  if (onServer) ops.useServer(me ?? { actorId: null, overrides: {} });
   guardDisplay(route);
   await renderDisplay(ops, route);
   return true;

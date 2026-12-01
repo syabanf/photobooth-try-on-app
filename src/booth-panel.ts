@@ -2,22 +2,16 @@
 // flash, progress and sheet preview drawn over the camera.
 
 import { SCENERY, STUDIO_BACKGROUNDS, imageBackground, loadBackground, paintedBackdrop, type Background } from './backgrounds';
-import { readStoredKey, storeKey } from './decart-key';
 import { icon } from './icons';
 import { FRAMES, shotsFor, type BoothFrame, type BoothLayout } from './photobooth';
 import { STICKERS, type StickerDef } from './stickers';
 import { segmented } from './ui';
-
-/** Swap puts the backdrop behind you live on this device; AI has Decart redraw each shot in it. */
-export type BoothBlend = 'swap' | 'ai';
 
 export interface BoothSettings {
   layout: BoothLayout;
   frame: BoothFrame;
   seconds: number;
   caption: string;
-  blend: BoothBlend;
-  apiKey: string;
 }
 
 export interface BoothPanelHandlers {
@@ -42,8 +36,6 @@ export interface BoothPanel {
   /** The sheet as it would print right now, shown on the camera; null hides it. */
   showPreview(sheet: HTMLCanvasElement | null): void;
   progress(done: number, total: number): void;
-  /** A line on the camera while the sheet is still being made, such as the AI blend. */
-  working(label: string): void;
   countdown(seconds: number | null): void;
   flash(): void;
   hideHud(): void;
@@ -53,7 +45,7 @@ type Step = 0 | 1 | 2 | 3 | 'result';
 
 const STEPS = [
   { hint: 'Pilih susunan foto di lembar cetak.' },
-  { hint: 'Ganti latar di belakang, atau biarkan AI memadukan pelanggan ke dalam adegan.' },
+  { hint: 'Pilih latar di belakang Anda: tempat di Dusun Bambu, pemandangan, atau studio.' },
   { hint: 'Tambah stiker, lalu seret ke posisinya di kamera.' },
   { hint: 'Pilih bingkai, timer dan keterangan, lalu mulai.' },
 ] as const;
@@ -88,8 +80,6 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     frame: FRAMES[0],
     seconds: 3,
     caption: 'Dusun Bambu',
-    blend: 'swap',
-    apiKey: '',
   };
   let step: Step = 0;
   let running = false;
@@ -117,8 +107,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   function describeRun(): void {
     const shots = shotsFor(settings.layout);
     const seconds = Math.round(shots * (settings.seconds + 0.7));
-    const blend = settings.blend === 'ai' ? ' ditambah paduan AI' : '';
-    meta.textContent = `${shots} foto · sekitar ${seconds} dtk${blend} · atau angkat ✌️ untuk mulai tanpa sentuh`;
+    meta.textContent = `${shots} foto · sekitar ${seconds} dtk · atau angkat ✌️ untuk mulai tanpa sentuh`;
   }
 
   function changed(): void {
@@ -154,19 +143,6 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     settings.frame = FRAMES.find((f) => f.id === b.dataset.frame) ?? FRAMES[0];
     $<HTMLElement>('#boothFrameName').textContent = settings.frame.label;
     changed();
-  });
-  const aiBlend = $<HTMLElement>('#aiBlend');
-  const apiKey = $<HTMLInputElement>('#boothApiKey');
-  segmented($('#bgModes'), (b) => {
-    settings.blend = b.dataset.blend as BoothBlend;
-    aiBlend.hidden = settings.blend !== 'ai';
-    // Try on's Decart field may have stored a key since this one was last filled.
-    if (settings.blend === 'ai' && !apiKey.value) apiKey.value = settings.apiKey = readStoredKey();
-    changed();
-  });
-  apiKey.addEventListener('input', () => {
-    settings.apiKey = apiKey.value.trim();
-    storeKey(settings.apiKey);
   });
   $<HTMLInputElement>('#boothCaption').addEventListener('input', (event) => {
     settings.caption = (event.target as HTMLInputElement).value;
@@ -232,10 +208,6 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
           return dot;
         }),
       );
-    },
-    working(label) {
-      hud.hidden = false;
-      shotLabel.textContent = label;
     },
     countdown(seconds) {
       countdownEl.hidden = seconds === null;

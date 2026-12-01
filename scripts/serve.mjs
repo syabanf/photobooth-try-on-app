@@ -39,8 +39,8 @@ const api = process.env.DATABASE_URL
 if (!api) console.warn('No DATABASE_URL: sign-in and sales need the database. Start Postgres and set DATABASE_URL.');
 /** Sent with every response: no sniffing, no framing by other sites, and photo links stay out of Referer headers. */
 const SECURITY = {
-  // Scripts only from this server, so injected markup cannot run code. Camera streams, Decart and
-  // LiveKit live on other hosts, so pictures, media and connections may go out over the network.
+  // Scripts only from this server, so injected markup cannot run code. IP cameras and the DSLR live
+  // on other hosts, so pictures, media and connections may go out over the network.
   'Content-Security-Policy': [
     "default-src 'self'",
     "script-src 'self' 'wasm-unsafe-eval'",

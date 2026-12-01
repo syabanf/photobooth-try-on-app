@@ -3,7 +3,6 @@
 // with no staff at the screen. It shows only the faces the gate took for the scanned ticket, and
 // goes back to the start after a while without a touch so the next party never sees them.
 
-import { readStoredKey } from '../../decart-key';
 import { icon, type IconName } from '../../icons';
 import { canvasToBlob } from '../../render/overlay';
 import { blobUrl } from '../blobs';
@@ -449,21 +448,11 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement): voi
   }
 
   // ---------- 5. making and printing ----------
-  /** The AI redraws the template when this window holds a Decart key; the template prints as it is otherwise. */
+  /** Prints the filled template. */
   async function make(): Promise<void> {
     if (step === 'making' || step === 'done') return;
     go('making');
-    let image = await canvasToBlob(chosen!.canvas, 'image/jpeg', 0.92);
-    const key = readStoredKey();
-    if (key) {
-      try {
-        // The SDK loads only when a print goes through the AI.
-        const { restylePreset } = await import('../../decart');
-        image = await restylePreset(key, image, chosen!.preset.prompt);
-      } catch (reason) {
-        console.warn('AI redraw failed, printing the template', reason);
-      }
-    }
+    const image = await canvasToBlob(chosen!.canvas, 'image/jpeg', 0.92);
     const number = orderId ? ops.order(orderId).number : '';
     try {
       await ops.print(booth, image, ops.printSizeFor(booth), 1);
@@ -486,8 +475,8 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement): voi
 
   function makingStep(): HTMLElement[] {
     const working = el('p', 'kiosk-waiting kiosk-waiting--ink');
-    working.append(el('span', 'kiosk-live-dot'), el('span', '', readStoredKey() ? 'AI sedang menggambar ulang' : 'Mengirim ke printer'));
-    return [finale('Sedang dibuat', readStoredKey() ? 'AI sedang menggambar ulang foto Anda, lalu langsung dicetak. Mohon tunggu sebentar.' : 'Foto Anda sedang dikirim ke printer.', true, working)];
+    working.append(el('span', 'kiosk-live-dot'), el('span', '', 'Mengirim ke printer'));
+    return [finale('Sedang dibuat', 'Foto Anda sedang dikirim ke printer.', true, working)];
   }
 
   function doneStep(): HTMLElement[] {

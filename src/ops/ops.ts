@@ -134,7 +134,7 @@ export class Ops {
   }
 
   /** Runs against Dusun Bambu's server: it names who acts and what each role may do. */
-  useServer(me: { actorId: string; overrides: Partial<Record<Role, Permission[]>> }): void {
+  useServer(me: { actorId: string | null; overrides: Partial<Record<Role, Permission[]>> }): void {
     this.serverActor = me.actorId;
     setRoleOverrides(me.overrides);
   }
@@ -142,7 +142,9 @@ export class Ops {
   // ---------- people ----------
 
   actor(): Staff | null {
-    const id = this.serverActor !== undefined ? this.serverActor : localStorage.getItem(this.actorKey);
+    // A screen on the booth server that runs without sign-in, such as the kiosk, acts for nobody.
+    if (this.serverActor === null) return null;
+    const id = this.serverActor ?? localStorage.getItem(this.actorKey);
     // A device nobody has used yet, such as a kiosk or TV, acts for the owner. A person who was
     // turned off or removed loses their access, instead of handing the device to the owner.
     if (id === null) return this.state.staff.find((person) => person.role === 'owner') ?? null;

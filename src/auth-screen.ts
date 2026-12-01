@@ -161,7 +161,17 @@ export async function signedIn(backend: AccountBackend): Promise<Session> {
       const forgot = linkButton('Lupa kata sandi?', () => show({ kind: 'forgot' }));
       forgot.classList.add('auth-forgot');
       signIn.querySelector('[data-error-for="password"]')!.after(forgot);
-      return [head('Masuk', 'Pakai email yang dibuatkan pemilik usaha untuk Anda.'), signIn, footer('Dapat kode dari pemilik? ', linkButton('Atur kata sandi', () => show({ kind: 'code', code: '' })))];
+      // A device that only runs the photobooth needs no account; staff take it back with a password.
+      const booth = linkButton('Buka photobooth', () => {
+        location.hash = 'photobooth';
+        location.reload();
+      });
+      return [
+        head('Masuk', 'Pakai email yang dibuatkan pemilik usaha untuk Anda.'),
+        signIn,
+        footer('Dapat kode dari pemilik? ', linkButton('Atur kata sandi', () => show({ kind: 'code', code: '' }))),
+        footer('Perangkat untuk photobooth? ', booth),
+      ];
     }
 
     /** A fresh device, or records kept from before sign-in: the owner comes first, once. */

@@ -129,10 +129,7 @@ export class Overlay {
   }
 }
 
-/**
- * Mirrored copy of what the viewer sees: the video, plus the overlay when there is one. Decart
- * mode passes its generated stream and no overlay, since the garment is already in the picture.
- */
+/** Mirrored copy of what the viewer sees: the video, plus the try-on overlay when there is one. */
 export function captureFrame(video: HTMLVideoElement, overlay: HTMLCanvasElement | null): HTMLCanvasElement {
   const out = document.createElement('canvas');
   out.width = video.videoWidth;

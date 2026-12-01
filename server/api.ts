@@ -15,6 +15,7 @@ import type { Branding, Role, Staff, Ticket } from '../src/ops/model';
 import { aheadOf, checkIn } from '../src/ops/queue';
 import { AccountTables } from './account-tables';
 import { authorize, type Actor } from './authorize';
+import { DISPLAYS, redact, restore, type Display } from './redact';
 import type { Db } from './db';
 import { RecordStore } from './records';
 
@@ -100,7 +101,8 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
   const recordLock = serial();
   const sessions = new Map<string, Session>();
   const approvals = new Map<string, { approverId: string; until: number }>();
-  const streams = new Set<ServerResponse>();
+  /** Open event streams, and the screen each belongs to; null for a signed-in person. */
+  const streams = new Map<ServerResponse, Display | null>();
   let records: RecordStore | null = null;
 
   const roleOf = (userId: string) => records?.staff().find((person) => person.id === userId)?.role ?? (userId.startsWith('owner-') ? 'owner' : 'operator');
@@ -112,7 +114,9 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
     records = await RecordStore.load(db, id);
     records.onChange((change) => {
       const line = `event: change\ndata: ${JSON.stringify(change)}\n\n`;
-      for (const stream of streams) stream.write(line);
+      for (const [stream, display] of streams) {
+        stream.write(display ? `event: change\ndata: ${JSON.stringify({ ...change, writes: change.writes.map((write) => redact(records!.prefix, write, display)) })}\n\n` : line);
+      }
     });
   };
   await loadRecords();
@@ -216,20 +220,37 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
     throw new HttpError(403, paused ? `PIN salah ${PIN_TRIES} kali. Isian PIN di perangkat ini dijeda ${PIN_PAUSE_MS / 60_000} menit.` : 'PIN salah.');
   }
 
-  async function saveRecords(req: IncomingMessage, session: Session): Promise<unknown> {
+  /**
+   * The screen a request without a session comes from: the queue TV, the customer screen or the
+   * kiosk, named in its link. They run with no sign-in and see the records with secrets taken out.
+   */
+  async function displayOf(req: IncomingMessage, url: URL): Promise<Display | null> {
+    if (await sessionOf(req)) return null;
+    const display = url.searchParams.get('display') as Display;
+    if (!DISPLAYS.includes(display)) throw new HttpError(401, 'Masuk lagi untuk melanjutkan.');
+    return display;
+  }
+
+  /** Saves a change from a signed-in person, or from the kiosk, which acts for nobody and may only sell at its booth. */
+  async function saveRecords(req: IncomingMessage, url: URL): Promise<unknown> {
+    const session = await sessionOf(req);
+    if (!session && url.searchParams.get('display') !== 'kiosk') throw new HttpError(401, 'Masuk lagi untuk melanjutkan.');
+    const actor: Actor = session ? actorOf(session) : { id: null, permissions: new Set() };
     const body = await json<{ base: string | null; writes: KeyWrite[]; approval?: string; origin?: string }>(req);
     if (!records) throw new HttpError(409, 'Atur pemilik dulu.');
     const store = records;
     return recordLock(async () => {
       if (store.rev !== body.base) throw new HttpError(409, 'Data berubah di perangkat lain. Ulangi langkah ini.', { rev: store.rev });
       if (!body.writes.some(([key]) => key === `${store.prefix}:rev`)) throw new HttpError(400, 'Perubahan tanpa revisi.');
+      // The kiosk never saw the secrets, so what it sends back gets them from the saved copy.
+      const writes = session ? body.writes : body.writes.map((write) => restore(store.prefix, write, store.keys.get(write[0]) ?? null));
       const ticket = body.approval ? approvals.get(body.approval) : undefined;
       const approval = ticket && ticket.until > Date.now() ? { approverId: ticket.approverId } : null;
-      const reason = authorize({ prefix: store.prefix, writes: body.writes, before: (key) => store.keys.get(key) ?? null, actor: actorOf(session), approval, voucher: (code) => store.voucher(code) });
+      const reason = authorize({ prefix: store.prefix, writes, before: (key) => store.keys.get(key) ?? null, actor, approval, voucher: (code) => store.voucher(code) });
       if (reason) throw new HttpError(403, reason);
       if (body.approval) approvals.delete(body.approval);
       const staffBefore = JSON.stringify(store.staff());
-      await store.apply(body.writes, session.actorId, body.origin ?? '');
+      await store.apply(writes, session?.actorId ?? 'kiosk', body.origin ?? '');
       if (JSON.stringify(store.staff()) !== staffBefore) {
         for (const person of store.staff()) tables.syncRole(person.id);
         await tables.flush();
@@ -342,21 +363,29 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
         for (const permission of wanted) await query('insert into role_permissions (role_id, permission) values ($1, $2)', [role, permission]);
       });
       overrides = await loadRoles();
-      for (const stream of streams) stream.write(`event: roles\ndata: ${JSON.stringify(overrides)}\n\n`);
+      for (const stream of streams.keys()) stream.write(`event: roles\ndata: ${JSON.stringify(overrides)}\n\n`);
       return { overrides };
     }
 
     if (path === '/api/records' && method === 'GET') {
-      await signedIn(req);
-      return { rev: records?.rev ?? null, entries: records ? [...records.keys] : [] };
+      const display = await displayOf(req, url);
+      const entries = records ? [...records.keys] : [];
+      return { rev: records?.rev ?? null, entries: display ? entries.map((entry) => redact(records!.prefix, entry, display)) : entries };
     }
-    if (path === '/api/records' && method === 'POST') return saveRecords(req, await signedIn(req));
+    if (path === '/api/records' && method === 'POST') return saveRecords(req, url);
+
+    // Booth names for the screens that run without sign-in.
+    if (path === '/api/public/sites' && method === 'GET') {
+      const locations = (await db.query('select id, name, city, address, created_at from locations order by created_at')).rows.map((row) => ({ id: row.id, name: row.name, city: row.city, address: row.address, createdAt: Number(row.created_at) }));
+      const points = (await db.query('select id, location_id, name, code, active, created_at from points order by created_at')).rows.map((row) => ({ id: row.id, locationId: row.location_id, name: row.name, code: row.code, active: row.active, createdAt: Number(row.created_at) }));
+      return { locations, points };
+    }
 
     if (path === '/api/events' && method === 'GET') {
-      await signedIn(req);
+      const display = await displayOf(req, url);
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
       res.write(`event: hello\ndata: ${JSON.stringify({ version, rev: records?.rev ?? null })}\n\n`);
-      streams.add(res);
+      streams.set(res, display);
       const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
       req.on('close', () => {
         clearInterval(ping);
@@ -402,7 +431,7 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
       return true;
     },
     close() {
-      for (const stream of streams) stream.end();
+      for (const stream of streams.keys()) stream.end();
     },
   };
 }
