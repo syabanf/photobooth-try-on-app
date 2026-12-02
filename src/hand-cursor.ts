@@ -1,5 +1,7 @@
 // Drives an on-screen cursor from the hand: the pinch point moves it, a pinch clicks, and a pinch
-// held while moving drags (stickers, for one).
+// held while moving drags.
+
+import { readMirror } from './camera-source';
 
 export interface Vec {
   x: number;
@@ -22,11 +24,11 @@ export const REACH = { left: 0.15, right: 0.85, top: 0.12, bottom: 0.72 } as con
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 /**
- * Where a camera point lands on screen. The stage shows the camera mirrored, so x flips, which
- * makes the cursor follow the hand the way a mirror would.
+ * Where a camera point lands on screen. A mirrored stage flips x, which makes the cursor follow
+ * the hand the way a mirror would.
  */
-export function toScreen(point: HandPoint, width: number, height: number, reach = REACH): Vec {
-  const x = (1 - point.x - reach.left) / (reach.right - reach.left);
+export function toScreen(point: HandPoint, width: number, height: number, reach = REACH, mirrored = true): Vec {
+  const x = ((mirrored ? 1 - point.x : point.x) - reach.left) / (reach.right - reach.left);
   const y = (point.y - reach.top) / (reach.bottom - reach.top);
   return { x: clamp01(x) * width, y: clamp01(y) * height };
 }
@@ -75,7 +77,7 @@ const CLICK_SLOP = 24;
 /** How long the hand may drop out of view before an ongoing pinch is let go. */
 const LOST_AFTER_MS = 400;
 const POINTER_ID = 7;
-const TARGETS = 'button, label, input, .sticker';
+const TARGETS = 'button, label, input';
 
 export class HandCursor {
   private readonly el: HTMLElement;
@@ -116,7 +118,7 @@ export class HandCursor {
     this.lastSeen = now;
     this.el.classList.remove('is-lost');
 
-    const target = toScreen(pinchPoint(hand), innerWidth, innerHeight);
+    const target = toScreen(pinchPoint(hand), innerWidth, innerHeight, REACH, readMirror());
     const at = smoothPoint(this.position, target, SMOOTHING);
     this.position = at;
     this.el.style.transform = `translate(${at.x}px, ${at.y}px)`;

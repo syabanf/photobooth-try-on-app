@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error: a plain Node module shared with scripts/serve.mjs, with no type declarations.
-import { clientAddress, fromBoothComputer, sameSite } from '../../scripts/booth-only.mjs';
+import { clientAddress, fromBoothComputer, fromBoothNetwork, sameSite } from '../../scripts/booth-only.mjs';
 
 const request = (remoteAddress: string, headers: Record<string, string> = {}) => ({ socket: { remoteAddress }, headers: { host: '127.0.0.1:4173', ...headers } });
 
@@ -10,6 +10,12 @@ describe('fromBoothComputer', () => {
     expect(fromBoothComputer(request('::ffff:127.0.0.1', { host: 'localhost:5173' }))).toBe(true);
     expect(fromBoothComputer(request('127.0.0.1', { 'x-real-ip': '127.0.0.1' }))).toBe(true);
     expect(fromBoothComputer(request('::1', { 'x-real-ip': '::1', host: '[::1]' }))).toBe(true);
+  });
+
+  it('reads the host from :authority over HTTP/2', () => {
+    const http2 = (authority: string) => ({ socket: { remoteAddress: '::1' }, headers: { ':authority': authority, 'sec-fetch-site': 'same-origin', origin: `https://${authority}` } });
+    expect(fromBoothComputer(http2('localhost:5174'))).toBe(true);
+    expect(fromBoothComputer(http2('evil.example:5174'))).toBe(false);
   });
 
   it('refuses another device, directly or through nginx', () => {
@@ -24,6 +30,28 @@ describe('fromBoothComputer', () => {
     expect(fromBoothComputer(request('127.0.0.1', { host: 'evil.example:4173', 'sec-fetch-site': 'same-origin' }))).toBe(false);
     expect(fromBoothComputer(request('127.0.0.1', { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' }))).toBe(false);
     expect(fromBoothComputer(request('127.0.0.1', { 'sec-fetch-site': 'same-origin', origin: 'http://127.0.0.1:4173' }))).toBe(true);
+  });
+});
+
+describe('fromBoothNetwork', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const lan = { host: '192.168.1.63:5174', 'sec-fetch-site': 'same-origin' };
+
+  it('takes only the booth computer unless BOOTH_LAN is on', () => {
+    expect(fromBoothNetwork(request('127.0.0.1'))).toBe(true);
+    expect(fromBoothNetwork(request('192.168.1.20', lan))).toBe(false);
+  });
+
+  it('with BOOTH_LAN, takes a PC on the local network that opened the page by IP', () => {
+    vi.stubEnv('BOOTH_LAN', '1');
+    expect(fromBoothNetwork(request('192.168.1.20', lan))).toBe(true);
+    expect(fromBoothNetwork(request('::ffff:10.0.0.7', { ...lan, host: '10.0.0.2:5174' }))).toBe(true);
+    // The internet, a hostile domain pointed at a private address, and another site's page stay out.
+    expect(fromBoothNetwork(request('203.0.113.9', lan))).toBe(false);
+    expect(fromBoothNetwork(request('192.168.1.20', { ...lan, host: 'evil.example:5174' }))).toBe(false);
+    expect(fromBoothNetwork(request('192.168.1.20', { ...lan, 'sec-fetch-site': 'cross-site' }))).toBe(false);
+    // Behind nginx the caller's address comes from X-Real-IP, so a public visitor stays out.
+    expect(fromBoothNetwork(request('127.0.0.1', { ...lan, 'x-real-ip': '203.0.113.9' }))).toBe(false);
   });
 });
 

@@ -1,11 +1,12 @@
 // The booth wizard: one popup that adds or changes a booth in five steps. Data booth, the layouts it
-// offers, its backdrops, whether it may use Edit AI, and which Edit AI places it offers. Saves the
+// offers, what a photobooth session costs and how guests pay, whether it may use Edit AI, and which
+// Edit AI places it offers. Saves the
 // booth through the account layer and its setup into Konten booth, so the photobooth on that booth's
 // computer shows exactly what was picked here.
 
 import type { AccountBackend } from '../../account/backend';
 import { suggestPointCode, type Point, type Sites } from '../../account/model';
-import { NO_BACKGROUND, SCENERY, STUDIO_BACKGROUNDS, type Background } from '../../backgrounds';
+import { SCENERY } from '../../backgrounds';
 import { backgroundPreview, layoutTile } from '../../booth-panel';
 import { confirmDialog, openDialog } from '../../dialogs';
 import { LAYOUTS, PAPER_LABELS } from '../../photobooth';
@@ -13,10 +14,10 @@ import { can } from '../access';
 import { BOOTH_CONTENT_EVENT, setupOf } from '../booth-content';
 import type { BoothSetup } from '../model';
 import type { Ops } from '../ops';
-import { el, notice } from './kit';
+import { el, money, notice, parseAmount } from './kit';
+import { addShopQris } from './pages/payments';
 
-const STEPS = ['Data booth', 'Layout', 'Latar', 'Pakai AI?', 'Preset AI'] as const;
-const BACKDROPS: readonly Background[] = [...SCENERY, ...STUDIO_BACKGROUNDS.filter((background) => background.id !== NO_BACKGROUND.id)];
+const STEPS = ['Data booth', 'Layout', 'Harga dan bayar', 'Pakai AI?', 'Preset AI'] as const;
 
 interface WizardOptions {
   ops: Ops;
@@ -46,6 +47,8 @@ export function openBoothWizard({ ops, backend, sites, point, locationId, onDone
   const data = { name: point?.name ?? '', locationId: point?.locationId ?? locationId ?? sites.locations[0]?.id ?? '', code: point?.code ?? '', active: point?.active ?? true };
   if (!data.code) data.code = suggest(data.locationId);
   const setup: BoothSetup = structuredClone(setupOf(ops.state.boothContent, point?.id ?? null));
+  const category = () => ops.state.categories.find((entry) => entry.id === ops.profile(point?.id ?? '').categoryId);
+  const pricing = { price: category()?.prices.strip ?? 0, qrisAtBooth: ops.payments.methods.qris.enabled && ops.payments.methods.qris.booth };
   let step = 0;
 
   const indicator = el('ol', 'wizard-steps');
@@ -111,21 +114,47 @@ export function openBoothWizard({ ops, backend, sites, point, locationId, onDone
     return parts;
   }
 
-  function stepBackdrops(): HTMLElement[] {
-    const grid = el('div', 'bg-grid bg-grid--photos cms-grid wizard-grid');
-    for (const background of BACKDROPS) {
-      const on = !setup.hiddenBackgrounds.includes(background.id);
-      const tile = el('button', `bg-tile${on ? ' is-active' : ' is-off'}`);
-      tile.type = 'button';
-      tile.append(backgroundPreview(background), el('span', '', background.label));
-      tile.addEventListener('click', () => {
-        setup.hiddenBackgrounds = flip(setup.hiddenBackgrounds, background.id);
+  function stepPricing(): HTMLElement[] {
+    if (!ops.can('settings.manage')) return [el('p', 'callout', 'Harga dan pembayaran diatur pemilik atau admin.')];
+    const price = el('input', 'input');
+    price.inputMode = 'numeric';
+    price.value = pricing.price ? String(pricing.price) : '';
+    price.placeholder = 'Contoh: 35000';
+    price.addEventListener('input', () => (pricing.price = parseAmount(price.value)));
+    const shared = category() ? `Harga strip kategori ${category()!.name}, berlaku di semua booth kategori ini. ` : '';
+    const parts: HTMLElement[] = [input('Harga satu sesi photobooth', price, `${shared}Kosongkan untuk gratis: tamu tetap melewati langkah Bayar tanpa QR.`)];
+
+    const qris = el('input', 'switch');
+    qris.type = 'checkbox';
+    qris.checked = pricing.qrisAtBooth;
+    qris.addEventListener('change', () => (pricing.qrisAtBooth = qris.checked));
+    const qrisField = input('QRIS di booth', qris, 'Mati: tamu melihat "QRIS belum aktif" dan photobooth terkunci.');
+    qrisField.classList.add('field--switch');
+    parts.push(qrisField);
+
+    const { gateway } = ops.payments;
+    const own = gateway.provider === 'static';
+    const grid = el('div', 'choice-grid');
+    for (const [value, title, meta] of [
+      [false, 'Simulasi (uji coba)', 'QR contoh dengan tombol Simulasi bayar. Tidak ada uang yang masuk.'],
+      [true, 'QRIS milik toko', gateway.staticQris ? 'Uang masuk ke rekening toko. Butuh ponsel penerus notifikasi.' : 'Foto atau tempel kode QRIS toko. Uang masuk ke rekening toko.'],
+    ] as const) {
+      const button = el('button', `choice${own === value ? ' is-active' : ''}`);
+      button.type = 'button';
+      button.append(el('span', 'choice-title', title), el('span', 'choice-meta', meta));
+      button.addEventListener('click', () => {
+        if (own === value) return;
+        if (value && !gateway.staticQris) return addShopQris(ops);
+        ops.savePaymentSettings((draft) => (draft.gateway.provider = value ? 'static' : 'midtrans'), value ? 'QRIS diatur ke kode milik toko.' : 'QRIS diatur ke simulasi.');
         draw();
       });
-      grid.append(tile);
+      grid.append(button);
     }
-    const shown = BACKDROPS.length - setup.hiddenBackgrounds.length;
-    return [el('p', 'card-desc', `${shown} dari ${BACKDROPS.length} latar aktif. "Tanpa latar" dan Unggah foto selalu tersedia.`), grid];
+    parts.push(el('p', 'kicker', 'Cara tamu membayar'), grid);
+    if (own) parts.push(el('p', 'card-desc', 'Atur ponsel penerus notifikasi di Pembayaran, tab Notifikasi QRIS. Tanpanya pembayaran tidak terdeteksi.'));
+    const event = point ? ops.modePrice(point.id, 'strip').event : null;
+    if (event) parts.push(el('p', 'callout', `Voucher acara ${event.code} aktif: sesi gratis di booth ini sampai voucher itu dimatikan di halaman Voucher.`));
+    return parts;
   }
 
   function stepAi(): HTMLElement[] {
@@ -179,10 +208,28 @@ export function openBoothWizard({ ops, backend, sites, point, locationId, onDone
       }),
     );
     indicator.hidden = steps === 1;
-    body.replaceChildren(...[stepData, stepLayouts, stepBackdrops, stepAi, stepPlaces][step]());
+    body.replaceChildren(...[stepData, stepLayouts, stepPricing, stepAi, stepPlaces][step]());
     back.hidden = step === 0;
     remove.hidden = !point || step !== 0;
     next.textContent = step === lastStep() ? (point ? 'Simpan' : 'Simpan booth') : 'Lanjut';
+  }
+
+  /** The strip price lives on the booth's category; QRIS at the booth is one switch in Payments. */
+  function savePricing(boothId: string): void {
+    const id = ops.profile(boothId).categoryId;
+    const current = ops.state.categories.find((entry) => entry.id === id);
+    if (current && (current.prices.strip ?? 0) !== pricing.price) {
+      ops.edit('settings.manage', 'category.save', `Harga photobooth ${current.name} jadi ${money(pricing.price)}.`, (draft) => {
+        const target = draft.categories.find((entry) => entry.id === id)!;
+        target.prices = { ...target.prices, strip: pricing.price };
+      });
+    }
+    const { qris } = ops.payments.methods;
+    if (qris.enabled && qris.booth === pricing.qrisAtBooth) return;
+    ops.savePaymentSettings((draft) => {
+      draft.methods.qris.booth = pricing.qrisAtBooth;
+      if (pricing.qrisAtBooth) draft.methods.qris.enabled = true;
+    }, pricing.qrisAtBooth ? 'QRIS dibuka di booth.' : 'QRIS ditutup di booth.');
   }
 
   async function save(): Promise<void> {
@@ -195,6 +242,7 @@ export function openBoothWizard({ ops, backend, sites, point, locationId, onDone
       });
       window.dispatchEvent(new CustomEvent(BOOTH_CONTENT_EVENT, { detail: ops.state.boothContent }));
     }
+    if (steps > 1 && ops.can('settings.manage')) savePricing(saved.id);
     notice(`${saved.name} disimpan.`, 'ok');
   }
 
@@ -230,6 +278,15 @@ export function openBoothWizard({ ops, backend, sites, point, locationId, onDone
         await onDone();
       },
     });
+  });
+  // Adding the shop QRIS saves from its own dialog; the payment step shows the new route once it lands.
+  const route = () => `${ops.payments.gateway.provider}:${ops.payments.gateway.staticQris}`;
+  let shown = route();
+  const stop = ops.store.subscribe(() => {
+    if (!dialog.root.isConnected) return stop();
+    if (route() === shown) return;
+    shown = route();
+    if (step === 2) draw();
   });
   draw();
 }

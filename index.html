@@ -23,7 +23,7 @@
           <p class="auth-lede">Masuk untuk membuka Generated Photos, galeri, kamera dan pengguna. Photobooth tetap bisa dipakai pengunjung tanpa masuk.</p>
         </div>
         <ul class="auth-perks">
-          <li><span class="perk-icon perk-icon--red"><i data-icon="aperture"></i></span><span><strong>Photobooth</strong> dengan stiker dan latar seru.</span></li>
+          <li><span class="perk-icon perk-icon--red"><i data-icon="aperture"></i></span><span><strong>Photobooth</strong> dengan bingkai dan tata letak seru.</span></li>
           <li><span class="perk-icon perk-icon--yellow"><i data-icon="images"></i></span><span><strong>Foto gabungan</strong> di sudut-sudut Dusun Bambu.</span></li>
           <li><span class="perk-icon perk-icon--green"><i data-icon="users"></i></span><span><strong>Akses per peran</strong> untuk setiap kru.</span></li>
         </ul>
@@ -157,6 +157,7 @@
               <p id="handHint" class="hand-hint" hidden>
                 <span>☝️ Gerakkan</span><span>🤏 Jepit untuk klik</span><span>✌️ Tahan untuk memotret</span>
               </p>
+              <img id="boothResult" class="stage-result" alt="Lembar photobooth terbaru" hidden />
               <div id="boothPreview" class="sheet-float" hidden>
                 <span class="sheet-float-label">Pratinjau</span>
               </div>
@@ -177,36 +178,20 @@
                   </header>
                   <div class="card-body">
                     <nav id="boothSteps" class="stepper" aria-label="Langkah photobooth">
-                      <button type="button" class="step" data-step="0"><span class="step-num">1</span><span class="step-label">Tata letak</span></button>
-                      <button type="button" class="step" data-step="1"><span class="step-num">2</span><span class="step-label">Latar</span></button>
-                      <button type="button" class="step" data-step="2"><span class="step-num">3</span><span class="step-label">Stiker</span></button>
-                      <button type="button" class="step" data-step="3"><span class="step-num">4</span><span class="step-label">Cetak</span></button>
+                      <button type="button" class="step" data-step="0" hidden><span class="step-num">1</span><span class="step-label">Bayar</span></button>
+                      <button type="button" class="step" data-step="1"><span class="step-num">1</span><span class="step-label">Tata letak</span></button>
+                      <button type="button" class="step" data-step="2"><span class="step-num">2</span><span class="step-label">Cetak</span></button>
                     </nav>
 
-                    <div class="step-panel" data-panel="0">
+                    <div class="step-panel" data-panel="0" hidden>
+                      <div id="boothPay" class="booth-pay" aria-live="polite"></div>
+                    </div>
+
+                    <div class="step-panel" data-panel="1">
                       <div id="boothLayouts" class="layout-groups"></div>
                     </div>
 
-                    <div class="step-panel" data-panel="1" hidden>
-                      <div id="bgTabs" class="pill-tabs pill-tabs--full">
-                        <button type="button" class="pill-tab is-active" data-bg-tab="scenery">Pemandangan</button>
-                        <button type="button" class="pill-tab" data-bg-tab="studio">Studio</button>
-                      </div>
-                      <div id="sceneryGrid" class="bg-grid bg-grid--photos"></div>
-                      <div id="boothBackgrounds" class="bg-grid" hidden></div>
-                      <input id="bgUpload" type="file" accept="image/*" hidden />
-                      <p class="field-hint">Arahkan kursor ke latar untuk melihatnya di kamera. Klik untuk memakainya.</p>
-                    </div>
-
                     <div class="step-panel" data-panel="2" hidden>
-                      <div id="boothStickers" class="sticker-palette"></div>
-                      <div class="field-head">
-                        <p class="field-hint">Seret stiker ke kamera. Pilih satu untuk mengubah ukuran atau menghapusnya.</p>
-                        <button id="stickerClear" type="button" class="btn btn-ghost btn-sm">Bersihkan</button>
-                      </div>
-                    </div>
-
-                    <div class="step-panel" data-panel="3" hidden>
                       <div class="field">
                         <p class="kicker">Bingkai · <span id="boothFrameName" class="kicker-value">Kertas</span></p>
                         <div id="boothFrames" class="swatches"></div>
@@ -224,10 +209,6 @@
                         <input id="boothCaption" class="input" type="text" maxlength="32" value="Dusun Bambu" />
                       </label>
                     </div>
-
-                    <div class="step-panel" data-panel="result" hidden>
-                      <div id="boothResult" class="booth-result"></div>
-                    </div>
                   </div>
 
                   <footer id="boothNav" class="card-foot">
@@ -237,6 +218,10 @@
                       <i data-icon="aperture"></i><span>Mulai photobooth</span>
                     </button>
                   </footer>
+                  <div class="step-panel" data-panel="result" hidden>
+                    <div id="boothQr" class="booth-qr" aria-live="polite"></div>
+                  </div>
+
                   <footer id="boothResultActions" class="card-foot" hidden>
                     <button id="boothOpenGallery" type="button" class="btn btn-ghost"><i data-icon="images"></i>Galeri</button>
                     <button id="boothAgain" type="button" class="btn btn-outline">Lembar baru</button>

@@ -1,6 +1,6 @@
 // The camera source dialog: a USB or built-in camera by name, or an IP camera by URL.
 
-import { checkIpUrl, describeSource, guessFormat, listCameras, readSource, writeSource, type CameraSource } from './camera-source';
+import { checkIpUrl, describeSource, guessFormat, listCameras, readMirror, readSource, writeMirror, writeSource, type CameraSource } from './camera-source';
 import { formDialog } from './dialogs';
 
 export async function pickCamera(onPick: (source: CameraSource) => void): Promise<void> {
@@ -41,6 +41,12 @@ export async function pickCamera(onPick: (source: CameraSource) => void): Promis
           { value: 'video', label: 'Video (HLS, MP4, WebM)' },
         ],
       },
+      {
+        name: 'mirror',
+        label: 'Cermin',
+        value: readMirror(),
+        hint: 'Nyala: layar dan foto dibalik seperti cermin. Matikan kalau tulisan di foto harus terbaca normal.',
+      },
     ],
     async submit(values) {
       const choice = String(values.source);
@@ -53,6 +59,7 @@ export async function pickCamera(onPick: (source: CameraSource) => void): Promis
       } else {
         source = { kind: 'device', deviceId: choice, label: cameras.find((camera) => camera.deviceId === choice)?.label ?? '' };
       }
+      writeMirror(Boolean(values.mirror));
       writeSource(source);
       onPick(source);
     },

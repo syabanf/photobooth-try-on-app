@@ -10,3 +10,4 @@ deploy/backups
 .env
 .env.*
 !.env.example
+.dev-certs/

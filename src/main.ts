@@ -1,7 +1,8 @@
-import type { FaceLandmarker, GestureRecognizer, ImageSegmenter } from '@mediapipe/tasks-vision';
+import type { FaceLandmarker, GestureRecognizer } from '@mediapipe/tasks-vision';
 import { CAMERA_MESSAGES, classifyCameraError, startCamera } from './camera';
-import { describeSource, readSource, type OpenedSource } from './camera-source';
+import { describeSource, readMirror, readSource, writeMirror, type OpenedSource } from './camera-source';
 import { pickCamera } from './camera-picker';
+import { publishGallery } from './ops/delivery';
 import { cropFace } from './faces';
 import { mountGatePanel } from './ops/ui/gate-panel';
 import { mountPresetPanel } from './ops/ui/preset-panel';
@@ -10,13 +11,11 @@ import { Overlay, canvasToBlob, captureFrame } from './render/overlay';
 import { detectFace, detectFaces, getFaceLandmarker } from './tracking/face';
 import { NO_HAND, getGestureRecognizer, readHand } from './tracking/gesture';
 import { HandCursor } from './hand-cursor';
-import { getSegmenter, segmentForVideo, type SegmentMask } from './tracking/segmenter';
 import { nextTimestamp } from './tracking/vision';
 import { CAMERA_VIEWS, isOpsView, mountUi, readStored, type StatusKind, type View } from './ui';
 import { mountBoothPanel } from './booth-panel';
-import { NO_BACKGROUND, type Background } from './backgrounds';
-import { BackgroundLayer } from './render/background-layer';
-import { StickerLayer, drawStickers } from './stickers';
+import { blockedPaywall, openGuestSales, qrisPaywall } from './booth-pay';
+import { NO_BACKGROUND } from './backgrounds';
 import { countByPoint, saveShot } from './gallery';
 import { OPEN_SHOTS_EVENT, mountGalleryView, type GalleryFilter } from './gallery-view';
 import { choiceLabel } from './usage-labels';
@@ -52,34 +51,23 @@ const ADMIN_PATH = '/admin';
 /** The Generated Photo Studio web app that Generated Photos shows and the photobooth links to. */
 const STUDIO_URL = 'https://photobooth.reddie.id/';
 
-/** Frames between segmentation passes. The body silhouette drifts slowly next to the landmarks. */
-const SEGMENT_EVERY = 2;
-
 const video = document.querySelector<HTMLVideoElement>('#cam')!;
 const overlay = new Overlay(document.querySelector<HTMLCanvasElement>('#overlay')!);
 const handCursor = new HandCursor();
-const backgroundLayer = new BackgroundLayer();
-const stickers = new StickerLayer(document.querySelector<HTMLElement>('.stage-card')!, () => video);
 /** ✌️ in Photobooth: start at once, since every shot already has its own countdown. */
 const boothTrigger = new CaptureTrigger({ gestures: ['Victory'], holdFrames: 8, countdownMs: 0, cooldownMs: 1000 });
 
 const state = {
   lastVideoTime: -1,
-  frameCount: 0,
   rafId: 0,
   cameraLive: false,
   face: null as FaceLandmarker | null,
   gesture: null as GestureRecognizer | null,
-  segmenter: null as ImageSegmenter | null,
-  mask: null as SegmentMask | null,
   status: '',
   /** The index-and-thumb cursor, for working the app from a step back. */
   handControl: false,
   /** Nothing shows until sign-in or the photobooth device opens its first page. */
   view: 'dashboard' as View,
-  background: NO_BACKGROUND,
-  /** A backdrop tile under the mouse, shown instead of the chosen one until the pointer leaves. */
-  hoverBackground: null as Background | null,
   previewBusy: false,
   booth: {
     running: false,
@@ -116,7 +104,15 @@ const shareDialog = mountShareDialog();
 let lastRun: { shots: HTMLCanvasElement[]; settings: ReturnType<typeof booth.settings>; date: Date; background: string } | null = null;
 
 /** The backdrop id the reports count; a guest's own photo counts as 'upload'. */
-const backgroundUsed = () => (state.background.id.startsWith('image-') ? 'upload' : state.background.id);
+
+/** Uploads a finished sheet to the booth's photo server and shows its download QR. */
+async function offerDownload(blob: Blob, kind: 'photobooth' | 'ai'): Promise<void> {
+  booth.setDownload('loading');
+  const token = crypto.randomUUID().replaceAll('-', '');
+  const brand = business?.ops.state.branding.brandName || 'Dusun Bambu';
+  const link = await publishGallery(token, brand, [{ id: 'sheet', kind, blob }], business?.ops.state.settings.retentionDays ?? 30);
+  booth.setDownload(link);
+}
 
 const booth = mountBoothPanel({
   onStart: () => void startPhotobooth(),
@@ -128,6 +124,7 @@ const booth = mountBoothPanel({
       const blob = await canvasToBlob(sheet);
       await saveShot(blob, 'ai', devicePoint(), run.settings.layout, null, { background: run.background, aiPlace });
       booth.setResult(blob);
+      void offerDownload(blob, 'ai');
       await gallery.refresh();
       setStatus('Lembar hasil Edit AI tersimpan di galeri.', 'ok');
     });
@@ -135,19 +132,7 @@ const booth = mountBoothPanel({
   onCancel: () => (state.booth.cancelled = true),
   onOpenGallery: () => showView('gallery'),
   onShare: (sheet) => void shareDialog.open(sheet, `photobooth-${Date.now()}`),
-  onBackground(background) {
-    state.background = background;
-    state.hoverBackground = null;
-    if (background.kind !== 'none') void loadSegmenter();
-    schedulePreview();
-  },
-  onBackgroundHover(background) {
-    state.hoverBackground = background;
-    if (background && background.kind !== 'none') void loadSegmenter();
-  },
   onSettingsChange: schedulePreview,
-  onSticker: (sticker) => stickers.add(sticker),
-  onClearStickers: () => stickers.clear(),
 });
 
 /** What staff left on in Konten booth; everything until the server answers. */
@@ -234,11 +219,8 @@ function showView(view: View): void {
     void boot();
   }
   updateCustomerShell();
-  stickers.setVisible(view === 'photobooth');
   if (view !== 'photobooth') booth.showPreview(null);
   if (view === 'photobooth') {
-    // Load segmentation up front so hovering a backdrop previews it at once.
-    void loadSegmenter();
     schedulePreview();
   }
   // A dashboard number opens the gallery filtered once; any other way in shows every shot.
@@ -269,6 +251,8 @@ function showView(view: View): void {
   syncLoop();
 }
 
+// Sets the page's mirror class from this device's saved choice.
+writeMirror(readMirror());
 const stageEl = document.querySelector<HTMLElement>('.stage')!;
 
 /** Shapes the stage like the video on screen, so no height goes to letterbox bars. */
@@ -286,22 +270,6 @@ function currentFrame(): HTMLCanvasElement {
   return captureFrame(video, overlay.canvas);
 }
 
-/** A photobooth shot: the frame plus the stickers placed on it. */
-function boothFrame(): HTMLCanvasElement {
-  const frame = currentFrame();
-  drawStickers(frame, stickers.list());
-  return frame;
-}
-
-function shownBackground(): Background {
-  return state.hoverBackground ?? state.background;
-}
-
-/** The backdrop only applies in the photobooth, and needs the on-device segmenter. */
-function backgroundActive(): boolean {
-  return state.view === 'photobooth' && shownBackground().kind !== 'none';
-}
-
 /** Redraws the sheet preview from the live camera: what Start would print right now. */
 async function refreshPreview(): Promise<void> {
   if (state.view !== 'photobooth' || state.booth.running || state.previewBusy) return;
@@ -312,7 +280,7 @@ async function refreshPreview(): Promise<void> {
   state.previewBusy = true;
   try {
     const settings = booth.settings();
-    const shot = boothFrame();
+    const shot = currentFrame();
     const shots = Array.from({ length: shotsFor(settings.layout) }, () => shot);
     const sheet = await composeBooth(shots, settings.layout, settings.frame, settings.caption, new Date());
     if (state.view === 'photobooth' && !state.booth.running) booth.showPreview(sheet);
@@ -334,6 +302,10 @@ async function startPhotobooth(): Promise<void> {
     setStatus('Nyalakan kamera dulu.', 'warn');
     return;
   }
+  if (!booth.ready()) {
+    setStatus('Bayar dulu dengan QRIS untuk memulai photobooth.', 'warn');
+    return;
+  }
   const settings = booth.settings();
   const total = shotsFor(settings.layout);
   state.booth.running = true;
@@ -344,7 +316,7 @@ async function startPhotobooth(): Promise<void> {
 
   try {
     const shots = await runBoothSession(total, settings.seconds, {
-      capture: boothFrame,
+      capture: currentFrame,
       countdown: (seconds) => booth.countdown(seconds),
       flash: () => booth.flash(),
       shot: (index) => booth.progress(index + 1, total),
@@ -355,11 +327,12 @@ async function startPhotobooth(): Promise<void> {
       return;
     }
     const date = new Date();
-    lastRun = { shots, settings, date, background: backgroundUsed() };
+    lastRun = { shots, settings, date, background: NO_BACKGROUND.id };
     const sheet = await composeBooth(shots, settings.layout, settings.frame, settings.caption, date);
     const blob = await canvasToBlob(sheet);
     await saveShot(blob, 'photobooth', devicePoint(), settings.layout, null, { background: lastRun.background });
     booth.setResult(blob);
+    void offerDownload(blob, 'photobooth');
     await gallery.refresh();
     setStatus('Lembar foto tersimpan di galeri.', 'ok');
   } catch (e) {
@@ -377,16 +350,6 @@ function setStatus(text: string, kind: StatusKind = 'info', retry = false): void
   if (state.status === text) return;
   state.status = text;
   ui.setStatus(text, kind, retry);
-}
-
-/** The person-from-room split behind backdrops and studio cut-outs. A failure leaves backdrops off. */
-async function loadSegmenter(): Promise<void> {
-  if (state.segmenter) return;
-  try {
-    state.segmenter = await getSegmenter();
-  } catch (e) {
-    console.warn('Segmentation unavailable, photos keep their own background', e);
-  }
 }
 
 async function loadGestureRecognizer(): Promise<void> {
@@ -425,17 +388,7 @@ function frame(): void {
   if (!onDevice()) return;
 
   overlay.resize(width, height);
-  state.frameCount += 1;
-  if (!backgroundActive() || !state.segmenter) state.mask = null;
-  else if (state.frameCount % SEGMENT_EVERY === 0) {
-    state.mask = segmentForVideo(state.segmenter, video, timestamp);
-  }
-
   overlay.clear();
-  if (backgroundActive()) {
-    const backdrop = backgroundLayer.render(shownBackground(), video, state.mask, width, height);
-    if (backdrop) overlay.ctx.drawImage(backdrop, 0, 0);
-  }
 }
 
 function startLoop(): void {
@@ -513,8 +466,7 @@ async function boot(): Promise<void> {
 }
 
 ui.setView(state.view);
-stickers.setVisible(false);
-/** The preview follows the live camera, backdrop and stickers, so it refreshes on a slow beat too. */
+/** The preview follows the live camera, so it refreshes on a slow beat too. */
 setInterval(() => void refreshPreview(), 1000);
 
 /** The booth business layer, set up once someone signs in. */
@@ -582,6 +534,17 @@ function openGuest(): void {
   customerMode = true;
   showView('photobooth');
   void gallery.refresh();
+  // Every run starts at Bayar; the layouts stay shut until the booth's QRIS is paid.
+  const boothId = readStored(DEVICE_POINT_KEY);
+  if (!onServer) return booth.setPaywall(blockedPaywall('Pembayaran butuh server booth. Buka photobooth dari alamat komputer booth.'));
+  if (!boothId) return booth.setPaywall(blockedPaywall('Perangkat ini belum dipasangkan ke booth. Minta petugas memilih booth di /admin, halaman Lokasi dan booth.'));
+  booth.setPaywall(blockedPaywall('Menyiapkan pembayaran…'));
+  void openGuestSales(backend, boothId)
+    .then((ops) => booth.setPaywall(ops ? qrisPaywall(ops, boothId) : blockedPaywall('Pemilik Dusun Bambu belum diatur di server booth.')))
+    .catch((error) => {
+      console.error('Photobooth payments unavailable', error);
+      booth.setPaywall(blockedPaywall('Pembayaran tidak tersambung ke server booth. Muat ulang halaman ini.'));
+    });
 }
 
 /** Heartbeats wait for the first camera start, so a page load never reports a camera as unplugged. */

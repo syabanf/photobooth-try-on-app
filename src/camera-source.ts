@@ -33,6 +33,26 @@ export function writeSource(source: CameraSource): void {
   }
 }
 
+const MIRROR_KEY = 'vto:camera-mirror';
+
+/** Whether this device shows the camera flipped like a mirror. On unless staff turned it off. */
+export function readMirror(): boolean {
+  try {
+    return localStorage.getItem(MIRROR_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+export function writeMirror(on: boolean): void {
+  try {
+    localStorage.setItem(MIRROR_KEY, on ? 'on' : 'off');
+  } catch {
+    // Kept for this visit only.
+  }
+  document.documentElement.classList.toggle('camera-unmirrored', !on);
+}
+
 const isRtsp = (url: string) => /^rtsps?:/i.test(url);
 
 /** The address the browser loads: an RTSP camera goes through the booth server's bridge. */
@@ -82,7 +102,9 @@ const FPS = 25;
  * Pumps an IP camera into a canvas and streams the canvas. The camera, or the bridge in front of
  * it, must send CORS headers: without them the browser hides the pixels and nothing can capture.
  */
-async function openIp(url: string, format: 'mjpeg' | 'video'): Promise<OpenedSource> {
+async function openIp(camera: string, format: 'mjpeg' | 'video'): Promise<OpenedSource> {
+  const url = playableUrl(camera);
+  const host = new URL(camera).host;
   const media = format === 'video' ? document.createElement('video') : document.createElement('img');
   media.crossOrigin = 'anonymous';
   if (media instanceof HTMLVideoElement) {
@@ -93,14 +115,14 @@ async function openIp(url: string, format: 'mjpeg' | 'video'): Promise<OpenedSou
   document.body.append(media);
 
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Tidak ada gambar dari ${new URL(url).host} setelah 10 detik.`)), 10_000);
+    const timer = setTimeout(() => reject(new Error(`Tidak ada gambar dari ${host} setelah 10 detik.`)), 10_000);
     const ok = () => {
       clearTimeout(timer);
       resolve();
     };
-    const fail = () => {
+    const fail = async () => {
       clearTimeout(timer);
-      reject(new Error(`${new URL(url).host} gagal dimuat. Periksa link-nya, dan pastikan kamera mengirim header CORS.`));
+      reject(new Error(isRtsp(camera) ? await bridgeError(url, host) : `${host} gagal dimuat. Periksa link-nya, dan pastikan kamera mengirim header CORS.`));
     };
     if (media instanceof HTMLVideoElement) {
       media.addEventListener('loadeddata', ok, { once: true });
@@ -128,7 +150,7 @@ async function openIp(url: string, format: 'mjpeg' | 'video'): Promise<OpenedSou
     ctx.getImageData(0, 0, 1, 1);
   } catch {
     media.remove();
-    throw new Error(`${new URL(url).host} tidak mengizinkan halaman ini membaca gambarnya. Nyalakan CORS di kamera atau bridge (go2rtc: api origin "*").`);
+    throw new Error(`${host} tidak mengizinkan halaman ini membaca gambarnya. Nyalakan CORS di kamera atau bridge (go2rtc: api origin "*").`);
   }
 
   // A timer, not requestAnimationFrame: the pump must keep going while the tab is in the background.
@@ -144,6 +166,21 @@ async function openIp(url: string, format: 'mjpeg' | 'video'): Promise<OpenedSou
       media.remove();
     },
   };
+}
+
+/** Why the RTSP bridge refused: an <img> error carries no status, so ask the bridge once more. */
+async function bridgeError(url: string, host: string): Promise<string> {
+  const response = await fetch(url).catch(() => null);
+  if (response?.ok) {
+    void response.body?.cancel();
+    return `${host} terputus. Coba lagi.`;
+  }
+  if (response?.status === 403)
+    return `Kamera RTSP ${host} hanya bisa dibuka dari komputer booth, atau dari PC sejaringan kalau server booth dijalankan dengan BOOTH_LAN=1.`;
+  if (response?.status === 502 || response?.status === 504)
+    return `${host} tidak mengirim gambar. Periksa link, user, sandi, dan pastikan server booth satu jaringan dengan kamera.`;
+  const body = (await response?.json().catch(() => null)) as { error?: string } | null;
+  return body?.error ?? `Server booth tidak menjawab untuk ${host}.`;
 }
 
 /**
@@ -190,7 +227,7 @@ async function openDslr(link: DslrLink): Promise<OpenedSource> {
 const PREFERRED = { width: { ideal: 1280 }, height: { ideal: 720 } };
 
 export async function openSource(source: CameraSource): Promise<OpenedSource> {
-  if (source.kind === 'ip') return openIp(playableUrl(source.url), source.format);
+  if (source.kind === 'ip') return openIp(source.url, source.format);
   if (source.kind === 'dslr') return openDslr(source.link);
   if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('Camera API unavailable', 'SecurityError');
   const video: MediaTrackConstraints =

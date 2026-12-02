@@ -1,13 +1,13 @@
-// Photobooth controls as a four-step flow (layout, background, stickers, print), plus the countdown,
+// Photobooth controls as a three-step flow (pay, layout, print), plus the countdown,
 // flash, progress and sheet preview drawn over the camera.
 
-import { NO_BACKGROUND, SCENERY, STUDIO_BACKGROUNDS, imageBackground, loadBackground, paintedBackdrop, type Background } from './backgrounds';
+import { paintedBackdrop, type Background } from './backgrounds';
 import { icon } from './icons';
 import { FRAMES, LAYOUTS, PAPER_LABELS, shotsFor, type BoothFrame, type BoothLayout, type LayoutDef } from './photobooth';
-import { STICKERS, type StickerDef } from './stickers';
 import { celebrate } from './confetti';
-import { segmented } from './ui';
 import type { BoothContent } from './ops/model';
+import { segmented } from './ui';
+import { el, qrCanvas } from './ops/ui/kit';
 
 export interface BoothSettings {
   layout: BoothLayout;
@@ -24,35 +24,40 @@ export interface BoothPanelHandlers {
   onAiEdit(): void;
   /** Opens the share sheet for the finished sheet. */
   onShare(sheet: Blob): void;
-  onBackground(background: Background): void;
-  /** A backdrop under the mouse, shown on the camera until the pointer leaves; null when it leaves. */
-  onBackgroundHover(background: Background | null): void;
   /** Any sheet setting changed, so the preview should redraw. */
   onSettingsChange(): void;
-  onSticker(sticker: StickerDef): void;
-  onClearStickers(): void;
 }
 
 export interface BoothPanel {
   settings(): BoothSettings;
   setRunning(running: boolean): void;
   setResult(blob: Blob): void;
+  /** The phone download link for the latest sheet: 'loading' while it uploads, null when there is none. */
+  setDownload(link: string | null | 'loading'): void;
   /** The sheet as it would print right now, shown on the camera; null hides it. */
   showPreview(sheet: HTMLCanvasElement | null): void;
   progress(done: number, total: number): void;
   countdown(seconds: number | null): void;
   flash(): void;
   hideHud(): void;
-  /** Shows only the layouts and backdrops staff left on in Konten booth. */
+  /** Shows only the layouts staff left on in Konten booth. */
   setContent(content: BoothContent): void;
+  /** Puts a payment before every run; null lets guests start for free. */
+  setPaywall(paywall: Paywall | null): void;
+  /** False while the guest still has to pay for this run. */
+  ready(): boolean;
 }
 
-type Step = 0 | 1 | 2 | 3 | 'result';
+/** Charges the guest for one run. mount draws the bill into host, calls paid() once settled, and returns a cleanup. */
+export interface Paywall {
+  mount(host: HTMLElement, paid: () => void): () => void;
+}
+
+type Step = 0 | 1 | 2 | 'result';
 
 const STEPS = [
+  { title: 'Bayar dulu, yuk!', hint: 'Pindai QRIS untuk membuka photobooth. Setelah lunas, pilih gaya lalu mulai berfoto.' },
   { title: 'Mau gaya apa?', hint: 'Pilih susunan foto di lembar cetak.' },
-  { title: 'Mau foto di mana?', hint: 'Pilih latar di belakangmu: tempat di Dusun Bambu, pemandangan, atau studio.' },
-  { title: 'Kasih stiker, yuk!', hint: 'Ketuk stiker, lalu seret ke posisinya di kamera.' },
   { title: 'Siap bergaya!', hint: 'Pilih bingkai, timer dan keterangan, lalu mulai.' },
 ] as const;
 
@@ -67,7 +72,7 @@ const POSES = [
   'Love sign pakai jari',
   'Gaya model sampul majalah',
 ];
-const LAST_STEP = 3;
+const LAST_STEP = 2;
 
 export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
@@ -76,7 +81,8 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   const next = $<HTMLButtonElement>('#boothNext');
   const nav = $<HTMLElement>('#boothNav');
   const resultActions = $<HTMLElement>('#boothResultActions');
-  const result = $<HTMLElement>('#boothResult');
+  const result = $<HTMLImageElement>('#boothResult');
+  const qr = $<HTMLElement>('#boothQr');
   const hint = $<HTMLElement>('#boothStepHint');
   const title = $<HTMLElement>('#boothTitle');
   const count = $<HTMLElement>('#boothStepCount');
@@ -100,12 +106,39 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     seconds: 3,
     caption: 'Dusun Bambu',
   };
-  let step: Step = 0;
+  let step: Step = 1;
   let running = false;
   let latest: { blob: Blob; url: string } | null = null;
+  let paywall: Paywall | null = null;
+  let paid = false;
+  let unmountPay: (() => void) | null = null;
 
-  function goTo(target: Step): void {
+  const payable = () => !!paywall;
+  const locked = () => payable() && !paid;
+  /** The step Back stops at: payment until it is settled, then the layouts. */
+  const first = () => (locked() ? 0 : 1);
+
+  function lockSteps(): void {
+    steps[0].hidden = !payable();
+    steps.forEach((button, i) => {
+      button.disabled = running || (i === 0 ? !locked() : locked());
+      button.querySelector('.step-num')!.textContent = String(payable() ? i + 1 : i);
+    });
+  }
+
+  function goTo(wanted: Step): void {
+    const target: Step = wanted === 'result' ? wanted : locked() ? 0 : Math.max(wanted, 1) as Step;
     step = target;
+    unmountPay?.();
+    unmountPay = null;
+    if (target === 0 && paywall) {
+      unmountPay = paywall.mount($<HTMLElement>('#boothPay'), () => {
+        paid = true;
+        goTo(1);
+      });
+      // The QR may have been paid while the bill was drawn.
+      if (step !== 0) return;
+    }
     const index = target === 'result' ? LAST_STEP + 1 : target;
     for (const panel of panels) panel.hidden = panel.dataset.panel !== String(target);
     steps.forEach((button, i) => {
@@ -114,13 +147,18 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     });
     title.textContent = target === 'result' ? 'Fotomu siap dibawa pulang!' : STEPS[target].title;
     hint.textContent = target === 'result' ? 'Tersimpan di galeri. Cetak, simpan, atau bagikan ke teman.' : STEPS[target].hint;
-    count.textContent = target === 'result' ? 'Selesai' : `Langkah ${target + 1} dari ${STEPS.length}`;
+    const offset = payable() ? 0 : 1;
+    count.textContent = target === 'result' ? 'Selesai' : `Langkah ${target + 1 - offset} dari ${STEPS.length - offset}`;
     nav.hidden = target === 'result';
     stepper.hidden = target === 'result';
     resultActions.hidden = target !== 'result';
-    back.disabled = target === 0;
-    next.hidden = target === 'result' || target === LAST_STEP;
+    // The finished sheet takes the camera's place until the guest starts a new one.
+    result.hidden = target !== 'result';
+    if (target === 'result') preview.hidden = true;
+    back.disabled = target === 'result' || target <= first();
+    next.hidden = target === 'result' || target === 0 || target === LAST_STEP;
     start.hidden = target !== LAST_STEP;
+    lockSteps();
   }
 
   /** Shot count and roughly how long the run takes, so there are no surprises after Start. */
@@ -149,7 +187,6 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     }),
   );
 
-  const showBackgrounds = mountScene(handlers);
   let hiddenLayouts = new Set<string>();
   drawLayouts($('#boothLayouts'), settings.layout, hiddenLayouts);
 
@@ -179,7 +216,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     if (typeof step === 'number' && step < LAST_STEP) goTo((step + 1) as Step);
   });
   start.addEventListener('click', () => (running ? handlers.onCancel() : handlers.onStart()));
-  $<HTMLButtonElement>('#boothAgain').addEventListener('click', () => goTo(0));
+  $<HTMLButtonElement>('#boothAgain').addEventListener('click', () => goTo(1));
   $<HTMLButtonElement>('#boothOpenGallery').addEventListener('click', handlers.onOpenGallery);
   $<HTMLButtonElement>('#boothAiEdit').addEventListener('click', handlers.onAiEdit);
   $<HTMLButtonElement>('#boothShare').addEventListener('click', () => {
@@ -187,7 +224,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   });
 
   describeRun();
-  goTo(0);
+  goTo(1);
 
   return {
     settings: () => ({ ...settings }),
@@ -200,20 +237,26 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       start.replaceChildren(icon(isRunning ? 'close' : 'aperture'), label);
       start.classList.toggle('btn-primary', !isRunning);
       start.classList.toggle('btn-secondary', isRunning);
-      back.disabled = isRunning;
-      for (const button of steps) button.disabled = isRunning;
+      back.disabled = isRunning || step === first();
+      lockSteps();
       if (isRunning) preview.hidden = true;
     },
     setResult(blob) {
+      // A paid run is spent: the next guest pays again.
+      paid = false;
       if (latest) URL.revokeObjectURL(latest.url);
       latest = { blob, url: URL.createObjectURL(blob) };
-      const img = document.createElement('img');
-      img.src = latest.url;
-      img.alt = 'Lembar photobooth terbaru';
-      result.replaceChildren(img);
+      result.src = latest.url;
       goTo('result');
       celebrate($<HTMLElement>('.stage-card'));
       resultActions.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    },
+    setDownload(link) {
+      if (link === 'loading') return qr.replaceChildren(el('p', 'card-desc', 'Menyiapkan QR download…'));
+      if (!link) return qr.replaceChildren(el('p', 'card-desc', 'QR download belum tersedia. Ketuk Bagikan untuk menyimpan fotomu.'));
+      const text = el('div', 'booth-qr-text');
+      text.append(el('strong', '', 'Scan untuk download'), el('span', '', 'Arahkan kamera ponsel ke QR ini. Ponsel harus tersambung ke Wi-Fi yang sama.'));
+      qr.replaceChildren(qrCanvas(link, 168), text);
     },
     showPreview(sheet) {
       preview.hidden = !sheet;
@@ -253,6 +296,12 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       hud.hidden = true;
       countdownEl.hidden = true;
     },
+    setPaywall(next) {
+      paywall = next;
+      paid = false;
+      if (!running && step !== 'result') goTo(step);
+    },
+    ready: () => !locked(),
     setContent(content) {
       hiddenLayouts = new Set(content.hiddenLayouts);
       // A layout switched off while picked gives way to the first one still on.
@@ -261,7 +310,6 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
         changed();
       }
       drawLayouts($('#boothLayouts'), settings.layout, hiddenLayouts);
-      showBackgrounds(new Set(content.hiddenBackgrounds));
     },
   };
 }
@@ -276,127 +324,6 @@ export function backgroundPreview(background: Background): HTMLElement {
   else if (background.image) preview.style.backgroundImage = `url("${background.image.src}")`;
   else preview.style.backgroundImage = `url("${paintedBackdrop(background, 96, 64).toDataURL()}")`;
   return preview;
-}
-
-/** Backdrop tiles, the upload tile and the sticker palette. Returns how to hide backdrops staff switched off. */
-function mountScene(handlers: BoothPanelHandlers): (hidden: ReadonlySet<string>) => void {
-  const scenery = document.querySelector<HTMLElement>('#sceneryGrid')!;
-  const studio = document.querySelector<HTMLElement>('#boothBackgrounds')!;
-  const upload = document.querySelector<HTMLInputElement>('#bgUpload')!;
-  let custom: HTMLButtonElement | null = null;
-  // Photos download on first use; these tokens let the latest pick or hover win a race.
-  let pickToken = 0;
-  let hoverToken = 0;
-
-  const markActive = (id: string) => {
-    for (const tile of document.querySelectorAll<HTMLElement>('.bg-tile')) {
-      tile.classList.toggle('is-active', tile.dataset.bg === id);
-    }
-  };
-
-  const withPhoto = async (tile: HTMLElement, background: Background) => {
-    if (!background.src || background.image) return background;
-    tile.classList.add('is-loading');
-    try {
-      return await loadBackground(background);
-    } finally {
-      tile.classList.remove('is-loading');
-    }
-  };
-
-  const shell = (label: string, preview: HTMLElement) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'bg-tile';
-    const caption = document.createElement('span');
-    caption.textContent = label;
-    button.append(preview, caption);
-    return button;
-  };
-
-  const tile = (background: Background) => {
-    const button = shell(background.label, backgroundPreview(background));
-    button.dataset.bg = background.id;
-    button.addEventListener('click', async () => {
-      const token = ++pickToken;
-      markActive(background.id);
-      try {
-        const ready = await withPhoto(button, background);
-        if (token === pickToken) handlers.onBackground(ready);
-      } catch (e) {
-        console.warn(e);
-      }
-    });
-    // Mouse only: on touch the tap applies at once and is just as easy to undo.
-    button.addEventListener('pointerenter', async (event) => {
-      if (event.pointerType !== 'mouse') return;
-      const token = ++hoverToken;
-      try {
-        const ready = await withPhoto(button, background);
-        if (token === hoverToken) handlers.onBackgroundHover(ready);
-      } catch (e) {
-        console.warn(e);
-      }
-    });
-    button.addEventListener('pointerleave', () => {
-      hoverToken++;
-      handlers.onBackgroundHover(null);
-    });
-    return button;
-  };
-
-  scenery.replaceChildren(...SCENERY.map(tile));
-  studio.replaceChildren(...STUDIO_BACKGROUNDS.map(tile));
-  markActive(STUDIO_BACKGROUNDS[0].id);
-
-  const uploadPreview = document.createElement('span');
-  uploadPreview.className = 'bg-preview bg-preview--upload';
-  uploadPreview.append(icon('upload'));
-  const uploadTile = shell('Unggah', uploadPreview);
-  uploadTile.addEventListener('click', () => upload.click());
-  studio.append(uploadTile);
-
-  upload.addEventListener('change', () => {
-    const file = upload.files?.[0];
-    upload.value = '';
-    if (!file) return;
-    const image = new Image();
-    image.onload = () => {
-      const background = imageBackground(image);
-      custom?.remove();
-      custom = tile(background);
-      studio.insertBefore(custom, uploadTile);
-      custom.click();
-    };
-    image.src = URL.createObjectURL(file);
-  });
-
-  segmented(document.querySelector<HTMLElement>('#bgTabs')!, (button) => {
-    const showScenery = button.dataset.bgTab === 'scenery';
-    scenery.hidden = !showScenery;
-    studio.hidden = showScenery;
-  });
-
-  const palette = document.querySelector<HTMLElement>('#boothStickers')!;
-  palette.replaceChildren(
-    ...STICKERS.map((sticker) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = `sticker-pick${sticker.kind === 'badge' ? ' sticker-pick--badge' : ''}`;
-      button.textContent = sticker.text;
-      button.setAttribute('aria-label', `Tambah stiker ${sticker.id}`);
-      button.addEventListener('click', () => handlers.onSticker(sticker));
-      return button;
-    }),
-  );
-  document.querySelector<HTMLButtonElement>('#stickerClear')!.addEventListener('click', handlers.onClearStickers);
-
-  return (hidden) => {
-    // "Tanpa latar" always stays, so a guest can turn a backdrop off.
-    for (const tile of document.querySelectorAll<HTMLElement>('.bg-tile[data-bg]')) tile.hidden = tile.dataset.bg !== NO_BACKGROUND.id && hidden.has(tile.dataset.bg!);
-    const active = document.querySelector<HTMLButtonElement>('.bg-tile.is-active');
-    if (active?.hidden) document.querySelector<HTMLButtonElement>(`.bg-tile[data-bg="${NO_BACKGROUND.id}"]`)?.click();
-  };
 }
 
 /** One layout as a small drawing: the sheet with its photo windows where the print puts them. */

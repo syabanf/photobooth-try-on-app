@@ -15,12 +15,17 @@
       "runtimeArgs": [
         "dev",
         "--port",
-        "5174"
+        "5174",
+        "--host"
       ],
       "env": {
-        "DATABASE_URL": "postgres://booth:dev@127.0.0.1:54329/dusunbambu"
+        "DATABASE_URL": "postgres://booth:dev@127.0.0.1:54329/dusunbambu",
+        "DEV_HTTPS": "1",
+        "BOOTH_LAN": "1",
+        "PHOTO_PUBLIC_ORIGIN": "https://192.168.1.63:5174"
       },
-      "port": 5174
+      "port": 5174,
+      "url": "https://localhost:5174"
     }
   ]
 }

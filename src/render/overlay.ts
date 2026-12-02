@@ -1,3 +1,5 @@
+import { readMirror } from '../camera-source';
+
 /** Resizes a canvas only when the size changes, since any assignment clears it. */
 export function sizeCanvas(canvas: HTMLCanvasElement, width: number, height: number): void {
   if (canvas.width !== width) canvas.width = width;
@@ -24,16 +26,18 @@ export class Overlay {
   }
 }
 
-/** Mirrored copy of what the viewer sees: the video, plus the backdrop overlay when there is one. */
+/** What the viewer sees, mirrored when the screen is: the video, plus the backdrop overlay when there is one. */
 export function captureFrame(video: HTMLVideoElement, overlay: HTMLCanvasElement | null): HTMLCanvasElement {
   const out = document.createElement('canvas');
   out.width = video.videoWidth;
   out.height = video.videoHeight;
   const ctx = out.getContext('2d')!;
-  // Restore afterwards: callers draw on this canvas in screen orientation, stickers included.
+  // Restore afterwards: callers draw on this canvas in screen orientation.
   ctx.save();
-  ctx.translate(out.width, 0);
-  ctx.scale(-1, 1);
+  if (readMirror()) {
+    ctx.translate(out.width, 0);
+    ctx.scale(-1, 1);
+  }
   ctx.drawImage(video, 0, 0);
   if (overlay) ctx.drawImage(overlay, 0, 0, out.width, out.height);
   ctx.restore();

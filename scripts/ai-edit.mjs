@@ -2,7 +2,7 @@
 // OpenAI's image edit API. The key, model and quality come from Akun AI (scripts/ai-config.mjs) and
 // the key never reaches the browser. Only the booth computer may call it, a few edits at a time, so a phone on the venue
 // Wi-Fi cannot spend the venue's credit. Shared by `pnpm serve` and the Vite dev server.
-import { fromBoothComputer } from './booth-only.mjs';
+import { fromBoothNetwork } from './booth-only.mjs';
 import { readAiConfig } from './ai-config.mjs';
 
 const MAX_RUNNING = 2;
@@ -53,7 +53,7 @@ async function readJson(req) {
 export const aiEditHandler = (dataDir) => (req, res) => {
   const { pathname } = new URL(req.url || '/', 'http://localhost');
   if (pathname !== '/api/ai/status' && pathname !== '/api/ai/edit') return false;
-  if (!fromBoothComputer(req)) return reply(res, 403, { error: 'Edit AI hanya dari komputer booth.' }), true;
+  if (!fromBoothNetwork(req)) return reply(res, 403, { error: 'Edit AI hanya dari komputer booth.' }), true;
   const config = readAiConfig(dataDir);
   const key = config.apiKey;
   if (pathname === '/api/ai/status') return reply(res, 200, { enabled: Boolean(key) }), true;

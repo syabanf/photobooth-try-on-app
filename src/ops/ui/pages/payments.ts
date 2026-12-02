@@ -343,7 +343,7 @@ async function qrisFromImage(file: File): Promise<string> {
 }
 
 /** Adding the shop QRIS: from a picture where this browser can read one, otherwise by pasting. */
-function addShopQris(ops: Ops): void {
+export function addShopQris(ops: Ops): void {
   if (!('BarcodeDetector' in window)) return staticDialog(ops);
   const picker = el('input');
   picker.type = 'file';
