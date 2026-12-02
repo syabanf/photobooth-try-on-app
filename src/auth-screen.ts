@@ -278,7 +278,7 @@ export function mountAccountButton(backend: AccountBackend, session: Session, ro
   });
 }
 
-function changePassword(backend: AccountBackend): void {
+export function changePassword(backend: AccountBackend): void {
   const form = el('form', 'form-stack');
   form.id = 'changePassword';
   form.noValidate = true;

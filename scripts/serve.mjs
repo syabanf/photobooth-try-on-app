@@ -13,7 +13,13 @@ import { brotliCompress, constants, gzip } from 'node:zlib';
 import { fromBoothComputer } from './booth-only.mjs';
 import { handleCameraProxy } from './camera-proxy.mjs';
 import { handleRtspBridge } from './rtsp-bridge.mjs';
+import { aiEditHandler } from './ai-edit.mjs';
 import { qrisHandler } from './qris-mutations.mjs';
+
+// Server-only secrets such as OPENAI_API_KEY; Docker passes them as environment variables instead.
+try {
+  process.loadEnvFile();
+} catch {}
 
 const port = Number(process.env.PORT || 4173);
 const host = process.env.HOST || '0.0.0.0';
@@ -34,6 +40,7 @@ function localAddress() {
 }
 const publicOrigin = (process.env.PHOTO_PUBLIC_ORIGIN || `http://${localAddress()}:${port}`).replace(/\/$/, '');
 const handleQris = qrisHandler(join(data, 'qris.json'), publicOrigin);
+const handleAiEdit = aiEditHandler(data);
 const api = process.env.DATABASE_URL
   ? await (await import(pathToFileURL(resolve('dist-server/entry.js')).href)).startApi(process.env.DATABASE_URL, data)
   : null;
@@ -79,7 +86,7 @@ async function bytes(req, limit) {
 }
 
 async function serve(req, res) {
-  if (handleCameraProxy(req, res) || handleRtspBridge(req, res) || handleQris(req, res)) return;
+  if (handleCameraProxy(req, res) || handleRtspBridge(req, res) || handleAiEdit(req, res) || handleQris(req, res)) return;
   const url = new URL(req.url || '/', 'http://localhost');
   if (api && (await api.handle(req, res, url))) return;
   if (url.pathname === '/connection-test' && req.method === 'GET') {

@@ -4,6 +4,10 @@
 import type { OpsView, View } from '../../ui';
 import type { Ops } from '../ops';
 import { renderCameras } from './pages/cameras';
+import { renderAccount } from './pages/account';
+import { renderUsage } from './pages/usage';
+import { renderAiAccount } from './pages/ai-account';
+import { renderAiPresets, renderBackdrops, renderLayouts } from './pages/content';
 import { renderBranding } from './pages/branding';
 import { renderDevices } from './pages/devices';
 import { renderFaces } from './pages/faces';
@@ -32,8 +36,15 @@ export interface PageContext {
 
 type Render = (context: PageContext) => HTMLElement;
 
-const PAGES: Record<OpsView, { render: Render; permission: Permission }> = {
+/** Each page and the permission it needs; null for pages everyone signed in may open. */
+const PAGES: Record<OpsView, { render: Render; permission: Permission | null }> = {
   setup: { render: renderSetup, permission: 'settings.manage' },
+  usage: { render: renderUsage, permission: 'reports.view' },
+  layouts: { render: renderLayouts, permission: 'frames.manage' },
+  backdrops: { render: renderBackdrops, permission: 'frames.manage' },
+  ai: { render: renderAiPresets, permission: 'frames.manage' },
+  aiAccount: { render: renderAiAccount, permission: 'settings.manage' },
+  account: { render: renderAccount, permission: null },
   cameras: { render: renderCameras, permission: 'devices.manage' },
   faces: { render: renderFaces, permission: 'queue.run' },
   roles: { render: renderRoles, permission: 'staff.manage' },
@@ -57,7 +68,7 @@ const OTHER_PAGES: Partial<Record<View, Permission>> = { dashboard: 'reports.vie
 
 /** Whether this person may open a page, so the menus can leave it out. */
 export function mayOpen(ops: Ops, view: View): boolean {
-  const permission = (PAGES as Partial<Record<View, { permission: Permission }>>)[view]?.permission ?? OTHER_PAGES[view];
+  const permission = (PAGES as Partial<Record<View, { permission: Permission | null }>>)[view]?.permission ?? OTHER_PAGES[view];
   return !permission || can(ops.actor(), permission);
 }
 
@@ -78,7 +89,7 @@ export function mountOpsRouter(ops: Ops, nav: (view: View) => void): OpsRouter {
     if (!current) return;
     const scroll = container.closest('.main')?.scrollTop ?? 0;
     const page = PAGES[current];
-    if (!can(ops.actor(), page.permission)) {
+    if (page.permission && !can(ops.actor(), page.permission)) {
       const locked = el('div', 'card page-card empty');
       locked.append(el('p', 'empty-title', 'Tidak tersedia untuk peran Anda'), el('p', 'empty-desc', `${ops.actor()?.name ?? 'Pengguna ini'} tidak punya izin membuka halaman ini. Ganti pengguna di halaman Pengguna atau minta bantuan pemilik.`));
       container.replaceChildren(locked);

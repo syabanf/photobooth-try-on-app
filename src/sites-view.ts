@@ -6,6 +6,7 @@ import { confirmDialog, formDialog } from './dialogs';
 import { actionButton, el, stat, tile } from './dom';
 import { icon, iconButton } from './icons';
 import { readStored, segmented, writeStored } from './ui';
+import { DEVICE_POINT_KEY } from './ops/booth-content';
 
 export interface SitesHandlers {
   /** Captures saved on this device, keyed by point id. */
@@ -14,6 +15,8 @@ export interface SitesHandlers {
   onDevicePoint(): void;
   /** Locations or points changed, so other parts of the app can pick up the new lists. */
   onSites?(sites: Sites): void;
+  /** Opens the booth wizard instead of the plain booth form; `done` redraws the list after a save. */
+  editBooth?(sites: Sites, point: Point | undefined, locationId: string | undefined, done: () => Promise<void>): void;
 }
 
 export interface SitesView {
@@ -54,6 +57,7 @@ export function mountSitesView(backend: AccountBackend, account: Account, handle
   let sites: Sites = { locations: [], points: [] };
   let counts = new Map<string, number>();
   let devicePoint = readStored(deviceKey);
+  if (devicePoint) writeStored(DEVICE_POINT_KEY, devicePoint);
 
   const locationOf = (point: Point) => sites.locations.find((location) => location.id === point.locationId);
   const pointsIn = (location: Location) => sites.points.filter((point) => point.locationId === location.id);
@@ -62,6 +66,8 @@ export function mountSitesView(backend: AccountBackend, account: Account, handle
   function setDevicePoint(id: string | null): void {
     devicePoint = id;
     writeStored(deviceKey, id);
+    // The guest photobooth runs without sign-in, so it reads the booth from a key without the account.
+    writeStored(DEVICE_POINT_KEY, id);
     render();
     handlers.onDevicePoint();
   }
@@ -115,6 +121,7 @@ export function mountSitesView(backend: AccountBackend, account: Account, handle
       editLocation();
       return;
     }
+    if (handlers.editBooth) return handlers.editBooth(sites, point, locationId, refresh);
     const takenCodes = sites.points.filter((other) => other.id !== point?.id).map((other) => other.code);
     const startLocation = point?.locationId ?? locationId ?? sites.locations[0].id;
     const suggest = (id: string) => suggestPointCode(sites.locations.find((location) => location.id === id)?.name ?? '', takenCodes);

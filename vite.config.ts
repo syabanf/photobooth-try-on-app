@@ -5,9 +5,17 @@ import { handleCameraProxy } from './scripts/camera-proxy.mjs';
 import { qrisHandler } from './scripts/qris-mutations.mjs';
 // @ts-expect-error: the same.
 import { handleRtspBridge } from './scripts/rtsp-bridge.mjs';
+// @ts-expect-error: the same.
+import { aiEditHandler } from './scripts/ai-edit.mjs';
+
+// Server-only secrets (OPENAI_API_KEY) for the dev server's /api/ai. Vite never sends them to the page.
+try {
+  process.loadEnvFile();
+} catch {}
 
 const dataDir = process.env.PHOTO_DATA_DIR || '.photo-delivery';
 const handleQris = qrisHandler(`${dataDir}/qris.json`);
+const handleAiEdit = aiEditHandler(dataDir);
 
 export default defineConfig(({ isSsrBuild }) => ({
   // The dev server answers /api/camera/... and /api/qris/... the same way `pnpm serve` does, so
@@ -19,7 +27,7 @@ export default defineConfig(({ isSsrBuild }) => ({
         // The same /api as `pnpm serve`, loaded through Vite so server/ edits apply on reload.
         const api = process.env.DATABASE_URL ? server.ssrLoadModule('/server/entry.ts').then((entry) => entry.startApi(process.env.DATABASE_URL, dataDir)) : null;
         server.middlewares.use((req, res, next) => {
-          if (handleCameraProxy(req, res) || handleRtspBridge(req, res) || handleQris(req, res)) return;
+          if (handleCameraProxy(req, res) || handleRtspBridge(req, res) || handleAiEdit(req, res) || handleQris(req, res)) return;
           if (!api) return next();
           void api.then((ready) => ready.handle(req, res, new URL(req.url ?? '/', 'http://localhost'))).then((handled) => !handled && next(), next);
         });

@@ -1,14 +1,14 @@
 import { openDialog } from './dialogs';
 import { hydrateIcons, icon, type IconName } from './icons';
 
-export type OpsView = 'setup' | 'cameras' | 'faces' | 'roles' | 'signins' | 'history' | 'pos' | 'queue' | 'sales' | 'payments' | 'reports' | 'vouchers' | 'frames' | 'branding' | 'devices' | 'staff' | 'settings';
+export type OpsView = 'setup' | 'usage' | 'layouts' | 'backdrops' | 'ai' | 'aiAccount' | 'account' | 'cameras' | 'faces' | 'roles' | 'signins' | 'history' | 'pos' | 'queue' | 'sales' | 'payments' | 'reports' | 'vouchers' | 'frames' | 'branding' | 'devices' | 'staff' | 'settings';
 export type View = 'dashboard' | 'photobooth' | 'gallery' | 'sites' | 'session' | 'presets' | 'gate' | OpsView;
 
 /** Views that show the camera stage. */
 export const CAMERA_VIEWS: readonly View[] = ['photobooth', 'session', 'gate'];
 
 /** Business pages, drawn by src/ops/ui into one container. */
-export const OPS_VIEWS: readonly OpsView[] = ['setup', 'cameras', 'faces', 'roles', 'signins', 'history', 'pos', 'queue', 'sales', 'payments', 'reports', 'vouchers', 'frames', 'branding', 'devices', 'staff', 'settings'];
+export const OPS_VIEWS: readonly OpsView[] = ['setup', 'usage', 'layouts', 'backdrops', 'ai', 'aiAccount', 'account', 'cameras', 'faces', 'roles', 'signins', 'history', 'pos', 'queue', 'sales', 'payments', 'reports', 'vouchers', 'frames', 'branding', 'devices', 'staff', 'settings'];
 export const isOpsView = (view: View): view is OpsView => (OPS_VIEWS as readonly string[]).includes(view);
 export type StatusKind = 'info' | 'warn' | 'error' | 'ok';
 
@@ -43,11 +43,17 @@ const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = 
   dashboard: { kicker: 'Ringkasan', title: 'Beranda', capture: 'Buka kamera' },
   photobooth: { kicker: 'Foto dengan timer', title: 'Photobooth', capture: 'Mulai photobooth' },
   gallery: { kicker: 'Tersimpan di perangkat ini', title: 'Galeri', capture: 'Buka kamera' },
-  sites: { kicker: 'Tempat usaha berjalan', title: 'Lokasi dan booth', capture: 'Buka kamera' },
+  sites: { kicker: 'Lokasi dan booth yang berjalan', title: 'Booth', capture: 'Buka kamera' },
   session: { kicker: 'Sesi pelanggan', title: 'Booth', capture: 'Buka kamera' },
   presets: { kicker: 'Foto dari kamera, di latar Dusun Bambu', title: 'Generated Photos', capture: 'Buka kamera' },
   gate: { kicker: 'Pindai tiket, foto rombongan', title: 'Gerbang', capture: 'Buka kamera' },
   setup: { kicker: 'Sebelum pelanggan datang', title: 'Panduan setup', capture: 'Buka kamera' },
+  usage: { kicker: 'Layout, latar dan Edit AI yang dipilih tamu', title: 'Laporan', capture: 'Buka kamera' },
+  layouts: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
+  backdrops: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
+  ai: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
+  aiAccount: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
+  account: { kicker: 'Login Anda sendiri', title: 'Akun saya', capture: 'Buka kamera' },
   cameras: { kicker: 'Kamera foto, DSLR booth dan CCTV', title: 'Kamera & CCTV', capture: 'Buka kamera' },
   faces: { kicker: 'Siapa saja yang datang', title: 'Wajah', capture: 'Buka kamera' },
   pos: { kicker: 'Penjualan', title: 'Kasir', capture: 'Buka kamera' },
@@ -67,27 +73,51 @@ const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = 
 };
 
 /** Every page in the More sheet, grouped, with the icon its row shows. */
-// For now the menu holds the two photo flows alone. The other pages stay in the app, ready to come back
-// as groups here: Layani pelanggan, Penjualan dan laporan, Pengaturan, Tim dan akses.
-const MENU: { group: string; items: [View, string, IconName][] }[] = [];
+// The rail groups pages by job: taking photos, running the booths, and logins. Each heading folds.
+const MENU: { group: string; items: [View, string, IconName][] }[] = [
+  {
+    group: 'Foto',
+    items: [
+      // The usual photobooth: every shot goes onto one sheet.
+      ['photobooth', 'Photobooth', 'aperture'],
+      // The photo studio, run inside the app.
+      ['presets', 'Generated Photos', 'images'],
+      // Every photo this device made, from both flows.
+      ['gallery', 'Galeri', 'grid'],
+    ],
+  },
+  {
+    group: 'Booth',
+    items: [
+      // The booths and the locations they stand in, each set up in the booth wizard.
+      ['sites', 'Booth', 'booth'],
+      // The cameras that take the photos, and the CCTV that watches the booths.
+      ['cameras', 'Kamera & CCTV', 'camera'],
+      // The defaults booths start from: layouts, backdrops, Edit AI places and the AI account.
+      ['layouts', 'Konten booth', 'palette'],
+    ],
+  },
+  {
+    group: 'Akun',
+    items: [
+      // Other people's logins: add, change password, remove.
+      ['staff', 'Pengguna', 'users'],
+      // Your own login: password and sign out.
+      ['account', 'Akun saya', 'lock'],
+    ],
+  },
+];
 
 /** The pages on the rail, above the groups. */
 const TOP: [View, string, IconName][] = [
-  // 0. Today's numbers for whoever runs the place: sales, photos, booths.
+  // Today's photos, booths and what needs attention.
   ['dashboard', 'Beranda', 'dashboard'],
-  // 1. The usual photobooth: every shot goes onto one sheet.
-  ['photobooth', 'Photobooth', 'aperture'],
-  // 2. The photo studio: find your queue photo, pick Dusun Bambu spots to print, take them home.
-  ['presets', 'Generated Photos', 'images'],
-  // 3. Every photo this device made, from both flows.
-  ['gallery', 'Galeri', 'grid'],
-  // Pembayaran and Laporan return with payments; the booths run free for now.
-  // The cameras that take the photos, and the CCTV that watches the booths, set up step by step.
-  ['cameras', 'Kamera & CCTV', 'camera'],
-  // Panduan setup stays in the app for later; Kamera & CCTV covers what the booths need now.
-  // 6. Who can sign in, and what each role may do.
-  ['staff', 'Pengguna', 'users'],
+  // Which layouts, backdrops and Edit AI places guests pick.
+  ['usage', 'Laporan', 'chart'],
 ];
+
+/** Pages that sit as tabs under one rail item, so the rail lights that item for them. */
+const RAIL_PARENT: Partial<Record<View, View>> = { backdrops: 'layouts', ai: 'layouts', aiAccount: 'layouts' };
 
 const RAIL_KEY = 'rail-expanded';
 const RAIL_GROUPS_KEY = 'rail-closed-groups';
@@ -248,9 +278,10 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
       retry.hidden = !showRetry;
     },
     setView(view) {
-      for (const button of navButtons) button.dataset.active = String(button.dataset.view === view);
+      const railView = RAIL_PARENT[view] ?? view;
+      for (const button of navButtons) button.dataset.active = String(button.dataset.view === railView);
       // The open page's group unfolds, so the rail always shows where you are.
-      const current = navButtons.find((button) => button.dataset.view === view)?.closest('.rail-group');
+      const current = navButtons.find((button) => button.dataset.view === railView)?.closest('.rail-group');
       if (current?.classList.contains('is-closed')) {
         current.classList.remove('is-closed');
         current.querySelector('.rail-group-head')?.setAttribute('aria-expanded', 'true');

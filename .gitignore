@@ -7,3 +7,6 @@ public/models
 deploy/certs/
 dist-server
 deploy/backups
+.env
+.env.*
+!.env.example

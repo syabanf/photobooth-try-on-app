@@ -94,8 +94,6 @@
               </div>
             </div>
 
-            <div id="dashToday"></div>
-
             <div class="dash-hero">
               <section class="hero-card">
                 <p id="dashPeriodLabel" class="kicker"></p>
@@ -107,6 +105,9 @@
             </div>
 
             <div id="dashStats" class="stat-row stat-row--cards"></div>
+
+            <!-- One card per sidebar menu: is that part of the booth ready? -->
+            <div id="dashMenu"></div>
 
             <div class="dash-lists">
               <section class="card">
@@ -121,11 +122,11 @@
               <section class="card">
                 <header class="card-head">
                   <div>
-                    <h2 class="card-title">Per lokasi</h2>
-                    <p class="card-desc">Jumlah semua booth di satu lokasi.</p>
+                    <h2 class="card-title">Layout terpopuler</h2>
+                    <p class="card-desc">Lembar photobooth dan Edit AI per layout dalam periode terpilih.</p>
                   </div>
                 </header>
-                <div id="dashLocations" class="card-body rank-list"></div>
+                <div id="dashLayouts" class="card-body rank-list"></div>
               </section>
             </div>
 
@@ -133,7 +134,7 @@
               <header class="card-head">
                 <div>
                   <h2 class="card-title">Hasil foto terbaru</h2>
-                  <p class="card-desc">Foto dan lembar cetak terbaru, beserta booth yang mengambilnya.</p>
+                  <p class="card-desc">Lembar photobooth dan hasil Edit AI terbaru, beserta booth yang mengambilnya.</p>
                 </div>
                 <button id="dashOpenGallery" type="button" class="btn btn-outline btn-sm">Buka galeri</button>
               </header>
@@ -239,6 +240,7 @@
                   <footer id="boothResultActions" class="card-foot" hidden>
                     <button id="boothOpenGallery" type="button" class="btn btn-ghost"><i data-icon="images"></i>Galeri</button>
                     <button id="boothAgain" type="button" class="btn btn-outline">Lembar baru</button>
+                    <button id="boothAiEdit" type="button" class="btn btn-secondary" hidden><i data-icon="sparkles"></i>Edit AI</button>
                     <button id="boothShare" type="button" class="btn btn-primary"><i data-icon="share"></i>Bagikan</button>
                   </footer>
                   <p id="boothMeta" class="tip booth-meta"></p>

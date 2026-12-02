@@ -14,7 +14,7 @@
 
 ## Isi data
 
-- Lokasi Dusun Bambu Lembang dengan Booth Saung, Booth Leuweung, dan Kiosk Gerbang.
+- Lokasi Dusun Bambu Lembang dengan satu booth: Booth Saung.
 - 30 hari terakhir: sekitar 1.000 pesanan, lebih ramai di akhir pekan dan jam 13.00 sampai 16.00.
 - Kasir: tunai, e-wallet, dan kartu. Budi dan Wulan bergantian shift, buka 09.00 dengan modal Rp300.000, tutup 21.00. Sebagian besar laci pas, beberapa selisih kecil.
 - Booth: tiket antrean, bayar QRIS, lalu sesi foto.
@@ -25,11 +25,9 @@
 
 - **Hari ini gratis:** preset dicetak Rp0, dan voucher acara `UJICOBA` membuat setiap sesi di semua booth gratis. Kasir tetap memakai harga biasa.
 - **Wajah dummy:** tiket yang masih menunggu, A981 sampai A988, sudah membawa 2–4 wajah ilustrasi dari gerbang (`server/seed/wajah/`, gambar buatan, bukan foto orang). Ketik nomornya di kiosk atau di Preset AI.
-- **Printer:** setiap booth punya printer DNP berisi 700 lembar.
+- **Printer:** Booth Saung punya printer DNP berisi 700 lembar.
 - **ID booth tetap**, jadi tautan tidak berubah setelah seed ulang:
-  - Kiosk Gerbang: `/#display=kiosk&booth=booth-gerbang`
   - Booth Saung: `/#display=kiosk&booth=booth-saung`
-  - Booth Leuweung: `/#display=kiosk&booth=booth-leuweung`
   - TV antrean: `/#display=queue`
   - Photobooth tanpa login: `/#photobooth`
 

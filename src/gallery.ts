@@ -4,10 +4,11 @@
 import type { BoothLayout } from './photobooth';
 import { uuid } from './uuid';
 
-export type ShotKind = 'photobooth' | 'snapshot' | 'gif' | 'video' | 'live' | 'bts' | 'preset';
+export type ShotKind = 'photobooth' | 'ai' | 'snapshot' | 'gif' | 'video' | 'live' | 'bts' | 'preset';
 
 export const SHOT_LABELS: Record<ShotKind, string> = {
   photobooth: 'Photobooth',
+  ai: 'Edit AI',
   snapshot: 'Foto',
   gif: 'GIF',
   video: 'Video',
@@ -29,6 +30,10 @@ export interface Shot {
   pointId?: string | null;
   /** The paid booth session the shot belongs to, for its soft-file page. */
   sessionId?: string | null;
+  /** The backdrop behind the guests: a backdrop id, 'upload' for a guest's own photo. */
+  background?: string | null;
+  /** For Edit AI sheets: the place id, 'custom' for a typed place, 'retouch' for a retouch alone. */
+  aiPlace?: string | null;
 }
 
 const DB_NAME = 'virtual-try-on';
@@ -65,8 +70,9 @@ export async function saveShot(
   pointId: string | null,
   layout: BoothLayout | null = null,
   sessionId: string | null = null,
+  usage: Pick<Shot, 'background' | 'aiPlace'> = {},
 ): Promise<Shot> {
-  const shot: Shot = { id: uuid(), kind, layout, createdAt: Date.now(), blob, pointId, sessionId };
+  const shot: Shot = { id: uuid(), kind, layout, createdAt: Date.now(), blob, pointId, sessionId, ...usage };
   const db = await openDatabase();
   if (db) await run(db, 'readwrite', (store) => store.put(shot));
   else memory.set(shot.id, shot);

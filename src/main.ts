@@ -12,13 +12,14 @@ import { NO_HAND, getGestureRecognizer, readHand } from './tracking/gesture';
 import { HandCursor } from './hand-cursor';
 import { getSegmenter, segmentForVideo, type SegmentMask } from './tracking/segmenter';
 import { nextTimestamp } from './tracking/vision';
-import { CAMERA_VIEWS, isOpsView, mountUi, type StatusKind, type View } from './ui';
+import { CAMERA_VIEWS, isOpsView, mountUi, readStored, type StatusKind, type View } from './ui';
 import { mountBoothPanel } from './booth-panel';
 import { NO_BACKGROUND, type Background } from './backgrounds';
 import { BackgroundLayer } from './render/background-layer';
 import { StickerLayer, drawStickers } from './stickers';
 import { countByPoint, saveShot } from './gallery';
-import { mountGalleryView, type GalleryFilter } from './gallery-view';
+import { OPEN_SHOTS_EVENT, mountGalleryView, type GalleryFilter } from './gallery-view';
+import { choiceLabel } from './usage-labels';
 import { mountShareDialog } from './share-dialog';
 import { composeBooth, runBoothSession, shotsFor } from './photobooth';
 import { browserStore, createLocalBackend, type AccountBackend } from './account/backend';
@@ -38,9 +39,13 @@ import { SimulatedEdsdk, WebcamDriver } from './ops/adapters';
 import { DslrDriver } from './dslr/driver';
 import { mayOpen, mountOpsRouter, type OpsRouter } from './ops/ui/router';
 import { mountSessionPanel } from './ops/ui/session-panel';
-import { renderToday } from './ops/ui/today';
+import { menuAttention, renderMenuCards } from './ops/ui/overview';
 import { notice } from './ops/ui/kit';
 import { askStaff } from './ops/ui/display-lock';
+import { aiEditEnabled, openAiEdit } from './ai-edit';
+import { BOOTH_CONTENT_EVENT, DEFAULT_AI_PLACES, DEVICE_POINT_KEY, contentFor, defaultBoothContent, fetchBoothContent } from './ops/booth-content';
+import { openBoothWizard } from './ops/ui/booth-wizard';
+import type { BoothContent } from './ops/model';
 
 /** Where the staff app lives; the site root is the guests' photobooth. */
 const ADMIN_PATH = '/admin';
@@ -107,8 +112,26 @@ const ui = mountUi(document.body, {
 
 const shareDialog = mountShareDialog();
 
+/** The last finished run, kept so Edit AI can rebuild its sheet from the raw shots. */
+let lastRun: { shots: HTMLCanvasElement[]; settings: ReturnType<typeof booth.settings>; date: Date; background: string } | null = null;
+
+/** The backdrop id the reports count; a guest's own photo counts as 'upload'. */
+const backgroundUsed = () => (state.background.id.startsWith('image-') ? 'upload' : state.background.id);
+
 const booth = mountBoothPanel({
   onStart: () => void startPhotobooth(),
+  onAiEdit() {
+    const run = lastRun;
+    if (!run) return;
+    openAiEdit(run.shots, content.aiPlaces.filter((place) => place.active), async (edited, aiPlace) => {
+      const sheet = await composeBooth(edited, run.settings.layout, run.settings.frame, run.settings.caption, run.date);
+      const blob = await canvasToBlob(sheet);
+      await saveShot(blob, 'ai', devicePoint(), run.settings.layout, null, { background: run.background, aiPlace });
+      booth.setResult(blob);
+      await gallery.refresh();
+      setStatus('Lembar hasil Edit AI tersimpan di galeri.', 'ok');
+    });
+  },
   onCancel: () => (state.booth.cancelled = true),
   onOpenGallery: () => showView('gallery'),
   onShare: (sheet) => void shareDialog.open(sheet, `photobooth-${Date.now()}`),
@@ -127,13 +150,44 @@ const booth = mountBoothPanel({
   onClearStickers: () => stickers.clear(),
 });
 
+/** What staff left on in Konten booth; everything until the server answers. */
+let content = defaultBoothContent();
+/** Whether this computer's booth server has an OpenAI key. */
+let aiKey = false;
+
+/** Applies what the server holds as this booth sees it: its own setup, or the defaults. */
+function applyContent(next: BoothContent): void {
+  content = contentFor(next, devicePoint() ?? readStored(DEVICE_POINT_KEY));
+  booth.setContent(content);
+  // Edit AI shows only on the booth computer, with a key, switched on, and with a place to offer.
+  document.querySelector<HTMLElement>('#boothAiEdit')!.hidden = !(aiKey && content.aiEnabled && content.aiPlaces.some((place) => place.active));
+}
+
+const reloadContent = () => void fetchBoothContent().then(applyContent);
+void aiEditEnabled().then((enabled) => {
+  aiKey = enabled;
+  reloadContent();
+});
+// A guest booth has no live connection, so it checks again on focus and every minute.
+window.addEventListener('focus', reloadContent);
+setInterval(reloadContent, 60_000);
+// Saving on Konten booth in this window applies at once.
+window.addEventListener(BOOTH_CONTENT_EVENT, (event) => applyContent((event as CustomEvent<BoothContent>).detail));
+
 /** The shots a dashboard number asked for, waiting for the gallery to open. */
 let shotFilter: GalleryFilter | null = null;
+function openShots(filter: GalleryFilter): void {
+  shotFilter = filter;
+  showView('gallery');
+}
+// Report rows on the business pages open the gallery the same way the dashboard numbers do.
+window.addEventListener(OPEN_SHOTS_EVENT, (event) => openShots((event as CustomEvent<GalleryFilter>).detail));
 const gallery = mountGalleryView({
   onNewBooth: () => showView('photobooth'),
   onCount: (count) => ui.setGalleryCount(count),
   onShare: (shot) => void shareDialog.open(shot.blob, `${shot.kind}-${shot.createdAt}`),
   pointLabel: (id) => sites?.pointLabel(id) ?? null,
+  choiceLabel: (report, id) => choiceLabel(report, id, business?.ops.state.boothContent.aiPlaces ?? DEFAULT_AI_PLACES)[0],
 });
 
 /** The booth server when the page came from it; otherwise this browser keeps everything. */
@@ -300,9 +354,11 @@ async function startPhotobooth(): Promise<void> {
       setStatus('Photobooth dibatalkan.', 'info');
       return;
     }
-    const sheet = await composeBooth(shots, settings.layout, settings.frame, settings.caption, new Date());
+    const date = new Date();
+    lastRun = { shots, settings, date, background: backgroundUsed() };
+    const sheet = await composeBooth(shots, settings.layout, settings.frame, settings.caption, date);
     const blob = await canvasToBlob(sheet);
-    await saveShot(blob, 'photobooth', devicePoint(), settings.layout);
+    await saveShot(blob, 'photobooth', devicePoint(), settings.layout, null, { background: lastRun.background });
     booth.setResult(blob);
     await gallery.refresh();
     setStatus('Lembar foto tersimpan di galeri.', 'ok');
@@ -632,7 +688,10 @@ async function start(): Promise<void> {
     captureCounts: countByPoint,
     onDevicePoint: () => {
       if (state.view === 'dashboard') void dashboard?.refresh();
+      // This computer now runs as another booth, with that booth's layouts, backdrops and AI.
+      reloadContent();
     },
+    editBooth: (list, point, locationId, done) => business && openBoothWizard({ ops: business.ops, backend, sites: list, point, locationId, onDone: done }),
     onSites: (latest) => {
       if (business) business.ops.sites = latest;
     },
@@ -659,11 +718,9 @@ async function start(): Promise<void> {
   dashboard = mountDashboard(backend, {
     pointLabel: (id) => sites!.pointLabel(id),
     onNavigate: showView,
-    onShots: (filter) => {
-      shotFilter = filter;
-      showView('gallery');
-    },
-    today: () => renderToday(ops, showView),
+    onShots: openShots,
+    menu: () => renderMenuCards(ops, showView),
+    attention: () => menuAttention(ops, showView),
   });
   ops.store.subscribe(() => {
     if (state.view === 'dashboard') void dashboard?.refresh();

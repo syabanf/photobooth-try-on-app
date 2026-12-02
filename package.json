@@ -13,7 +13,7 @@
     "models": "node scripts/fetch-models.mjs",
     "test": "vitest run",
     "gen:samples": "node scripts/gen-samples.mjs",
-    "build:server": "vite build --ssr server/entry.ts --outDir dist-server --emptyOutDir && vite build --ssr server/seed.ts --outDir dist-server",
+    "build:server": "vite build --ssr server/entry.ts --outDir dist-server --emptyOutDir && vite build --ssr server/seed.ts --outDir dist-server --emptyOutDir=false",
     "db:seed": "node dist-server/seed.js",
     "db:reset": "node dist-server/seed.js --reset"
   },

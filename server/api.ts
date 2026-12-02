@@ -18,6 +18,8 @@ import { authorize, type Actor } from './authorize';
 import { DISPLAYS, redact, restore, type Display } from './redact';
 import type { Db } from './db';
 import { RecordStore } from './records';
+// A plain Node module shared with scripts/ai-edit.mjs; types in scripts/ai-config.d.mts.
+import { aiConfigView, readAiConfig, writeAiConfig } from '../scripts/ai-config.mjs';
 
 const COOKIE = 'booth_session';
 const SESSION_DAYS = 30;
@@ -309,6 +311,21 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
     return { id };
   }
 
+  /** Asks OpenAI which image models the key reaches, without spending credit. */
+  async function testAiKey(): Promise<{ ok: boolean; message: string; models: string[]; modelReady: boolean }> {
+    const { apiKey, model } = readAiConfig(dataDir);
+    if (!apiKey) return { ok: false, message: 'Belum ada key.', models: [], modelReady: false };
+    try {
+      const response = await fetch('https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15_000) });
+      const body = (await response.json().catch(() => ({}))) as { data?: { id: string }[]; error?: { message?: string } };
+      if (!response.ok) return { ok: false, message: `OpenAI menolak key ini: ${body.error?.message ?? response.status}`, models: [], modelReady: false };
+      const models = (body.data ?? []).map((entry) => entry.id).filter((id) => /^(gpt-image|dall-e)/.test(id)).sort();
+      return { ok: true, message: 'Key bisa dipakai.', models, modelReady: models.includes(model) };
+    } catch {
+      return { ok: false, message: 'OpenAI tidak menjawab. Cek internet komputer booth.', models: [], modelReady: false };
+    }
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
     const path = url.pathname;
     const method = req.method ?? 'GET';
@@ -375,6 +392,28 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
     }
     if (path === '/api/records' && method === 'POST') return saveRecords(req, url);
 
+    // Akun AI: the OpenAI key, model and quality for Edit AI. The key goes in and never comes back out.
+    if (path.startsWith('/api/ai/')) {
+      const session = await signedIn(req);
+      demand(session, 'settings.manage');
+      const by = actorOf(session).staff?.name ?? 'Pemilik';
+      if (path === '/api/ai/config' && method === 'GET') return aiConfigView(dataDir);
+      if (path === '/api/ai/config' && method === 'PUT') {
+        const { apiKey, model, quality } = await json<{ apiKey?: string; model?: string; quality?: string }>(req);
+        const key = String(apiKey ?? '').trim();
+        if (key && !/^sk-[A-Za-z0-9_-]{20,}$/.test(key)) throw new HttpError(400, 'Key OpenAI diawali "sk-". Salin ulang dari platform.openai.com.');
+        const name = String(model ?? '').trim();
+        if (name && !/^[a-z0-9.:-]{3,80}$/i.test(name)) throw new HttpError(400, 'Nama model tidak dikenal.');
+        return writeAiConfig(dataDir, { apiKey: key || undefined, model: name || undefined, quality }, by);
+      }
+      if (path === '/api/ai/config/key' && method === 'DELETE') return writeAiConfig(dataDir, { apiKey: null }, by);
+      if (path === '/api/ai/test' && method === 'POST') return testAiKey();
+      throw new HttpError(404, 'Tidak ada.');
+    }
+
+    // What the photobooth offers guests (src/ops/booth-content.ts): switches and place names, nothing private.
+    if (path === '/api/public/booth-content' && method === 'GET') return records?.document().boothContent ?? null;
+
     // Booth names for the screens that run without sign-in.
     if (path === '/api/public/sites' && method === 'GET') {
       const locations = (await db.query('select id, name, city, address, created_at from locations order by created_at')).rows.map((row) => ({ id: row.id, name: row.name, city: row.city, address: row.address, createdAt: Number(row.created_at) }));
@@ -416,7 +455,7 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
 
   return {
     async handle(req, res, url) {
-      if (!/^\/api\/(server|public|account|me|session|approvals|roles|records|events|blobs)\b/.test(url.pathname)) return false;
+      if (!/^\/api\/(server|public|account|me|session|approvals|roles|records|events|blobs|ai)\b/.test(url.pathname)) return false;
       try {
         const result = await route(req, res, url);
         if (result !== undefined) send(res, 200, result);

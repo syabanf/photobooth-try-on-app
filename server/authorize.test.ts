@@ -52,6 +52,13 @@ describe('authorize', () => {
     expect(check([[P, doc({ staff: [{ id: 'cashier', name: 'Budi', role: 'owner' }] })]], 'cashier')).toMatch('pengelola tim');
   });
 
+  it('lets only content managers change what the photobooth offers', () => {
+    const hide = (by: Role): KeyWrite[] => [[P, doc({ boothContent: { hiddenLayouts: ['A'], hiddenBackgrounds: [], aiEnabled: true, aiPlaces: [] } })], activity('booth.content', by)];
+    expect(check(hide('admin'), 'admin')).toBeNull();
+    expect(check(hide('supervisor'), 'supervisor')).toMatch('tidak punya izin');
+    expect(check([[P, doc({ boothContent: { hiddenLayouts: ['A'] } })]], 'operator')).not.toBeNull();
+  });
+
   it('treats a document saved back with its keys in another order as unchanged', () => {
     const reordered = JSON.stringify({ settings: { queuePrefix: 'A' }, products: [{ price: 10, stock: 3, id: 'mug' }], staff: [{ name: 'Budi', id: 'cashier' }], counters: { order: 1 }, format: 2 });
     expect(check([save(order()), [P, reordered]], 'cashier')).toBeNull();

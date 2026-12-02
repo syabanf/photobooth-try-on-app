@@ -11,7 +11,7 @@ import { act, badge, el, notice, page, table } from '../kit';
 type Ops = PageContext['ops'];
 
 export function renderStaff({ ops, redraw }: PageContext): HTMLElement {
-  const root = page('Pengguna', 'Username dan kata sandi untuk masuk ke halaman staf. Photobooth bisa dipakai tanpa masuk.');
+  const root = page('Pengguna', 'Kelola login orang lain: tambah, ganti kata sandi, atau hapus. Untuk login Anda sendiri, buka Akun saya.');
   root.actions.append(act('Tambah pengguna', 'btn btn-primary', () => editUser(ops, redraw), 'plus'));
   const people = ops.state.staff.filter((person) => person.active);
   root.body.append(

@@ -1,12 +1,13 @@
 // Photobooth controls as a four-step flow (layout, background, stickers, print), plus the countdown,
 // flash, progress and sheet preview drawn over the camera.
 
-import { SCENERY, STUDIO_BACKGROUNDS, imageBackground, loadBackground, paintedBackdrop, type Background } from './backgrounds';
+import { NO_BACKGROUND, SCENERY, STUDIO_BACKGROUNDS, imageBackground, loadBackground, paintedBackdrop, type Background } from './backgrounds';
 import { icon } from './icons';
 import { FRAMES, LAYOUTS, PAPER_LABELS, shotsFor, type BoothFrame, type BoothLayout, type LayoutDef } from './photobooth';
 import { STICKERS, type StickerDef } from './stickers';
 import { celebrate } from './confetti';
 import { segmented } from './ui';
+import type { BoothContent } from './ops/model';
 
 export interface BoothSettings {
   layout: BoothLayout;
@@ -19,6 +20,8 @@ export interface BoothPanelHandlers {
   onStart(): void;
   onCancel(): void;
   onOpenGallery(): void;
+  /** Opens Edit AI for the finished run's shots. */
+  onAiEdit(): void;
   /** Opens the share sheet for the finished sheet. */
   onShare(sheet: Blob): void;
   onBackground(background: Background): void;
@@ -40,6 +43,8 @@ export interface BoothPanel {
   countdown(seconds: number | null): void;
   flash(): void;
   hideHud(): void;
+  /** Shows only the layouts and backdrops staff left on in Konten booth. */
+  setContent(content: BoothContent): void;
 }
 
 type Step = 0 | 1 | 2 | 3 | 'result';
@@ -144,8 +149,9 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     }),
   );
 
-  mountScene(handlers);
-  drawLayouts($('#boothLayouts'), settings.layout);
+  const showBackgrounds = mountScene(handlers);
+  let hiddenLayouts = new Set<string>();
+  drawLayouts($('#boothLayouts'), settings.layout, hiddenLayouts);
 
   segmented($('#boothLayouts'), (b) => {
     settings.layout = b.dataset.layout as BoothLayout;
@@ -175,6 +181,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   start.addEventListener('click', () => (running ? handlers.onCancel() : handlers.onStart()));
   $<HTMLButtonElement>('#boothAgain').addEventListener('click', () => goTo(0));
   $<HTMLButtonElement>('#boothOpenGallery').addEventListener('click', handlers.onOpenGallery);
+  $<HTMLButtonElement>('#boothAiEdit').addEventListener('click', handlers.onAiEdit);
   $<HTMLButtonElement>('#boothShare').addEventListener('click', () => {
     if (latest) handlers.onShare(latest.blob);
   });
@@ -246,11 +253,33 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       hud.hidden = true;
       countdownEl.hidden = true;
     },
+    setContent(content) {
+      hiddenLayouts = new Set(content.hiddenLayouts);
+      // A layout switched off while picked gives way to the first one still on.
+      if (hiddenLayouts.has(settings.layout)) {
+        settings.layout = LAYOUTS.find((def) => !hiddenLayouts.has(def.id))?.id ?? settings.layout;
+        changed();
+      }
+      drawLayouts($('#boothLayouts'), settings.layout, hiddenLayouts);
+      showBackgrounds(new Set(content.hiddenBackgrounds));
+    },
   };
 }
 
-/** Backdrop tiles, the upload tile and the sticker palette. */
-function mountScene(handlers: BoothPanelHandlers): void {
+/** A backdrop's small picture, as its tile shows it. */
+export function backgroundPreview(background: Background): HTMLElement {
+  const preview = document.createElement('span');
+  preview.className = 'bg-preview';
+  if (background.kind === 'none') preview.append(icon('close'));
+  else if (background.kind === 'blur') preview.classList.add('bg-preview--blur');
+  else if (background.thumb) preview.style.backgroundImage = `url("${background.thumb}")`;
+  else if (background.image) preview.style.backgroundImage = `url("${background.image.src}")`;
+  else preview.style.backgroundImage = `url("${paintedBackdrop(background, 96, 64).toDataURL()}")`;
+  return preview;
+}
+
+/** Backdrop tiles, the upload tile and the sticker palette. Returns how to hide backdrops staff switched off. */
+function mountScene(handlers: BoothPanelHandlers): (hidden: ReadonlySet<string>) => void {
   const scenery = document.querySelector<HTMLElement>('#sceneryGrid')!;
   const studio = document.querySelector<HTMLElement>('#boothBackgrounds')!;
   const upload = document.querySelector<HTMLInputElement>('#bgUpload')!;
@@ -275,17 +304,6 @@ function mountScene(handlers: BoothPanelHandlers): void {
     }
   };
 
-  const previewFor = (background: Background) => {
-    const preview = document.createElement('span');
-    preview.className = 'bg-preview';
-    if (background.kind === 'none') preview.append(icon('close'));
-    else if (background.kind === 'blur') preview.classList.add('bg-preview--blur');
-    else if (background.thumb) preview.style.backgroundImage = `url("${background.thumb}")`;
-    else if (background.image) preview.style.backgroundImage = `url("${background.image.src}")`;
-    else preview.style.backgroundImage = `url("${paintedBackdrop(background, 96, 64).toDataURL()}")`;
-    return preview;
-  };
-
   const shell = (label: string, preview: HTMLElement) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -297,7 +315,7 @@ function mountScene(handlers: BoothPanelHandlers): void {
   };
 
   const tile = (background: Background) => {
-    const button = shell(background.label, previewFor(background));
+    const button = shell(background.label, backgroundPreview(background));
     button.dataset.bg = background.id;
     button.addEventListener('click', async () => {
       const token = ++pickToken;
@@ -372,10 +390,17 @@ function mountScene(handlers: BoothPanelHandlers): void {
     }),
   );
   document.querySelector<HTMLButtonElement>('#stickerClear')!.addEventListener('click', handlers.onClearStickers);
+
+  return (hidden) => {
+    // "Tanpa latar" always stays, so a guest can turn a backdrop off.
+    for (const tile of document.querySelectorAll<HTMLElement>('.bg-tile[data-bg]')) tile.hidden = tile.dataset.bg !== NO_BACKGROUND.id && hidden.has(tile.dataset.bg!);
+    const active = document.querySelector<HTMLButtonElement>('.bg-tile.is-active');
+    if (active?.hidden) document.querySelector<HTMLButtonElement>(`.bg-tile[data-bg="${NO_BACKGROUND.id}"]`)?.click();
+  };
 }
 
 /** One layout as a small drawing: the sheet with its photo windows where the print puts them. */
-function layoutTile(def: LayoutDef, active: boolean): HTMLButtonElement {
+export function layoutTile(def: LayoutDef, active: boolean): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = `layout-tile${active ? ' is-active' : ''}`;
@@ -410,7 +435,7 @@ function layoutTile(def: LayoutDef, active: boolean): HTMLButtonElement {
 }
 
 /** The layout master, strips first, then 4R prints. */
-function drawLayouts(host: HTMLElement, current: BoothLayout): void {
+function drawLayouts(host: HTMLElement, current: BoothLayout, hidden: ReadonlySet<string>): void {
   host.replaceChildren(
     ...(['strip', '4r'] as const).map((paper) => {
       const group = document.createElement('div');
@@ -420,8 +445,10 @@ function drawLayouts(host: HTMLElement, current: BoothLayout): void {
       heading.textContent = paper === 'strip' ? `${PAPER_LABELS.strip} · dicetak 2 lembar` : PAPER_LABELS['4r'];
       const grid = document.createElement('div');
       grid.className = 'layout-grid';
-      grid.append(...LAYOUTS.filter((def) => def.paper === paper).map((def) => layoutTile(def, def.id === current)));
+      grid.append(...LAYOUTS.filter((def) => def.paper === paper && !hidden.has(def.id)).map((def) => layoutTile(def, def.id === current)));
       group.append(heading, grid);
+      // A paper size with every layout switched off leaves no empty heading behind.
+      group.hidden = grid.childElementCount === 0;
       return group;
     }),
   );

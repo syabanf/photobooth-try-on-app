@@ -18,13 +18,13 @@ const sites: Sites = {
 };
 
 const captures: CaptureRecord[] = [
-  { kind: 'preset', createdAt: daysAgo(0, 9), pointId: 'k1' },
-  { kind: 'photobooth', createdAt: daysAgo(0, 14), pointId: 'k1' },
-  { kind: 'preset', createdAt: daysAgo(3), pointId: 'm1' },
-  { kind: 'preset', createdAt: daysAgo(6, 0), pointId: null },
+  { kind: 'ai', createdAt: daysAgo(0, 9), pointId: 'k1', layout: 'C' },
+  { kind: 'photobooth', createdAt: daysAgo(0, 14), pointId: 'k1', layout: 'C' },
+  { kind: 'ai', createdAt: daysAgo(3), pointId: 'm1', layout: 'L' },
+  { kind: 'ai', createdAt: daysAgo(6, 0), pointId: null },
   // Before the 7-day window: counts as the previous period only.
   { kind: 'preset', createdAt: daysAgo(7), pointId: 'b1' },
-  { kind: 'photobooth', createdAt: daysAgo(10), pointId: 'b1' },
+  { kind: 'photobooth', createdAt: daysAgo(10), pointId: 'b1', layout: 'A' },
   { kind: 'preset', createdAt: daysAgo(20), pointId: 'b1' },
 ];
 
@@ -43,7 +43,7 @@ describe('summarize', () => {
 
   it('counts the period, its kinds, and the period before', () => {
     expect(summary.total).toBe(4);
-    expect(summary.generated).toBe(3);
+    expect(summary.aiEdits).toBe(3);
     expect(summary.sheets).toBe(1);
     expect(summary.previous).toBe(2);
   });
@@ -52,15 +52,15 @@ describe('summarize', () => {
     expect(summary.days.map((day) => day.count)).toEqual([1, 0, 0, 1, 0, 0, 2]);
   });
 
-  it('ranks points and locations, busiest first', () => {
+  it('ranks points and layouts, busiest first, within the period', () => {
     expect(summary.points.map((entry) => [entry.item.id, entry.count])).toEqual([
       ['k1', 2],
       ['m1', 1],
       ['b1', 0],
     ]);
-    expect(summary.locations.map((entry) => [entry.item.id, entry.count])).toEqual([
-      ['gi', 3],
-      ['pk', 0],
+    expect(summary.layouts.map((entry) => [entry.item.id, entry.count])).toEqual([
+      ['C', 2],
+      ['L', 1],
     ]);
   });
 

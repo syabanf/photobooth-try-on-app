@@ -516,6 +516,37 @@ export interface Preset {
   builtIn: boolean;
 }
 
+/** A place Edit AI can put people in: a backdrop photo sent along as a reference, or words. */
+export interface AiPlace {
+  id: string;
+  label: string;
+  /** A backdrop id from src/backgrounds.ts whose photo goes to the model; null for a described place. */
+  backgroundId: string | null;
+  /** The place in words, used when there is no photo. */
+  prompt: string;
+  active: boolean;
+}
+
+/** One booth's own choices, set in the booth wizard. Lists hold what is switched off, so new items start on. */
+export interface BoothSetup {
+  hiddenLayouts: string[];
+  hiddenBackgrounds: string[];
+  aiEnabled: boolean;
+  hiddenAiPlaces: string[];
+}
+
+/**
+ * What the photobooth offers guests. The top-level lists are the default for booths without a setup of
+ * their own; `booths` holds each booth's own, by point id. `aiPlaces` is the library every booth picks from.
+ */
+export interface BoothContent {
+  hiddenLayouts: string[];
+  hiddenBackgrounds: string[];
+  aiEnabled: boolean;
+  aiPlaces: AiPlace[];
+  booths: Record<string, BoothSetup>;
+}
+
 export interface AdItem {
   id: string;
   name: string;
@@ -587,6 +618,7 @@ export interface OpsState {
   frames: Frame[];
   faces: FaceRecord[];
   aiPresets: Preset[];
+  boothContent: BoothContent;
   branding: Branding;
   ads: AdItem[];
   activity: ActivityEntry[];

@@ -75,6 +75,7 @@ const KINDS: Record<string, Permission | Permission[] | 'free' | 'approval'> = {
   'payment.qris-release': 'settings.manage',
   'payment.qris-token': 'settings.manage',
   // Discount presets and AI templates share the kind; the field they touch decides below.
+  'booth.content': 'frames.manage',
   'preset.save': ['settings.manage', 'frames.manage'],
   'preset.delete': ['settings.manage', 'frames.manage'],
   'voucher.save': 'vouchers.manage',
@@ -135,6 +136,7 @@ const FIELDS: Record<string, Permission | 'free'> = {
   health: 'free',
   staff: 'staff.manage',
   aiPresets: 'frames.manage',
+  boothContent: 'frames.manage',
   frames: 'frames.manage',
   branding: 'branding.manage',
   ads: 'branding.manage',

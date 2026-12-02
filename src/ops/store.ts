@@ -11,6 +11,7 @@ import { produce } from './draft';
 import { uuid } from '../uuid';
 import type { ActivityEntry, Branding, OpsState, Preset, Settings } from './model';
 import { DEFAULT_PAYMENTS, withPaymentDefaults } from './payments';
+import { defaultBoothContent, withBoothDefaults } from './booth-content';
 
 const DEFAULT_BRANDING: Branding = {
   brandName: '',
@@ -83,6 +84,7 @@ function starter(business: string, ownerId: string): OpsState {
     frames: [],
     faces: [],
     aiPresets: BUILT_IN_PRESETS.map((entry) => ({ ...entry })),
+    boothContent: defaultBoothContent(),
     branding: { ...DEFAULT_BRANDING, brandName: business },
     ads: [],
     activity: [],
@@ -201,7 +203,7 @@ export class OpsStore {
     // Screens still on the colours every workspace started with take Dusun Bambu's; chosen colours stay.
     const branding = { ...DEFAULT_BRANDING, ...saved.branding };
     if (branding.accent === '#f04e30' && branding.ink === '#101112' && branding.background === '#f1f0f1') Object.assign(branding, { accent: DEFAULT_BRANDING.accent, ink: DEFAULT_BRANDING.ink, background: DEFAULT_BRANDING.background });
-    return { ...starter('', `owner-${this.accountId}`), ...kept, faces, settings: { ...DEFAULT_SETTINGS, ...saved.settings, payments }, branding };
+    return { ...starter('', `owner-${this.accountId}`), ...kept, faces, settings: { ...DEFAULT_SETTINGS, ...saved.settings, payments }, branding, boothContent: withBoothDefaults(saved.boothContent) };
   }
 
   private readList(field: RecordField): Stored[] {

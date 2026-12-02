@@ -95,10 +95,9 @@ export async function seed(db: Db, { reset = false, days = 30, dataDir = process
   roles.set(session.member.userId, 'owner');
 
   const location = await backend.saveLocation({ name: 'Dusun Bambu Lembang', city: 'Bandung Barat', address: 'Jl. Kolonel Masturi No.KM. 11, Lembang' });
-  for (const [name, code] of [['Booth Saung', 'SAUNG'], ['Booth Leuweung', 'LEUWEUNG'], ['Kiosk Gerbang', 'GERBANG']]) {
-    await backend.savePoint({ locationId: location.id, name, code, active: true });
-  }
-  // Fixed booth ids, so kiosk and photobooth links keep working after every reseed.
+  // One booth for now; add more on Lokasi dan booth when the venue grows.
+  await backend.savePoint({ locationId: location.id, name: 'Booth Saung', code: 'SAUNG', active: true });
+  // A fixed booth id, so kiosk and photobooth links keep working after every reseed.
   const sitesKey = `vto:sites:${account.id}`;
   const accountStore = tables.store(box);
   const stored = JSON.parse(accountStore.getItem(sitesKey)!) as { points: Point[] };
@@ -215,7 +214,7 @@ export async function seed(db: Db, { reset = false, days = 30, dataDir = process
         }
       } else {
         // At a booth: queue ticket, QRIS, session.
-        const booth = pick(booths.slice(0, 2));
+        const booth = pick(booths);
         actAs(operator);
         ops.issueTicket({ boothIds: [booth.id], name: '', phone: '', email: '', checkedIn: true });
         const mode = pick(MODES);
@@ -270,7 +269,7 @@ export async function seed(db: Db, { reset = false, days = 30, dataDir = process
   }
   const NAMES = ['Rina', 'Dimas', 'Ayu', 'Bayu', 'Sinta', 'Raka', 'Nadia', 'Fajar', 'Laras', 'Yoga', 'Putri', 'Arif'];
   const parties = [...ops.state.tickets].sort((a, b) => b.createdAt - a.createdAt).filter((ticket) => ticket.status === 'waiting').slice(0, 8);
-  const gate = booths[2] ?? booths[0];
+  const gate = booths[0];
   let faces = 0;
   actAs(operators[0]);
   for (const [party, ticket] of parties.entries()) {

@@ -1,0 +1,114 @@
+// AI edits after a photobooth run: replace the background, retouch faces, or both, through
+// OpenAI's image edit API. The key, model and quality come from Akun AI (scripts/ai-config.mjs) and
+// the key never reaches the browser. Only the booth computer may call it, a few edits at a time, so a phone on the venue
+// Wi-Fi cannot spend the venue's credit. Shared by `pnpm serve` and the Vite dev server.
+import { fromBoothComputer } from './booth-only.mjs';
+import { readAiConfig } from './ai-config.mjs';
+
+const MAX_RUNNING = 2;
+const MAX_BODY = 15 * 1024 * 1024;
+const TIMEOUT_MS = 180_000;
+let running = 0;
+
+const KEEP = 'Keep every person exactly as they are: same face, identity, expression, pose, hair, clothing, body shape, size and position in the frame. Do not shrink, move or add anything to them. Photorealistic, natural light that matches the people.';
+const RETOUCH = 'Retouch the people lightly: smooth skin while keeping its texture, reduce blemishes and shine, even out the lighting and colour. Do not slim, reshape or beautify beyond a natural studio retouch.';
+
+/** The instruction sent to the model, built here so the browser only picks options. */
+export function editPrompt({ mode, background, note, withReference }) {
+  const parts = [];
+  if ((mode === 'background' || mode === 'both') && withReference)
+    parts.push('Place the people from the first image into the place shown in the second image, as if they were photographed there. Use the second image as the whole background: its scenery, light and colours. Leave out any people in the second image.');
+  else if (mode === 'background' || mode === 'both') parts.push(`Replace the background behind the people with: ${background || 'a lush green bamboo forest in soft daylight'}.`);
+  if (mode === 'retouch' || mode === 'both') parts.push(RETOUCH);
+  if (mode === 'retouch') parts.push('Leave the background as it is.');
+  if (note) parts.push(`Extra request: ${note}.`);
+  parts.push(KEEP);
+  return parts.join(' ');
+}
+
+/** The output size closest to the photo's shape. */
+function sizeFor(width, height) {
+  if (width > height * 1.15) return '1536x1024';
+  if (height > width * 1.15) return '1024x1536';
+  return '1024x1024';
+}
+
+const reply = (res, status, body) => {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(body));
+};
+
+async function readJson(req) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new Error('too large');
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+/** Handles /api/ai/status and /api/ai/edit; returns false to let the server go on. */
+export const aiEditHandler = (dataDir) => (req, res) => {
+  const { pathname } = new URL(req.url || '/', 'http://localhost');
+  if (pathname !== '/api/ai/status' && pathname !== '/api/ai/edit') return false;
+  if (!fromBoothComputer(req)) return reply(res, 403, { error: 'Edit AI hanya dari komputer booth.' }), true;
+  const config = readAiConfig(dataDir);
+  const key = config.apiKey;
+  if (pathname === '/api/ai/status') return reply(res, 200, { enabled: Boolean(key) }), true;
+  if (req.method !== 'POST') return reply(res, 405, { error: 'Method not allowed.' }), true;
+  if (!key) return reply(res, 503, { error: 'Edit AI belum aktif: isi key OpenAI di Akun AI.' }), true;
+  if (running >= MAX_RUNNING) return reply(res, 429, { error: 'Edit AI sedang sibuk. Coba lagi sebentar.' }), true;
+  running += 1;
+  void edit(req, res, config).finally(() => (running -= 1));
+  return true;
+};
+
+async function edit(req, res, { apiKey: key, model, quality }) {
+  let input;
+  try {
+    input = await readJson(req);
+  } catch {
+    return reply(res, 400, { error: 'Foto terlalu besar atau rusak.' });
+  }
+  const mode = ['background', 'retouch', 'both'].includes(input.mode) ? input.mode : 'both';
+  const dataUrl = (value) => /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(value || ''));
+  const match = dataUrl(input.image);
+  if (!match) return reply(res, 400, { error: 'Kirim foto sebagai data URL JPEG, PNG atau WebP.' });
+  // The venue photo the people go into, when staff picked one instead of describing a place.
+  const reference = mode !== 'retouch' ? dataUrl(input.reference) : null;
+  const file = ([, type, b64], name) => [new Blob([Buffer.from(b64, 'base64')], { type: `image/${type}` }), `${name}.${type === 'jpeg' ? 'jpg' : type}`];
+  const text = (value, max) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+  const form = new FormData();
+  form.append('model', model);
+  form.append('image[]', ...file(match, 'shot'));
+  if (reference) form.append('image[]', ...file(reference, 'place'));
+  form.append('prompt', editPrompt({ mode, background: text(input.background, 300), note: text(input.note, 300), withReference: Boolean(reference) }));
+  form.append('size', sizeFor(Number(input.width) || 1, Number(input.height) || 1));
+  form.append('quality', quality);
+  form.append('output_format', 'jpeg');
+
+  try {
+    const response = await fetch('https://api.openai.com/v1/images/edits', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}` },
+      body: form,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      // The provider's message helps staff (quota, safety refusal) and carries no secret.
+      console.warn('AI edit refused', response.status, body?.error?.message);
+      return reply(res, 502, { error: `OpenAI menolak: ${body?.error?.message || response.status}` });
+    }
+    const b64 = body?.data?.[0]?.b64_json;
+    if (!b64) return reply(res, 502, { error: 'OpenAI tidak mengirim gambar.' });
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
+    res.end(Buffer.from(b64, 'base64'));
+  } catch (error) {
+    console.warn('AI edit failed', error?.message);
+    reply(res, 504, { error: 'OpenAI tidak menjawab. Cek internet komputer booth.' });
+  }
+}

@@ -1,12 +1,14 @@
 // The dashboard's numbers, computed from captures and master data. Pure, so it is tested alone.
 
-import type { Location, Point, Sites } from './account/model';
+import type { Point, Sites } from './account/model';
 import type { ShotKind } from './gallery';
 
 export interface CaptureRecord {
   kind: ShotKind;
   createdAt: number;
   pointId?: string | null;
+  /** The sheet layout, for photobooth and Edit AI sheets. */
+  layout?: string | null;
 }
 
 export interface DayCount {
@@ -24,12 +26,13 @@ export interface Summary {
   total: number;
   /** Captures in the period of the same length just before this one. */
   previous: number;
-  /** Photos printed from Generated Photos. */
-  generated: number;
+  /** Sheets remade with Edit AI. */
+  aiEdits: number;
   sheets: number;
   days: DayCount[];
   points: Ranked<Point>[];
-  locations: Ranked<Location>[];
+  /** Sheets per layout in the period, most used first; unused layouts left out. */
+  layouts: Ranked<{ id: string }>[];
   /** Active points with no capture in the period. */
   idlePoints: Point[];
 }
@@ -68,18 +71,18 @@ export function summarize(captures: readonly CaptureRecord[], sites: Sites, days
     if (capture.pointId) perPoint.set(capture.pointId, (perPoint.get(capture.pointId) ?? 0) + 1);
   }
   const pointCount = (point: Point) => perPoint.get(point.id) ?? 0;
+  const perLayout = new Map<string, number>();
+  for (const capture of inPeriod) if (capture.layout) perLayout.set(capture.layout, (perLayout.get(capture.layout) ?? 0) + 1);
 
   return {
     total: inPeriod.length,
     previous: captures.filter((capture) => capture.createdAt >= previousFrom && capture.createdAt < from).length,
-    generated: inPeriod.filter((capture) => capture.kind === 'preset').length,
+    aiEdits: inPeriod.filter((capture) => capture.kind === 'ai').length,
     sheets: inPeriod.filter((capture) => capture.kind === 'photobooth').length,
     days: starts.map((day) => ({ day, count: perDay.get(day)! })),
     points: rank(sites.points, pointCount),
-    locations: rank(sites.locations, (location) =>
-      sites.points.filter((point) => point.locationId === location.id).reduce((sum, point) => sum + pointCount(point), 0),
-    ),
     idlePoints: sites.points.filter((point) => point.active && pointCount(point) === 0),
+    layouts: [...perLayout].map(([id, count]) => ({ item: { id }, count })).sort((a, b) => b.count - a.count),
   };
 }
 

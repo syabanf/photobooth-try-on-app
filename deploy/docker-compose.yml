@@ -47,6 +47,8 @@ services:
       # 127.0.0.1 when nginx sits in front, so nothing reaches Node without it.
       HOST: ${BOOTH_HOST:-0.0.0.0}
       # The address customers' phones open for their photos and the QRIS forwarding phone posts to.
+      # Optional: AI background and retouch edits after a photobooth run. Leave empty to hide them.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       PHOTO_PUBLIC_ORIGIN: ${PHOTO_PUBLIC_ORIGIN:?Set PHOTO_PUBLIC_ORIGIN to http://<booth-IP>:4173, or http://<booth-IP> behind nginx}
     volumes:
       # Customer photos and the QRIS state. Back this volume up.
