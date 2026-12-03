@@ -2,7 +2,7 @@
 // flash, progress and sheet preview drawn over the camera.
 
 import { paintedBackdrop, type Background } from './backgrounds';
-import { icon } from './icons';
+import { icon, type IconName } from './icons';
 import { FRAMES, LAYOUTS, PAPER_LABELS, shotsFor, type BoothFrame, type BoothLayout, type LayoutDef } from './photobooth';
 import { celebrate } from './confetti';
 import type { BoothContent } from './ops/model';
@@ -56,9 +56,9 @@ export interface Paywall {
 type Step = 0 | 1 | 2 | 'result';
 
 const STEPS = [
-  { title: 'Bayar dulu, yuk!', hint: 'Pindai QRIS untuk membuka photobooth. Setelah lunas, pilih gaya lalu mulai berfoto.' },
-  { title: 'Mau gaya apa?', hint: 'Pilih susunan foto di lembar cetak.' },
-  { title: 'Siap bergaya!', hint: 'Pilih bingkai, timer dan keterangan, lalu mulai.' },
+  { title: 'Bayar dulu, yuk!', hint: 'Scan QRIS, lalu mulai berfoto.' },
+  { title: 'Mau gaya apa?', hint: '' },
+  { title: 'Siap bergaya!', hint: '' },
 ] as const;
 
 /** A pose to try on each shot, from around Dusun Bambu. */
@@ -122,7 +122,6 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     steps[0].hidden = !payable();
     steps.forEach((button, i) => {
       button.disabled = running || (i === 0 ? !locked() : locked());
-      button.querySelector('.step-num')!.textContent = String(payable() ? i + 1 : i);
     });
   }
 
@@ -145,8 +144,9 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       button.classList.toggle('is-active', i === index);
       button.classList.toggle('is-done', i < index);
     });
-    title.textContent = target === 'result' ? 'Fotomu siap dibawa pulang!' : STEPS[target].title;
-    hint.textContent = target === 'result' ? 'Tersimpan di galeri. Cetak, simpan, atau bagikan ke teman.' : STEPS[target].hint;
+    title.textContent = target === 'result' ? 'Fotomu siap!' : STEPS[target].title;
+    hint.textContent = target === 'result' ? '' : STEPS[target].hint;
+    hint.hidden = !hint.textContent;
     const offset = payable() ? 0 : 1;
     count.textContent = target === 'result' ? 'Selesai' : `Langkah ${target + 1 - offset} dari ${STEPS.length - offset}`;
     nav.hidden = target === 'result';
@@ -156,6 +156,8 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     result.hidden = target !== 'result';
     if (target === 'result') preview.hidden = true;
     back.disabled = target === 'result' || target <= first();
+    // The first step has nowhere to go back to, so its button stays out of the way.
+    back.hidden = back.disabled;
     next.hidden = target === 'result' || target === 0 || target === LAST_STEP;
     start.hidden = target !== LAST_STEP;
     lockSteps();
@@ -165,7 +167,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   function describeRun(): void {
     const shots = shotsFor(settings.layout);
     const seconds = Math.round(shots * (settings.seconds + 0.7));
-    meta.textContent = `${shots} foto · sekitar ${seconds} dtk · atau angkat ✌️ untuk mulai tanpa sentuh`;
+    meta.replaceChildren(metaChip('camera', `${shots} foto`), metaChip('clock', `±${seconds} dtk`), metaChip('hand', '✌️ mulai'));
   }
 
   function changed(): void {
@@ -233,11 +235,12 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       // A run can start from the rail or a ✌️ on any step; show the Print step so Cancel is at hand.
       if (isRunning) goTo(LAST_STEP);
       const label = document.createElement('span');
-      label.textContent = isRunning ? 'Batal' : 'Mulai photobooth';
+      label.textContent = isRunning ? 'Batal' : 'Mulai';
       start.replaceChildren(icon(isRunning ? 'close' : 'aperture'), label);
       start.classList.toggle('btn-primary', !isRunning);
       start.classList.toggle('btn-secondary', isRunning);
       back.disabled = isRunning || step === first();
+      back.hidden = step === first();
       lockSteps();
       if (isRunning) preview.hidden = true;
     },
@@ -252,10 +255,10 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       resultActions.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     },
     setDownload(link) {
-      if (link === 'loading') return qr.replaceChildren(el('p', 'card-desc', 'Menyiapkan QR download…'));
-      if (!link) return qr.replaceChildren(el('p', 'card-desc', 'QR download belum tersedia. Ketuk Bagikan untuk menyimpan fotomu.'));
+      if (link === 'loading') return qr.replaceChildren(el('p', 'card-desc', 'Menyiapkan QR…'));
+      if (!link) return qr.replaceChildren(el('p', 'card-desc', 'QR belum siap. Ketuk Bagikan.'));
       const text = el('div', 'booth-qr-text');
-      text.append(el('strong', '', 'Scan untuk download'), el('span', '', 'Arahkan kamera ponsel ke QR ini. Ponsel harus tersambung ke Wi-Fi yang sama.'));
+      text.append(iconLine('download', 'Scan untuk download', 'strong'), iconLine('wifi', 'Ponsel di Wi-Fi yang sama'));
       qr.replaceChildren(qrCanvas(link, 168), text);
     },
     showPreview(sheet) {
@@ -312,6 +315,20 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       drawLayouts($('#boothLayouts'), settings.layout, hiddenLayouts);
     },
   };
+}
+
+/** A short fact under the steps: an icon and a few words. */
+function metaChip(name: IconName, text: string): HTMLElement {
+  const chip = el('span', 'meta-chip');
+  chip.append(icon(name), document.createTextNode(text));
+  return chip;
+}
+
+/** One line of text led by an icon, for the QR captions. */
+export function iconLine(name: IconName, text: string, tag: 'span' | 'strong' = 'span'): HTMLElement {
+  const line = el(tag, 'icon-line');
+  line.append(icon(name), document.createTextNode(text));
+  return line;
 }
 
 /** A backdrop's small picture, as its tile shows it. */

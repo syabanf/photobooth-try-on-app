@@ -8671,3 +8671,50 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- photobooth for guests: icons first, few words ---------- */
+
+.booth-flow .step-num {
+  width: 22px;
+  height: 22px;
+}
+
+.booth-flow .step-num svg {
+  width: 13px;
+  height: 13px;
+}
+
+.kicker-icon,
+.icon-line,
+.meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kicker-icon svg,
+.icon-line svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.booth-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.meta-chip {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--body);
+  font-weight: 600;
+}
+
+.meta-chip svg {
+  width: 13px;
+  height: 13px;
+}

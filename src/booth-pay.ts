@@ -11,7 +11,8 @@ import { openServerRecords } from './ops/server-store';
 import { OpsStore } from './ops/store';
 import { el, money, qrCanvas } from './ops/ui/kit';
 import { qrClock, qrExact } from './ops/ui/pages/pos';
-import type { Paywall } from './booth-panel';
+import { iconLine, type Paywall } from './booth-panel';
+import { icon } from './icons';
 import { APP_VERSION } from './version';
 
 /** The business records as the kiosk sees them, for a booth that sells without anyone signed in. */
@@ -86,15 +87,15 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
         const { price: due, event } = ops.modePrice(boothId, 'strip');
         if (due === 0) {
           // A free event voucher, or no strip price set: the guest still passes through Bayar.
-          const go = el('button', 'btn btn-primary btn-block', 'Lanjut pilih tata letak');
+          const go = el('button', 'btn btn-primary btn-block', 'Lanjut');
           go.type = 'button';
+          go.append(icon('chevron'));
           go.addEventListener('click', paid);
-          const note = event ? `Gratis selama acara ${event.code}.` : 'Harga photobooth belum diatur, jadi sesi ini gratis. Atur harga strip di Pengaturan, kategori booth.';
-          host.replaceChildren(el('p', 'callout', note), go);
+          host.replaceChildren(iconLine('sparkles', event ? `Gratis · ${event.code}` : 'Gratis · harga belum diatur', 'strong'), go);
           return;
         }
         const total = el('p', 'booth-pay-total');
-        total.append(el('span', 'kicker', 'Satu sesi photobooth'), el('strong', '', money(orderId ? amountDue(ops.order(orderId)) : due)));
+        total.append(iconLine('aperture', 'Satu sesi'), el('strong', '', money(orderId ? amountDue(ops.order(orderId)) : due)));
         const parts: HTMLElement[] = [total];
         if (error) parts.push(el('p', 'callout', error));
         if (!methodAllowed(ops.payments, 'qris', 'booth')) {
@@ -102,7 +103,7 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
         } else if (!qr) {
           const button = el('button', 'btn btn-primary btn-block');
           button.type = 'button';
-          button.textContent = `Bayar ${money(due)} dengan QRIS`;
+          button.append(icon('qr'), document.createTextNode(`Bayar ${money(due)}`));
           button.addEventListener('click', () => {
             button.disabled = true;
             void pay();
@@ -111,7 +112,7 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
         } else {
           const box = el('div', 'booth-qr');
           const text = el('div', 'booth-qr-text');
-          text.append(el('strong', '', 'Scan untuk bayar'), el('span', '', 'Pindai QRIS dengan m-banking atau e-wallet. Photobooth terbuka begitu pembayaran masuk.'));
+          text.append(iconLine('qr', 'Scan untuk bayar', 'strong'), iconLine('phone', 'm-banking atau e-wallet'));
           box.append(qrCanvas(qr, 168), text);
           parts.push(box);
           const payment = ops.order(orderId!).payments.find((entry) => entry.reference === reference);
@@ -122,7 +123,7 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
               if (status === 'paid') return;
               stop?.();
               qr = '';
-              error = status === 'expired' ? 'Waktu QR habis. Ketuk Bayar untuk QR baru.' : 'QR dibatalkan. Ketuk Bayar untuk QR baru.';
+              error = status === 'expired' ? 'QR habis. Ketuk Bayar lagi.' : 'QR batal. Ketuk Bayar lagi.';
               draw();
             }, (time) => `Berlaku ${time}`));
           }
