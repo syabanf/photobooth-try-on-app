@@ -2,6 +2,7 @@
 // methods the till and the booth take, the fee each one costs, the QRIS gateway, EDC terminals and
 // e-wallets.
 
+import { call } from '../../../account/server-backend';
 import { formDialog, openDialog } from '../../../dialogs';
 import { seesBranch } from '../../access';
 import { PAYMENT_LABELS, PAYMENT_METHODS, PAYMENT_STATUS_LABELS, type Channel, type PaymentMethod, type PaymentStatus, type Terminal } from '../../model';
@@ -296,14 +297,81 @@ function gatewayTab(context: PageContext): HTMLElement {
     ['Merchant ID', gateway.merchantId || 'Belum diisi'],
     ['Client key', gateway.clientKey ? `${gateway.clientKey.slice(0, 6)}…` : 'Belum diisi'],
     ['Masa berlaku QR', `${gateway.qrExpiryMinutes} menit`],
-    ['Di versi ini', 'Simulasi: format QR sudah benar, tidak ada uang yang berpindah, dan "Simulasikan pembayaran" menggantikan callback.'],
+    ['Di versi ini', gateway.provider === 'midtrans' ? 'Midtrans membuat QR sungguhan begitu server key terpasang di bawah. Tanpa key, booth memakai QR simulasi.' : `${GATEWAY_NAMES[gateway.provider]} masih simulasi: tidak ada uang yang berpindah, dan "Simulasi bayar" menggantikan callback.`],
   ]) {
     facts.append(el('dt', '', label), el('dd', '', value));
   }
   part.body.append(facts);
-  if (gateway.mode === 'production') part.body.append(badge('Mode produksi: tagihan sungguhan begitu integrasi server aktif', 'warn'));
+  if (gateway.mode === 'production' && gateway.provider !== 'midtrans') part.body.append(badge('Mode produksi: tagihan sungguhan begitu integrasi server aktif', 'warn'));
   box.append(routeChoice(ops), part.root);
+  if (gateway.provider === 'midtrans') box.append(midtransCard(context.redraw));
   return box;
+}
+
+// ---------- Midtrans ----------
+
+/** What GET /api/midtrans/config answers (server/midtrans.ts): everything but the key itself. */
+interface MidtransView {
+  hasKey: boolean;
+  keyHint: string;
+  mode: 'sandbox' | 'production' | null;
+  updatedAt: number | null;
+  updatedBy: string | null;
+}
+
+/** The server key dialog. The key goes to the booth computer and never comes back to a page. */
+export function setMidtransKey(done: () => void): void {
+  formDialog({
+    title: 'Server key Midtrans',
+    description: 'Untuk uji coba, buat akun di dashboard.sandbox.midtrans.com lalu buka Settings, Access Keys. Key sandbox diawali SB-Mid-server- dan tidak memindahkan uang sungguhan.',
+    submitLabel: 'Simpan',
+    fields: [{ name: 'serverKey', label: 'Server key', value: '', type: 'password', placeholder: 'SB-Mid-server-…', hint: 'Disimpan di komputer booth. Halaman ini hanya menampilkan empat karakter terakhirnya.' }],
+    async submit(values) {
+      const view = await call<MidtransView>('/api/midtrans/config', { method: 'PUT', body: { serverKey: String(values.serverKey).trim() } });
+      notice(`Server key Midtrans ${view.mode === 'production' ? 'produksi' : 'sandbox'} disimpan.`, 'ok');
+      done();
+    },
+  });
+}
+
+function midtransCard(redraw: () => void): HTMLElement {
+  const part = section('Server key Midtrans', 'Komputer booth membuat QR lewat Midtrans dan mengecek pembayarannya setiap beberapa detik. Key sandbox (SB-Mid-server-) untuk uji coba, key produksi untuk uang sungguhan.');
+  const body = el('div', 'account-card');
+  body.append(el('p', 'card-desc', 'Memuat…'));
+  part.body.append(body);
+  void call<MidtransView>('/api/midtrans/config').then(
+    (view) => {
+      part.actions.append(act(view.hasKey ? 'Ganti key' : 'Pasang key', 'btn btn-primary btn-sm', () => setMidtransKey(redraw), 'key'));
+      const status = el('div', 'account-who');
+      status.append(
+        !view.hasKey
+          ? badge('Belum ada key: booth memakai QR simulasi', 'warn')
+          : view.mode === 'production'
+            ? badge(`Produksi ${view.keyHint}: uang sungguhan`, 'warn')
+            : badge(`Sandbox ${view.keyHint}: uji coba`, 'ok'),
+      );
+      const result = el('p', 'card-desc');
+      const actions = el('div', 'page-actions');
+      if (view.hasKey) {
+        actions.append(
+          act('Tes key', 'btn btn-outline', async () => {
+            result.textContent = 'Mengecek ke Midtrans…';
+            const test = await call<{ ok: boolean; message: string }>('/api/midtrans/test', { method: 'POST', body: {} });
+            result.textContent = test.message;
+          }, 'refresh'),
+          act('Hapus key', 'btn btn-ghost', async () => {
+            await call('/api/midtrans/config/key', { method: 'DELETE' });
+            notice('Server key Midtrans dihapus. Booth kembali memakai QR simulasi.', 'ok');
+            redraw();
+          }, 'trash'),
+        );
+      }
+      const notes = el('p', 'card-desc', view.mode === 'sandbox' ? 'Bayar QR sandbox di simulator.sandbox.midtrans.com, menu QRIS: tempel alamat gambar QR yang tampil di bawah QR booth.' : '');
+      body.replaceChildren(status, ...(view.updatedAt ? [el('p', 'card-desc', `Diubah ${dateTime(view.updatedAt)} oleh ${view.updatedBy}`)] : []), actions, result, notes);
+    },
+    (error) => body.replaceChildren(el('p', 'callout', (error as Error).message)),
+  );
+  return part.root;
 }
 
 // ---------- the shop's own QRIS ----------

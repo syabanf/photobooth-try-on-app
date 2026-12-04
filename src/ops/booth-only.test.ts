@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-// @ts-expect-error: a plain Node module shared with scripts/serve.mjs, with no type declarations.
 import { clientAddress, fromBoothComputer, fromBoothNetwork, sameSite } from '../../scripts/booth-only.mjs';
 
 const request = (remoteAddress: string, headers: Record<string, string> = {}) => ({ socket: { remoteAddress }, headers: { host: '127.0.0.1:4173', ...headers } });

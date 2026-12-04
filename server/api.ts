@@ -20,6 +20,8 @@ import type { Db } from './db';
 import { RecordStore } from './records';
 // A plain Node module shared with scripts/ai-edit.mjs; types in scripts/ai-config.d.mts.
 import { aiConfigView, readAiConfig, writeAiConfig } from '../scripts/ai-config.mjs';
+import { fromBoothNetwork } from '../scripts/booth-only.mjs';
+import { createMidtrans, validServerKey } from './midtrans';
 
 const COOKIE = 'booth_session';
 const SESSION_DAYS = 30;
@@ -107,6 +109,7 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
   /** Open event streams, and the screen each belongs to; null for a signed-in person. */
   const streams = new Map<ServerResponse, Display | null>();
   let records: RecordStore | null = null;
+  const midtrans = createMidtrans(dataDir);
 
   const roleOf = (userId: string) => records?.staff().find((person) => person.id === userId)?.role ?? (userId.startsWith('owner-') ? 'owner' : 'operator');
   const tables = await AccountTables.load(db, roleOf);
@@ -392,6 +395,53 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
     }
     if (path === '/api/records' && method === 'POST') return saveRecords(req, url);
 
+    // Midtrans: the server key goes in on Pembayaran and never comes back out. The booth and kiosk
+    // create QRs and ask what was paid, from a signed-in browser or from the booth network.
+    if (path.startsWith('/api/midtrans/')) {
+      if (path === '/api/midtrans/ready' && method === 'GET') {
+        const { hasKey, mode } = midtrans.view();
+        return { ready: hasKey, mode };
+      }
+      const pay = /^\/api\/midtrans\/(charges|paid)(?:\/([A-Za-z0-9_-]{1,40}))?$/.exec(path);
+      if (pay) {
+        if (!(await sessionOf(req)) && !fromBoothNetwork(req)) throw new HttpError(403, 'QRIS Midtrans hanya dibuat dari perangkat booth.');
+        const gateway = async <T>(run: () => Promise<T>) => {
+          try {
+            return await run();
+          } catch (error) {
+            throw new HttpError(502, (error as Error).message);
+          }
+        };
+        if (pay[1] === 'charges' && !pay[2] && method === 'POST') {
+          const { reference, amount, expiresInMs } = await json<{ reference: string; amount: number; expiresInMs: number }>(req);
+          return gateway(() => midtrans.charge(String(reference), Number(amount), Number(expiresInMs)));
+        }
+        if (pay[1] === 'charges' && pay[2] && method === 'DELETE') {
+          midtrans.release(pay[2]);
+          return { ok: true };
+        }
+        if (pay[1] === 'paid' && method === 'GET') return gateway(async () => ({ paid: await midtrans.paid((url.searchParams.get('refs') ?? '').split(',').filter(Boolean)) }));
+      }
+      const session = await signedIn(req);
+      demand(session, 'settings.manage');
+      const by = actorOf(session).staff?.name ?? 'Pemilik';
+      if (path === '/api/midtrans/config' && method === 'GET') return midtrans.view();
+      if (path === '/api/midtrans/config' && method === 'PUT') {
+        const key = String((await json<{ serverKey?: string }>(req)).serverKey ?? '').trim();
+        if (!validServerKey(key)) throw new HttpError(400, 'Server key Midtrans diawali "SB-Mid-server-" (sandbox) atau "Mid-server-" (produksi).');
+        return midtrans.save(key, by);
+      }
+      if (path === '/api/midtrans/config/key' && method === 'DELETE') return midtrans.save(null, by);
+      if (path === '/api/midtrans/test' && method === 'POST') {
+        try {
+          return await midtrans.test();
+        } catch (error) {
+          return { ok: false, message: (error as Error).message };
+        }
+      }
+      throw new HttpError(404, 'Tidak ada.');
+    }
+
     // Akun AI: the OpenAI key, model and quality for Edit AI. The key goes in and never comes back out.
     if (path.startsWith('/api/ai/')) {
       const session = await signedIn(req);
@@ -455,7 +505,7 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
 
   return {
     async handle(req, res, url) {
-      if (!/^\/api\/(server|public|account|me|session|approvals|roles|records|events|blobs|ai)\b/.test(url.pathname)) return false;
+      if (!/^\/api\/(server|public|account|me|session|approvals|roles|records|events|blobs|ai|midtrans)\b/.test(url.pathname)) return false;
       try {
         const result = await route(req, res, url);
         if (result !== undefined) send(res, 200, result);

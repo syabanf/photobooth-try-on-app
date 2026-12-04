@@ -40,6 +40,8 @@ export interface PaymentGateway {
   phoneQuietMs?(): number | null | undefined;
   /** Simulator only: what the gateway callback would do once the customer pays. */
   simulatePaid?(reference: string): void;
+  /** Midtrans sandbox only: the QR image address its payment simulator asks for. */
+  testUrl?(reference: string): string | undefined;
 }
 
 export class SimulatedGateway implements PaymentGateway {

@@ -48,7 +48,7 @@ const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = 
   presets: { kicker: 'Foto dari kamera, di latar Dusun Bambu', title: 'Generated Photos', capture: 'Buka kamera' },
   gate: { kicker: 'Pindai tiket, foto rombongan', title: 'Gerbang', capture: 'Buka kamera' },
   setup: { kicker: 'Sebelum pelanggan datang', title: 'Panduan setup', capture: 'Buka kamera' },
-  usage: { kicker: 'Layout, latar dan Edit AI yang dipilih tamu', title: 'Laporan', capture: 'Buka kamera' },
+  usage: { kicker: 'Layout, latar dan Edit AI yang dipilih tamu', title: 'Laporan foto', capture: 'Buka kamera' },
   layouts: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
   backdrops: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
   ai: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
@@ -60,7 +60,7 @@ const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = 
   queue: { kicker: 'Pelanggan menunggu', title: 'Antrean', capture: 'Buka kamera' },
   sales: { kicker: 'Setiap rupiah', title: 'Transaksi', capture: 'Buka kamera' },
   payments: { kicker: 'Metode, biaya dan gateway', title: 'Pembayaran', capture: 'Buka kamera' },
-  reports: { kicker: 'Penjualan, kasir, jam ramai dan tutup hari', title: 'Laporan', capture: 'Buka kamera' },
+  reports: { kicker: 'Penjualan, kasir, jam ramai dan tutup hari', title: 'Rekap penjualan', capture: 'Buka kamera' },
   vouchers: { kicker: 'Kode dan acara', title: 'Voucher', capture: 'Buka kamera' },
   frames: { kicker: 'Template cetak', title: 'Bingkai', capture: 'Buka kamera' },
   branding: { kicker: 'Layar booth dan galeri', title: 'Merek', capture: 'Buka kamera' },
@@ -98,6 +98,21 @@ const MENU: { group: string; items: [View, string, IconName][] }[] = [
     ],
   },
   {
+    group: 'Penjualan',
+    items: [
+      // Every order and its payments, with refunds.
+      ['sales', 'Transaksi', 'receipt'],
+      // Sales recap: per day, booth, payment method and cashier, with day-end close.
+      ['reports', 'Rekap penjualan', 'chart'],
+      // Payment methods and fees, and the QRIS gateway (Midtrans or the shop's own QRIS).
+      ['payments', 'Pembayaran', 'card'],
+      // Codes and free event days.
+      ['vouchers', 'Voucher', 'ticket'],
+      // Booth categories and their prices, print prices and the house rules.
+      ['settings', 'Harga dan aturan', 'settings'],
+    ],
+  },
+  {
     group: 'Akun',
     items: [
       // Other people's logins: add, change password, remove.
@@ -113,7 +128,7 @@ const TOP: [View, string, IconName][] = [
   // Today's photos, booths and what needs attention.
   ['dashboard', 'Beranda', 'dashboard'],
   // Which layouts, backdrops and Edit AI places guests pick.
-  ['usage', 'Laporan', 'chart'],
+  ['usage', 'Laporan foto', 'chart'],
 ];
 
 /** Pages that sit as tabs under one rail item, so the rail lights that item for them. */

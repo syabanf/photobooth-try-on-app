@@ -7,6 +7,7 @@ import type { Account, Invite, Member, Sites } from '../account/model';
 import { deleteShot } from '../gallery';
 import { deleteBlob, putBlob } from './blobs';
 import { approves, can, checkPin, findApprover, hashPin, PERMISSIONS, ROLES, seesBranch, setRoleOverrides, type Permission } from './access';
+import { MidtransGateway } from './midtrans';
 import { DEFAULT_CAPTURE, DEFAULT_PREVIEW, printImage, SimulatedGateway, type CameraDriver, type CameraState, type PaymentGateway } from './adapters';
 import { StaticQrisGateway } from './static-qris';
 import { amountDue, changeFor, formatRupiah, lineNet, orderNumber, priceLines, refundMethod } from './cart';
@@ -71,6 +72,7 @@ const ORDER_STATUS: Record<Order['status'], string> = { open: 'masih terbuka', p
 
 export class Ops {
   private readonly simulator: SimulatedGateway;
+  private readonly midtrans: MidtransGateway;
   private readonly staticQris: StaticQrisGateway;
   sites: Sites = { locations: [], points: [] };
   /** Sign-in for the team. Null on customer screens, which nobody signs in to. */
@@ -102,7 +104,8 @@ export class Ops {
       () => this.payments.gateway.provider === 'static' && this.state.orders.some((order) => order.status === 'open' && order.payments.some((payment) => payment.method === 'qris' && payment.status === 'pending')),
       key,
     );
-    for (const gateway of [this.simulator, this.staticQris]) gateway.onPaid((reference) => this.qrisPaid(reference));
+    this.midtrans = new MidtransGateway(this.simulator);
+    for (const gateway of [this.simulator, this.staticQris, this.midtrans]) gateway.onPaid((reference) => this.qrisPaid(reference));
     // Without a server, role changes live in the settings; with one, /api/me and its events carry them.
     setRoleOverrides(this.state.settings.rolePermissions);
     store.subscribe((state) => {
@@ -110,9 +113,10 @@ export class Ops {
     });
   }
 
-  /** The shop's static QRIS when Settings choose it; otherwise the simulator stands in for the provider. */
+  /** The shop's static QRIS or Midtrans when Settings choose them; the simulator stands in for the rest. */
   get gateway(): PaymentGateway {
-    return this.payments.gateway.provider === 'static' ? this.staticQris : this.simulator;
+    const { provider } = this.payments.gateway;
+    return provider === 'static' ? this.staticQris : provider === 'midtrans' ? this.midtrans : this.simulator;
   }
 
   get state(): OpsState {

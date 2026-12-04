@@ -127,6 +127,8 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
               draw();
             }, (time) => `Berlaku ${time}`));
           }
+          const testUrl = ops.gateway.testUrl?.(reference);
+          if (testUrl) parts.push(el('p', 'card-desc booth-pay-test', `Sandbox: tempel ${testUrl} di simulator.sandbox.midtrans.com, menu QRIS.`));
           if (ops.gateway.simulated) {
             const simulate = el('button', 'btn btn-ghost btn-block', 'Simulasi bayar (uji coba)');
             simulate.type = 'button';

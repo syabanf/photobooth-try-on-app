@@ -14,8 +14,9 @@ import { can } from '../access';
 import { BOOTH_CONTENT_EVENT, setupOf } from '../booth-content';
 import type { BoothSetup } from '../model';
 import type { Ops } from '../ops';
-import { el, money, notice, parseAmount } from './kit';
-import { addShopQris } from './pages/payments';
+import { act, el, money, notice, parseAmount } from './kit';
+import { call } from '../../account/server-backend';
+import { addShopQris, setMidtransKey } from './pages/payments';
 
 const STEPS = ['Data booth', 'Layout', 'Harga dan bayar', 'Pakai AI?', 'Preset AI'] as const;
 
@@ -114,6 +115,20 @@ export function openBoothWizard({ ops, backend, sites, point, locationId, onDone
     return parts;
   }
 
+  /** Whether the booth computer holds a Midtrans server key; null until it answers. */
+  let midtransKey: { mode: string | null } | null = null;
+  const midtransNote = () =>
+    !midtransKey ? 'Belum ada server key: QR simulasi dengan tombol Simulasi bayar.' : midtransKey.mode === 'production' ? 'Produksi: uang sungguhan masuk lewat Midtrans.' : 'Sandbox: QR Midtrans uji coba, tanpa uang sungguhan.';
+  function loadMidtrans(): void {
+    void call<{ hasKey: boolean; mode: string | null }>('/api/midtrans/config').then(
+      (view) => {
+        midtransKey = view.hasKey ? { mode: view.mode } : null;
+        if (step === 2) draw();
+      },
+      () => {},
+    );
+  }
+
   function stepPricing(): HTMLElement[] {
     if (!ops.can('settings.manage')) return [el('p', 'callout', 'Harga dan pembayaran diatur pemilik atau admin.')];
     const price = el('input', 'input');
@@ -136,22 +151,23 @@ export function openBoothWizard({ ops, backend, sites, point, locationId, onDone
     const own = gateway.provider === 'static';
     const grid = el('div', 'choice-grid');
     for (const [value, title, meta] of [
-      [false, 'Simulasi (uji coba)', 'QR contoh dengan tombol Simulasi bayar. Tidak ada uang yang masuk.'],
+      [false, 'Midtrans', midtransNote],
       [true, 'QRIS milik toko', gateway.staticQris ? 'Uang masuk ke rekening toko. Butuh ponsel penerus notifikasi.' : 'Foto atau tempel kode QRIS toko. Uang masuk ke rekening toko.'],
     ] as const) {
       const button = el('button', `choice${own === value ? ' is-active' : ''}`);
       button.type = 'button';
-      button.append(el('span', 'choice-title', title), el('span', 'choice-meta', meta));
+      button.append(el('span', 'choice-title', title), el('span', 'choice-meta', typeof meta === 'function' ? meta() : meta));
       button.addEventListener('click', () => {
         if (own === value) return;
         if (value && !gateway.staticQris) return addShopQris(ops);
-        ops.savePaymentSettings((draft) => (draft.gateway.provider = value ? 'static' : 'midtrans'), value ? 'QRIS diatur ke kode milik toko.' : 'QRIS diatur ke simulasi.');
+        ops.savePaymentSettings((draft) => (draft.gateway.provider = value ? 'static' : 'midtrans'), value ? 'QRIS diatur ke kode milik toko.' : 'QRIS diatur ke Midtrans.');
         draw();
       });
       grid.append(button);
     }
     parts.push(el('p', 'kicker', 'Cara tamu membayar'), grid);
     if (own) parts.push(el('p', 'card-desc', 'Atur ponsel penerus notifikasi di Pembayaran, tab Notifikasi QRIS. Tanpanya pembayaran tidak terdeteksi.'));
+    else parts.push(act(midtransKey ? 'Ganti server key Midtrans' : 'Pasang server key Midtrans', 'btn btn-outline btn-block', () => setMidtransKey(loadMidtrans), 'key'));
     const event = point ? ops.modePrice(point.id, 'strip').event : null;
     if (event) parts.push(el('p', 'callout', `Voucher acara ${event.code} aktif: sesi gratis di booth ini sampai voucher itu dimatikan di halaman Voucher.`));
     return parts;
@@ -279,6 +295,7 @@ export function openBoothWizard({ ops, backend, sites, point, locationId, onDone
       },
     });
   });
+  if (steps > 1 && ops.can('settings.manage')) loadMidtrans();
   // Adding the shop QRIS saves from its own dialog; the payment step shows the new route once it lands.
   const route = () => `${ops.payments.gateway.provider}:${ops.payments.gateway.staticQris}`;
   let shown = route();
