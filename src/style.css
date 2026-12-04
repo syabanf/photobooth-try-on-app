@@ -8718,3 +8718,87 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   width: 13px;
   height: 13px;
 }
+
+/* ---------- photobooth on a touchscreen: big targets, quick taps ---------- */
+/* Guests tap this page with a finger on the booth monitor, often from a step back, so every
+   control is at least 52 px tall and gives way under the finger. */
+
+.shell[data-view='photobooth'] :is(.btn, .step, .pill-tab, .swatch, .layout-tile, .bg-tile) {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.shell[data-view='photobooth'] .topbar-actions .btn {
+  height: 48px;
+  padding: 0 18px;
+  font-size: 15px;
+}
+
+.shell[data-view='photobooth'] .booth-flow .btn {
+  height: 56px;
+  padding: 0 22px;
+  font-size: 16px;
+}
+
+.shell[data-view='photobooth'] .booth-flow :is(#boothStart, #boothPay .btn-primary) {
+  height: 64px;
+  font-size: 18px;
+}
+
+.shell[data-view='photobooth'] .booth-flow .btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.shell[data-view='photobooth'] .booth-flow .card-foot {
+  gap: 12px;
+}
+
+.shell[data-view='photobooth'] .booth-flow .step {
+  height: 52px;
+  font-size: 14px;
+}
+
+.shell[data-view='photobooth'] .booth-flow .step-num {
+  width: 30px;
+  height: 30px;
+}
+
+.shell[data-view='photobooth'] .booth-flow .step-num svg {
+  width: 16px;
+  height: 16px;
+}
+
+.shell[data-view='photobooth'] #boothTimers .pill-tab {
+  height: 52px;
+  font-size: 16px;
+}
+
+.shell[data-view='photobooth'] #boothFrames {
+  gap: 14px;
+}
+
+.shell[data-view='photobooth'] #boothFrames .swatch {
+  width: 56px;
+  height: 56px;
+}
+
+.shell[data-view='photobooth'] #boothCaption {
+  height: 52px;
+  font-size: 16px;
+}
+
+.shell[data-view='photobooth'] #boothLayouts .layout-tile {
+  min-height: 96px;
+  padding: 14px 8px 12px;
+}
+
+.shell[data-view='photobooth'] :is(.step, .layout-tile, .pill-tab):active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.shell[data-view='photobooth'] .booth-meta .meta-chip {
+  padding: 6px 12px;
+  font-size: 13px;
+}
