@@ -3,6 +3,7 @@
 // booth server lets it create booth orders and checks every price against its own catalog.
 
 import type { AccountBackend } from './account/backend';
+import type { Point } from './account/model';
 import { setRoleOverrides } from './ops/access';
 import { amountDue } from './ops/cart';
 import { Ops } from './ops/ops';
@@ -38,9 +39,27 @@ export function blockedPaywall(message: string): Paywall {
   };
 }
 
+/** The first visit on a device when the venue has several booths: tap the booth this screen stands at. */
+export function boothPicker(points: readonly Point[], pick: (id: string) => void): Paywall {
+  return {
+    mount(host) {
+      const grid = el('div', 'choice-grid');
+      for (const point of points) {
+        const button = el('button', 'choice');
+        button.type = 'button';
+        button.append(iconLine('booth', point.name, 'strong'), el('span', 'choice-meta', point.code));
+        button.addEventListener('click', () => pick(point.id));
+        grid.append(button);
+      }
+      host.replaceChildren(iconLine('pin', 'Layar ini di booth mana?', 'strong'), grid);
+      return () => {};
+    },
+  };
+}
+
 /** One photo strip session at this booth, paid by QRIS before the guest reaches the layouts. */
 export function qrisPaywall(ops: Ops, boothId: string): Paywall {
-  if (!ops.sites.points.some((point) => point.id === boothId && point.active)) return blockedPaywall('Booth perangkat ini tidak aktif. Minta petugas memilih booth di /admin, halaman Lokasi dan booth.');
+  if (!ops.sites.points.some((point) => point.id === boothId && point.active)) return blockedPaywall('Booth perangkat ini tidak aktif. Aktifkan lagi di /admin, menu Booth.');
   const price = () => ops.modePrice(boothId, 'strip').price;
   return {
     mount(host, paid) {

@@ -12,9 +12,9 @@ import { detectFace, detectFaces, getFaceLandmarker } from './tracking/face';
 import { NO_HAND, getGestureRecognizer, readHand } from './tracking/gesture';
 import { HandCursor } from './hand-cursor';
 import { nextTimestamp } from './tracking/vision';
-import { CAMERA_VIEWS, isOpsView, mountUi, readStored, type StatusKind, type View } from './ui';
+import { CAMERA_VIEWS, isOpsView, mountUi, readStored, writeStored, type StatusKind, type View } from './ui';
 import { mountBoothPanel } from './booth-panel';
-import { blockedPaywall, openGuestSales, qrisPaywall } from './booth-pay';
+import { blockedPaywall, boothPicker, openGuestSales, qrisPaywall } from './booth-pay';
 import { NO_BACKGROUND } from './backgrounds';
 import { countByPoint, saveShot } from './gallery';
 import { OPEN_SHOTS_EVENT, mountGalleryView, type GalleryFilter } from './gallery-view';
@@ -27,7 +27,7 @@ import { useBlobServer } from './ops/blobs';
 import { openServerRecords } from './ops/server-store';
 import { APP_VERSION } from './version';
 import { openRecords } from './ops/big-store';
-import type { Account } from './account/model';
+import type { Account, Sites } from './account/model';
 import { mountAccountButton, signedIn } from './auth-screen';
 import { ROLES, setRoleOverrides } from './ops/access';
 import { mountSitesView, type SitesView } from './sites-view';
@@ -535,16 +535,36 @@ function openGuest(): void {
   showView('photobooth');
   void gallery.refresh();
   // Every run starts at Bayar; the layouts stay shut until the booth's QRIS is paid.
-  const boothId = readStored(DEVICE_POINT_KEY);
   if (!onServer) return booth.setPaywall(blockedPaywall('Pembayaran butuh server booth. Buka photobooth dari alamat komputer booth.'));
-  if (!boothId) return booth.setPaywall(blockedPaywall('Perangkat ini belum dipasangkan ke booth. Minta petugas memilih booth di /admin, halaman Lokasi dan booth.'));
   booth.setPaywall(blockedPaywall('Menyiapkan pembayaran…'));
-  void openGuestSales(backend, boothId)
-    .then((ops) => booth.setPaywall(ops ? qrisPaywall(ops, boothId) : blockedPaywall('Pemilik Dusun Bambu belum diatur di server booth.')))
-    .catch((error) => {
-      console.error('Photobooth payments unavailable', error);
-      booth.setPaywall(blockedPaywall('Pembayaran tidak tersambung ke server booth. Muat ulang halaman ini.'));
-    });
+  void startGuestPayments();
+}
+
+/**
+ * Payments for this device's booth. A device with no booth of its own takes the only active one;
+ * with several, the Bayar step asks once which booth this screen stands at, and the device keeps it.
+ */
+async function startGuestPayments(): Promise<void> {
+  try {
+    const { points } = (await (await fetch('/api/public/sites')).json()) as Sites;
+    const active = points.filter((point) => point.active);
+    const stored = readStored(DEVICE_POINT_KEY);
+    const boothId = active.some((point) => point.id === stored) ? stored : active.length === 1 ? active[0].id : null;
+    if (!boothId) return booth.setPaywall(active.length ? boothPicker(active, pickGuestBooth) : blockedPaywall('Belum ada booth aktif. Tambahkan di /admin, menu Booth.'));
+    if (boothId !== stored) pickGuestBooth(boothId, false);
+    const ops = await openGuestSales(backend, boothId);
+    booth.setPaywall(ops ? qrisPaywall(ops, boothId) : blockedPaywall('Pemilik Dusun Bambu belum diatur di server booth.'));
+  } catch (error) {
+    console.error('Photobooth payments unavailable', error);
+    booth.setPaywall(blockedPaywall('Pembayaran tidak tersambung ke server booth. Muat ulang halaman ini.'));
+  }
+}
+
+/** Remembers this device's booth, so its layouts and price follow that booth. */
+function pickGuestBooth(id: string, restart = true): void {
+  writeStored(DEVICE_POINT_KEY, id);
+  reloadContent();
+  if (restart) void startGuestPayments();
 }
 
 /** Heartbeats wait for the first camera start, so a page load never reports a camera as unplugged. */
