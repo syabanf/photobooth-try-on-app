@@ -2,9 +2,12 @@ import { mkdtempSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createMidtrans, modeOf, validServerKey } from './midtrans';
+import { createMidtrans, modeOf, signatureOf, validServerKey } from './midtrans';
 
 const SANDBOX_KEY = 'SB-Mid-server-abcdefghijklmnop';
+// vite.config loads .env, whose key would stand in for a removed one.
+delete process.env.MIDTRANS_SERVER_KEY;
+delete process.env.MIDTRANS_SIGNATURE_KEY;
 
 /** A fake Midtrans: answers by path and records what was asked. */
 function fakeMidtrans(answers: Record<string, { status?: number; body: unknown }>) {
@@ -22,7 +25,7 @@ async function withKey(answers: Record<string, { status?: number; body: unknown 
   const dir = mkdtempSync(join(tmpdir(), 'midtrans-'));
   const fake = fakeMidtrans(answers);
   const midtrans = createMidtrans(dir, fake.fetcher);
-  await midtrans.save(SANDBOX_KEY, 'Rizky');
+  await midtrans.save({ serverKey: SANDBOX_KEY }, 'Rizky');
   return { midtrans, dir, ...fake };
 }
 
@@ -40,7 +43,7 @@ describe('server key', () => {
     expect(midtrans.view()).toMatchObject({ hasKey: true, keyHint: '…mnop', mode: 'sandbox', updatedBy: 'Rizky' });
     expect(JSON.stringify(midtrans.view())).not.toContain(SANDBOX_KEY);
     expect(statSync(join(dir, 'midtrans.json')).mode & 0o777).toBe(0o600);
-    await midtrans.save(null, 'Rizky');
+    await midtrans.save({ serverKey: null }, 'Rizky');
     expect(midtrans.view().hasKey).toBe(false);
   });
 });
@@ -84,9 +87,66 @@ describe('QRIS through Midtrans', () => {
 
   it('reads a 404 for a made-up order as an accepted key, and 401 as a refused one', async () => {
     expect((await (await withKey({})).midtrans.test()).ok).toBe(true);
+    const inBody = createMidtrans(mkdtempSync(join(tmpdir(), 'midtrans-')), (async () => new Response('{"status_code":"404"}', { status: 200 })) as typeof fetch);
+    await inBody.save({ serverKey: SANDBOX_KEY }, 'Rizky');
+    expect((await inBody.test()).ok).toBe(true);
     const dir = mkdtempSync(join(tmpdir(), 'midtrans-'));
     const midtrans = createMidtrans(dir, (async () => new Response('{}', { status: 401 })) as typeof fetch);
-    await midtrans.save(SANDBOX_KEY, 'Rizky');
+    await midtrans.save({ serverKey: SANDBOX_KEY }, 'Rizky');
     expect(await midtrans.test()).toMatchObject({ ok: false });
+  });
+});
+
+/** A notification body signed the way Midtrans signs it. */
+function notification(orderId: string, status: string, key = SANDBOX_KEY) {
+  const statusCode = status === 'settlement' ? '200' : '201';
+  return { order_id: orderId, status_code: statusCode, gross_amount: '35000.00', transaction_status: status, signature_key: signatureOf(orderId, statusCode, '35000.00', key) };
+}
+
+describe('HTTP notifications', () => {
+  it('ignores a body with the wrong signature and never asks Midtrans about it', async () => {
+    const { midtrans, asked } = await withKey({});
+    const forged = { ...notification('vto-pay1', 'settlement'), signature_key: 'f'.repeat(128) };
+    expect(await midtrans.notify(forged)).toMatchObject({ trusted: false });
+    expect(asked).toHaveLength(0);
+    expect(await midtrans.paid(['pay1'])).toEqual([]);
+    expect(midtrans.view().notifications[0]).toMatchObject({ orderId: 'vto-pay1', trusted: false });
+  });
+
+  it('trusts Get Status over the body, so a stale settlement for a pending QR pays nothing', async () => {
+    const { midtrans } = await withKey({ '/v2/charge': { body: { qr_string: 'QR' } }, '/v2/vto-pay1/status': { body: { transaction_status: 'pending' } } });
+    await midtrans.charge('pay1', 35000, 60_000);
+    expect(await midtrans.notify(notification('vto-pay1', 'settlement'))).toEqual({ trusted: true, status: 'pending' });
+    expect(await midtrans.paid(['pay1'])).toEqual([]);
+  });
+
+  it('reports a confirmed payment once, even to a booth server that restarted and lost the charge', async () => {
+    const { midtrans, asked } = await withKey({ '/v2/vto-pay1/status': { body: { transaction_status: 'settlement', fraud_status: 'accept' } } });
+    await midtrans.notify(notification('vto-pay1', 'settlement'));
+    await midtrans.notify(notification('vto-pay1', 'settlement'));
+    expect(await midtrans.paid(['pay1'])).toEqual(['pay1']);
+    expect(await midtrans.paid(['pay1'])).toEqual([]);
+    expect(asked.filter((entry) => entry.url.includes('/status'))).toHaveLength(2);
+  });
+
+  it('checks signatures with the signature secret key once one is saved', async () => {
+    const { midtrans } = await withKey({ '/v2/vto-pay1/status': { body: { transaction_status: 'settlement' } } });
+    await midtrans.save({ signatureKey: 'signature-secret-0123456789' }, 'Rizky');
+    expect(midtrans.view().hasSignatureKey).toBe(true);
+    expect((await midtrans.notify(notification('vto-pay1', 'settlement'))).trusted).toBe(false);
+    expect((await midtrans.notify(notification('vto-pay1', 'settlement', 'signature-secret-0123456789'))).trusted).toBe(true);
+  });
+});
+
+describe('refunds', () => {
+  it('sends a refund key tied to the amount, so a repeat cannot pay out twice', async () => {
+    const { midtrans, asked } = await withKey({ '/v2/vto-pay1/refund': { body: { status_code: '200', transaction_status: 'partial_refund', refund_amount: '10000.00' } } });
+    expect(await midtrans.refund('pay1', 10000, 'Foto gagal')).toEqual({ status: 'partial_refund', refunded: 10000 });
+    expect(asked[0].body).toEqual({ refund_key: 'vto-pay1-r10000', amount: 10000, reason: 'Foto gagal' });
+  });
+
+  it('passes on what Midtrans says when it refuses', async () => {
+    const { midtrans } = await withKey({ '/v2/vto-pay1/refund': { body: { status_code: '412', status_message: 'Merchant cannot modify the status of the transaction' } } });
+    await expect(midtrans.refund('pay1', 10000, '')).rejects.toThrow('Merchant cannot modify');
   });
 });

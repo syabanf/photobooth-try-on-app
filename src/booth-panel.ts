@@ -97,6 +97,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   const flashEl = $<HTMLElement>('#boothFlash');
   const frames = $<HTMLElement>('#boothFrames');
   const preview = $<HTMLElement>('#boothPreview');
+  const stageView = $<HTMLElement>('#stageView');
   const previewCanvas = document.createElement('canvas');
   preview.append(previewCanvas);
 
@@ -155,6 +156,8 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     // The finished sheet takes the camera's place until the guest starts a new one.
     result.hidden = target !== 'result';
     if (target === 'result') preview.hidden = true;
+    // The camera waits until the guest has paid: the bill gets the whole screen.
+    stageView.classList.toggle('is-paying', target === 0);
     back.disabled = target === 'result' || target <= first();
     // The first step has nowhere to go back to, so its button stays out of the way.
     back.hidden = back.disabled;

@@ -1,17 +1,28 @@
 // Midtrans for the booth's QRIS. The server key lives in <data>/midtrans.json on the booth computer
 // (mode 0600) and never reaches a page. A key that starts with "SB-" talks to the sandbox, so a
-// trial account moves no money. The booth server creates each QR through the Core API and asks
-// Midtrans whether it was paid: the booth network has no public address Midtrans could call back.
+// trial account moves no money. The booth server creates each QR through the Core API and learns
+// it was paid two ways: it asks Midtrans every few seconds while a QR waits, and, when the booth has
+// a public HTTPS address, Midtrans posts a notification to /api/midtrans/notifications.
+//
+// A notification only counts after two checks: its signature_key matches
+// SHA512(order_id + status_code + gross_amount + Signature Secret Key), and Get Status confirms the
+// state. Midtrans can repeat notifications or send them out of order, so Get Status decides.
+// Docs: docs.midtrans.com/docs/https-notification-webhooks and /docs/access-keys.
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const KEY = /^(SB-)?Mid-server-[A-Za-z0-9_-]{8,}$/;
 const REFERENCE = /^[A-Za-z0-9_-]{1,40}$/;
+const SIGNATURE_KEY = /^[A-Za-z0-9_-]{16,200}$/;
 const PAID = new Set(['settlement', 'capture']);
 const OVER = new Set(['expire', 'cancel', 'deny', 'failure']);
 /** A payment made in the QR's last seconds still counts. */
 const GRACE_MS = 120_000;
+/** How long a payment Midtrans announced waits for the booth that made the QR to ask about it. */
+const SETTLED_MS = 24 * 60 * 60_000;
+const LOG_SIZE = 30;
 
 export type MidtransMode = 'sandbox' | 'production';
 
@@ -19,12 +30,35 @@ export interface MidtransView {
   hasKey: boolean;
   keyHint: string;
   mode: MidtransMode | null;
+  /** False while notifications are checked with the server key, as Midtrans does until the keys diverge. */
+  hasSignatureKey: boolean;
+  notifications: MidtransNotice[];
   updatedAt: number | null;
   updatedBy: string | null;
 }
 
+/** One notification as the Pembayaran page lists it. */
+export interface MidtransNotice {
+  at: number;
+  orderId: string;
+  status: string;
+  amount: number;
+  trusted: boolean;
+}
+
+export interface MidtransTransaction {
+  orderId: string;
+  status: string;
+  amount: number;
+  paymentType: string;
+  issuer: string | null;
+  time: string | null;
+  settledAt: string | null;
+}
+
 interface Saved {
   serverKey?: string;
+  signatureKey?: string;
   updatedAt?: number;
   updatedBy?: string;
 }
@@ -37,6 +71,21 @@ export function modeOf(key: string): MidtransMode | null {
   return key ? (key.startsWith('SB-') ? 'sandbox' : 'production') : null;
 }
 
+export function validSignatureKey(key: string): boolean {
+  return SIGNATURE_KEY.test(key);
+}
+
+/** The signature_key Midtrans puts on a notification. */
+export function signatureOf(orderId: string, statusCode: string, grossAmount: string, key: string): string {
+  return createHash('sha512').update(orderId + statusCode + grossAmount + key).digest('hex');
+}
+
+function sameText(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
 export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
   const file = join(dataDir, 'midtrans.json');
   const saved = (): Saved => {
@@ -47,8 +96,14 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
     }
   };
   const serverKey = () => saved().serverKey || process.env.MIDTRANS_SERVER_KEY || '';
+  const ownSignatureKey = () => saved().signatureKey || process.env.MIDTRANS_SIGNATURE_KEY || '';
+  const orderOf = (reference: string) => `vto-${reference}`.slice(0, 50);
+  const referenceOf = (orderId: string) => (orderId.startsWith('vto-') && REFERENCE.test(orderId.slice(4)) ? orderId.slice(4) : null);
   /** The QRs this booth server made, by the booth's payment reference: the only ones it asks about. */
   const charges = new Map<string, { orderId: string; until: number }>();
+  /** Payments a notification announced, kept until the booth asks, even if it asked nothing before a restart. */
+  const settled = new Map<string, number>();
+  const log: MidtransNotice[] = [];
 
   async function call(path: string, init: RequestInit = {}): Promise<{ status: number; body: Record<string, unknown> }> {
     const key = serverKey();
@@ -66,14 +121,24 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
     view(): MidtransView {
       const file = saved();
       const key = serverKey();
-      return { hasKey: Boolean(key), keyHint: key ? `…${key.slice(-4)}` : '', mode: modeOf(key), updatedAt: file.updatedAt ?? null, updatedBy: file.updatedBy ?? null };
+      return {
+        hasKey: Boolean(key),
+        keyHint: key ? `…${key.slice(-4)}` : '',
+        mode: modeOf(key),
+        hasSignatureKey: Boolean(ownSignatureKey()),
+        notifications: [...log],
+        updatedAt: file.updatedAt ?? null,
+        updatedBy: file.updatedBy ?? null,
+      };
     },
 
-    /** Saves a new key, or removes the saved one with null. */
-    async save(key: string | null, by: string): Promise<MidtransView> {
+    /** Saves a new key, or removes the saved one with null. Leaves out what the change does not name. */
+    async save(change: { serverKey?: string | null; signatureKey?: string | null }, by: string): Promise<MidtransView> {
       const next: Saved = { ...saved(), updatedAt: Date.now(), updatedBy: by };
-      if (key === null) delete next.serverKey;
-      else next.serverKey = key;
+      for (const field of ['serverKey', 'signatureKey'] as const) {
+        if (change[field] === null) delete next[field];
+        else if (change[field] !== undefined) next[field] = change[field];
+      }
       await mkdir(dataDir, { recursive: true });
       await writeFile(file, JSON.stringify(next, null, 2), { mode: 0o600 });
       return this.view();
@@ -81,7 +146,9 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
 
     /** Asks about an order that cannot exist: 404 means Midtrans took the key, 401 means it did not. */
     async test(): Promise<{ ok: boolean; message: string }> {
-      const { status } = await call(`/v2/vto-test-${Date.now()}/status`);
+      // Midtrans answers HTTP 200 and puts the real code in the body.
+      const reply = await call(`/v2/vto-test-${Date.now()}/status`);
+      const status = Number(reply.body.status_code ?? reply.status);
       const mode = modeOf(serverKey()) === 'production' ? 'produksi' : 'sandbox';
       if (status === 404) return { ok: true, message: `Midtrans menerima key ini (${mode}).` };
       if (status === 401) return { ok: false, message: 'Midtrans menolak key ini. Salin ulang server key dari dashboard Midtrans.' };
@@ -92,7 +159,7 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
       if (!REFERENCE.test(reference)) throw new Error('Referensi pembayaran tidak dikenal.');
       if (!Number.isSafeInteger(amount) || amount < 1 || amount > 10_000_000) throw new Error('Nominal QRIS harus Rp1 sampai Rp10.000.000.');
       const minutes = Math.min(120, Math.max(1, Math.round(expiresInMs / 60_000)));
-      const orderId = `vto-${reference}`.slice(0, 50);
+      const orderId = orderOf(reference);
       const { body } = await call('/v2/charge', {
         method: 'POST',
         body: JSON.stringify({ payment_type: 'qris', transaction_details: { order_id: orderId, gross_amount: amount }, qris: { acquirer: 'gopay' }, custom_expiry: { expiry_duration: minutes, unit: 'minute' } }),
@@ -108,7 +175,13 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
     async paid(references: string[]): Promise<string[]> {
       const now = Date.now();
       const paid: string[] = [];
+      for (const [reference, until] of settled) if (until < now) settled.delete(reference);
       for (const reference of references.slice(0, 20)) {
+        if (settled.delete(reference)) {
+          charges.delete(reference);
+          paid.push(reference);
+          continue;
+        }
         const charge = charges.get(reference);
         if (!charge) continue;
         if (charge.until < now) {
@@ -121,6 +194,62 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
         if (PAID.has(status) || OVER.has(status)) charges.delete(reference);
       }
       return paid;
+    },
+
+    /**
+     * Handles one HTTP notification. A wrong signature answers false and changes nothing; a right one
+     * asks Get Status, so a forged or stale body cannot mark anything paid.
+     */
+    async notify(body: Record<string, unknown>): Promise<{ trusted: boolean; status: string }> {
+      const orderId = String(body.order_id ?? '');
+      const sent = String(body.signature_key ?? '');
+      const expected = signatureOf(orderId, String(body.status_code ?? ''), String(body.gross_amount ?? ''), ownSignatureKey() || serverKey());
+      const trusted = Boolean(orderId && sent && serverKey()) && sameText(expected, sent.toLowerCase());
+      const entry: MidtransNotice = { at: Date.now(), orderId: orderId.slice(0, 60), status: String(body.transaction_status ?? '').slice(0, 30), amount: Number(body.gross_amount) || 0, trusted };
+      if (trusted) {
+        const { body: record } = await call(`/v2/${encodeURIComponent(orderId)}/status`);
+        entry.status = String(record.transaction_status ?? entry.status);
+        const reference = referenceOf(orderId);
+        const paidNow = PAID.has(entry.status) && record.fraud_status !== 'deny';
+        if (reference && paidNow) settled.set(reference, Date.now() + SETTLED_MS);
+        if (reference && (paidNow || OVER.has(entry.status))) charges.delete(reference);
+      }
+      log.unshift(entry);
+      log.length = Math.min(log.length, LOG_SIZE);
+      return { trusted, status: entry.status };
+    },
+
+    /** One transaction as Midtrans records it, for staff checking a payment. */
+    async transaction(reference: string): Promise<MidtransTransaction> {
+      if (!REFERENCE.test(reference)) throw new Error('Referensi pembayaran tidak dikenal.');
+      const orderId = orderOf(reference);
+      const { body } = await call(`/v2/${encodeURIComponent(orderId)}/status`);
+      if (String(body.status_code) === '404') throw new Error('Midtrans tidak mengenal transaksi ini.');
+      return {
+        orderId,
+        status: String(body.transaction_status ?? ''),
+        amount: Number(body.gross_amount) || 0,
+        paymentType: String(body.payment_type ?? ''),
+        issuer: typeof body.issuer === 'string' ? body.issuer : null,
+        time: typeof body.transaction_time === 'string' ? body.transaction_time : null,
+        settledAt: typeof body.settlement_time === 'string' ? body.settlement_time : null,
+      };
+    },
+
+    /**
+     * Refunds a settled QRIS, all of it or part. The refund_key carries the amount, so sending the same
+     * refund twice makes Midtrans refuse the second instead of paying out again.
+     */
+    async refund(reference: string, amount: number, reason: string): Promise<{ status: string; refunded: number }> {
+      if (!REFERENCE.test(reference)) throw new Error('Referensi pembayaran tidak dikenal.');
+      if (!Number.isSafeInteger(amount) || amount < 1) throw new Error('Nominal refund tidak valid.');
+      const orderId = orderOf(reference);
+      const { body } = await call(`/v2/${encodeURIComponent(orderId)}/refund`, {
+        method: 'POST',
+        body: JSON.stringify({ refund_key: `${orderId}-r${amount}`.slice(0, 64), amount, reason: reason.slice(0, 255) }),
+      });
+      if (!['200', '201'].includes(String(body.status_code))) throw new Error(`Midtrans menolak refund: ${String(body.status_message ?? body.status_code).replace(/\.+$/, '')}.`);
+      return { status: String(body.transaction_status ?? 'refund'), refunded: Number(body.refund_amount) || amount };
     },
 
     /** Cancels a QR nobody paid, so a late scan cannot pay it. */

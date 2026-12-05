@@ -315,6 +315,8 @@ interface MidtransView {
   hasKey: boolean;
   keyHint: string;
   mode: 'sandbox' | 'production' | null;
+  hasSignatureKey: boolean;
+  notifications: { at: number; orderId: string; status: string; amount: number; trusted: boolean }[];
   updatedAt: number | null;
   updatedBy: string | null;
 }
@@ -332,6 +334,63 @@ export function setMidtransKey(done: () => void): void {
       done();
     },
   });
+}
+
+function setSignatureKey(done: () => void): void {
+  formDialog({
+    title: 'Signature secret key Midtrans',
+    description: 'Midtrans menandatangani notifikasi dengan key ini (Settings, Access Keys). Selama belum diisi, booth memeriksa dengan server key, yang nilainya sama sampai salah satunya dibuat ulang.',
+    submitLabel: 'Simpan',
+    fields: [{ name: 'signatureKey', label: 'Signature secret key', value: '', type: 'password', hint: 'Disimpan di komputer booth dan tidak pernah tampil lagi.' }],
+    async submit(values) {
+      await call<MidtransView>('/api/midtrans/config', { method: 'PUT', body: { signatureKey: String(values.signatureKey).trim() } });
+      notice('Signature secret key disimpan.', 'ok');
+      done();
+    },
+  });
+}
+
+/** Looks one booth payment up at Midtrans, by the reference on the order. */
+function checkTransaction(): void {
+  formDialog({
+    title: 'Cek transaksi di Midtrans',
+    description: 'Tempel referensi pembayaran dari detail pesanan. Midtrans menyimpannya sebagai order vto-<referensi>.',
+    submitLabel: 'Cek',
+    fields: [{ name: 'reference', label: 'Referensi pembayaran', value: '' }],
+    async submit(values) {
+      const found = await call<{ orderId: string; status: string; amount: number; issuer: string | null; settledAt: string | null }>(`/api/midtrans/transactions/${encodeURIComponent(String(values.reference).trim())}`);
+      notice(`${found.orderId}: ${found.status}, ${money(found.amount)}${found.issuer ? ` lewat ${found.issuer}` : ''}${found.settledAt ? `, lunas ${found.settledAt}` : ''}.`, 'ok');
+    },
+  });
+}
+
+/** Where Midtrans posts payments, and the last notifications it sent. */
+function notificationsCard(view: MidtransView, redraw: () => void): HTMLElement {
+  const part = section('Notifikasi pembayaran (webhook)', 'Midtrans memberi tahu booth begitu QR dibayar. Tanpa webhook, booth tetap mengecek ke Midtrans setiap 3 detik selama QR menunggu.');
+  part.actions.append(
+    act(view.hasSignatureKey ? 'Ganti signature key' : 'Pasang signature key', 'btn btn-outline btn-sm', () => setSignatureKey(redraw), 'shield'),
+    act('Cek transaksi', 'btn btn-outline btn-sm', checkTransaction, 'search'),
+  );
+  const url = `${location.origin}/api/midtrans/notifications`;
+  const signedWith = el('div');
+  signedWith.append(view.hasSignatureKey ? badge('Notifikasi diperiksa dengan signature secret key', 'ok') : badge('Notifikasi diperiksa dengan server key', 'muted'));
+  part.body.append(
+    el('p', 'card-desc', 'Tempel alamat ini di dashboard Midtrans, Settings, Configuration, Payment Notification URL. Midtrans hanya bisa memanggil alamat HTTPS publik di port 443, jadi ganti bagian depannya dengan alamat publik booth (domain atau tunnel).'),
+    el('code', 'webhook-url', url),
+    signedWith,
+    table(
+      [
+        { label: 'Waktu', cell: (row) => dateTime(row.at) },
+        { label: 'Order', cell: (row) => row.orderId },
+        { label: 'Status', cell: (row) => row.status || '—' },
+        { label: 'Nominal', cell: (row) => money(row.amount) },
+        { label: 'Tanda tangan', cell: (row) => (row.trusted ? badge('Cocok', 'ok') : badge('Ditolak', 'warn')) },
+      ],
+      view.notifications,
+      { empty: 'Belum ada notifikasi sejak server booth menyala.' },
+    ),
+  );
+  return part.root;
 }
 
 function midtransCard(redraw: () => void): HTMLElement {
@@ -368,6 +427,7 @@ function midtransCard(redraw: () => void): HTMLElement {
       }
       const notes = el('p', 'card-desc', view.mode === 'sandbox' ? 'Bayar QR sandbox di simulator.sandbox.midtrans.com, menu QRIS: tempel alamat gambar QR yang tampil di bawah QR booth.' : '');
       body.replaceChildren(status, ...(view.updatedAt ? [el('p', 'card-desc', `Diubah ${dateTime(view.updatedAt)} oleh ${view.updatedBy}`)] : []), actions, result, notes);
+      if (view.hasKey) part.root.after(notificationsCard(view, redraw));
     },
     (error) => body.replaceChildren(el('p', 'callout', (error as Error).message)),
   );

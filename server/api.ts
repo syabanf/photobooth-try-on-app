@@ -21,7 +21,7 @@ import { RecordStore } from './records';
 // A plain Node module shared with scripts/ai-edit.mjs; types in scripts/ai-config.d.mts.
 import { aiConfigView, readAiConfig, writeAiConfig } from '../scripts/ai-config.mjs';
 import { fromBoothNetwork } from '../scripts/booth-only.mjs';
-import { createMidtrans, validServerKey } from './midtrans';
+import { createMidtrans, validServerKey, validSignatureKey } from './midtrans';
 
 const COOKIE = 'booth_session';
 const SESSION_DAYS = 30;
@@ -402,16 +402,23 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
         const { hasKey, mode } = midtrans.view();
         return { ready: hasKey, mode };
       }
+      const gateway = async <T>(run: () => Promise<T>) => {
+        try {
+          return await run();
+        } catch (error) {
+          throw new HttpError(502, (error as Error).message);
+        }
+      };
+      // Midtrans posts here from the internet, so no session: the signature and Get Status decide.
+      // Any answer but 2xx makes Midtrans try again later, which is what a 502 from Get Status wants.
+      if (path === '/api/midtrans/notifications' && method === 'POST') {
+        const result = await gateway(async () => midtrans.notify(await json<Record<string, unknown>>(req)));
+        if (!result.trusted) throw new HttpError(403, 'Tanda tangan notifikasi tidak cocok.');
+        return { ok: true };
+      }
       const pay = /^\/api\/midtrans\/(charges|paid)(?:\/([A-Za-z0-9_-]{1,40}))?$/.exec(path);
       if (pay) {
         if (!(await sessionOf(req)) && !fromBoothNetwork(req)) throw new HttpError(403, 'QRIS Midtrans hanya dibuat dari perangkat booth.');
-        const gateway = async <T>(run: () => Promise<T>) => {
-          try {
-            return await run();
-          } catch (error) {
-            throw new HttpError(502, (error as Error).message);
-          }
-        };
         if (pay[1] === 'charges' && !pay[2] && method === 'POST') {
           const { reference, amount, expiresInMs } = await json<{ reference: string; amount: number; expiresInMs: number }>(req);
           return gateway(() => midtrans.charge(String(reference), Number(amount), Number(expiresInMs)));
@@ -427,11 +434,22 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
       const by = actorOf(session).staff?.name ?? 'Pemilik';
       if (path === '/api/midtrans/config' && method === 'GET') return midtrans.view();
       if (path === '/api/midtrans/config' && method === 'PUT') {
-        const key = String((await json<{ serverKey?: string }>(req)).serverKey ?? '').trim();
-        if (!validServerKey(key)) throw new HttpError(400, 'Server key Midtrans diawali "SB-Mid-server-" (sandbox) atau "Mid-server-" (produksi).');
-        return midtrans.save(key, by);
+        const body = await json<{ serverKey?: string; signatureKey?: string }>(req);
+        const serverKey = body.serverKey === undefined ? undefined : String(body.serverKey).trim();
+        const signatureKey = body.signatureKey === undefined ? undefined : String(body.signatureKey).trim();
+        if (serverKey === undefined && signatureKey === undefined) throw new HttpError(400, 'Tidak ada key yang dikirim.');
+        if (serverKey !== undefined && !validServerKey(serverKey)) throw new HttpError(400, 'Server key Midtrans diawali "SB-Mid-server-" (sandbox) atau "Mid-server-" (produksi).');
+        if (signatureKey !== undefined && !validSignatureKey(signatureKey)) throw new HttpError(400, 'Signature secret key tidak dikenal. Salin ulang dari dashboard Midtrans, Settings, Access Keys.');
+        return midtrans.save({ serverKey, signatureKey }, by);
       }
-      if (path === '/api/midtrans/config/key' && method === 'DELETE') return midtrans.save(null, by);
+      if (path === '/api/midtrans/config/key' && method === 'DELETE') return midtrans.save({ serverKey: null }, by);
+      if (path === '/api/midtrans/config/signature-key' && method === 'DELETE') return midtrans.save({ signatureKey: null }, by);
+      const lookup = /^\/api\/midtrans\/transactions\/([A-Za-z0-9_-]{1,40})$/.exec(path);
+      if (lookup && method === 'GET') return gateway(() => midtrans.transaction(lookup[1]));
+      if (path === '/api/midtrans/refunds' && method === 'POST') {
+        const { reference, amount, reason } = await json<{ reference: string; amount: number; reason?: string }>(req);
+        return gateway(() => midtrans.refund(String(reference), Number(amount), String(reason ?? 'Refund photobooth')));
+      }
       if (path === '/api/midtrans/test' && method === 'POST') {
         try {
           return await midtrans.test();
