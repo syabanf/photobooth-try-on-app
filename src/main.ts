@@ -14,7 +14,7 @@ import { HandCursor } from './hand-cursor';
 import { nextTimestamp } from './tracking/vision';
 import { CAMERA_VIEWS, isOpsView, mountUi, readStored, writeStored, type StatusKind, type View } from './ui';
 import { mountBoothPanel } from './booth-panel';
-import { blockedPaywall, boothPicker, openGuestSales, qrisPaywall } from './booth-pay';
+import { blockedPaywall, openGuestSales, qrisPaywall } from './booth-pay';
 import { NO_BACKGROUND } from './backgrounds';
 import { countByPoint, saveShot } from './gallery';
 import { OPEN_SHOTS_EVENT, mountGalleryView, type GalleryFilter } from './gallery-view';
@@ -541,30 +541,27 @@ function openGuest(): void {
 }
 
 /**
- * Payments for this device's booth. A device with no booth of its own takes the only active one;
- * with several, the Bayar step asks once which booth this screen stands at, and the device keeps it.
+ * Payments for this device's booth. Guests never pick a booth: the device keeps the one it has, or
+ * takes the first active booth and goes straight to Bayar. Staff move a device in /admin, menu Booth.
  */
 async function startGuestPayments(): Promise<void> {
   try {
     const { points } = (await (await fetch('/api/public/sites')).json()) as Sites;
     const active = points.filter((point) => point.active);
     const stored = readStored(DEVICE_POINT_KEY);
-    const boothId = active.some((point) => point.id === stored) ? stored : active.length === 1 ? active[0].id : null;
-    if (!boothId) return booth.setPaywall(active.length ? boothPicker(active, pickGuestBooth) : blockedPaywall('Belum ada booth aktif. Tambahkan di /admin, menu Booth.'));
-    if (boothId !== stored) pickGuestBooth(boothId, false);
+    const boothId = active.some((point) => point.id === stored) ? stored : active[0]?.id;
+    if (!boothId) return booth.setPaywall(blockedPaywall('Belum ada booth aktif. Tambahkan di /admin, menu Booth.'));
+    if (boothId !== stored) {
+      // The layouts and price follow the booth, so reload them for the one this device just took.
+      writeStored(DEVICE_POINT_KEY, boothId);
+      reloadContent();
+    }
     const ops = await openGuestSales(backend, boothId);
     booth.setPaywall(ops ? qrisPaywall(ops, boothId) : blockedPaywall('Pemilik Dusun Bambu belum diatur di server booth.'));
   } catch (error) {
     console.error('Photobooth payments unavailable', error);
     booth.setPaywall(blockedPaywall('Pembayaran tidak tersambung ke server booth. Muat ulang halaman ini.'));
   }
-}
-
-/** Remembers this device's booth, so its layouts and price follow that booth. */
-function pickGuestBooth(id: string, restart = true): void {
-  writeStored(DEVICE_POINT_KEY, id);
-  reloadContent();
-  if (restart) void startGuestPayments();
 }
 
 /** Heartbeats wait for the first camera start, so a page load never reports a camera as unplugged. */
