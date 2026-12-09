@@ -573,8 +573,7 @@ export class Ops {
       createdAt: this.now(),
       paidAt: this.now(),
     };
-    this.store.update((draft) => draft.orders.find((entry) => entry.id === orderId)!.payments.push(payment));
-    if (amountDue(this.order(orderId)) === 0) this.finalize(orderId);
+    this.settle(orderId, (order) => void order.payments.push(payment));
     return method === 'cash' ? changeFor(amount, due) : 0;
   }
 
@@ -643,8 +642,7 @@ export class Ops {
   }
 
   private settlePending(orderId: string, reference: string, note: string): void {
-    this.store.update((draft) => {
-      const order = draft.orders.find((entry) => entry.id === orderId)!;
+    this.settle(orderId, (order) => {
       const payment = order.payments.find((entry) => entry.reference === reference)!;
       payment.status = 'paid';
       payment.paidAt = this.now();
@@ -652,7 +650,17 @@ export class Ops {
       // Paid in full: any other QR still showing for this order closes, so nobody pays twice.
       if (amountDue(order) === 0) for (const other of order.payments) if (other.status === 'pending') other.status = 'expired';
     });
-    if (amountDue(this.order(orderId)) === 0) this.finalize(orderId);
+  }
+
+  /**
+   * Records a payment on an order. The payment that clears the order saves together with the order
+   * turning paid, so a refused save can never keep the money and leave the order open.
+   */
+  private settle(orderId: string, change: (order: Order) => void): void {
+    const after = structuredClone(this.order(orderId));
+    change(after);
+    if (amountDue(after) === 0 && after.status !== 'paid') this.finalize(orderId, change);
+    else this.store.update((draft) => change(draft.orders.find((entry) => entry.id === orderId)!));
   }
 
   private findPayment(orderId: string, paymentId: string): { order: Order; payment: Payment } {
@@ -725,8 +733,9 @@ export class Ops {
   }
 
   /** Paid in full: stock, vouchers, session codes, queue tickets, log and sync. */
-  private finalize(orderId: string): void {
-    const order = this.order(orderId);
+  private finalize(orderId: string, change?: (order: Order) => void): void {
+    const order = structuredClone(this.order(orderId));
+    change?.(order);
     if (order.status === 'paid') return;
     const now = this.now();
     const sessionLines = order.lines.filter((line) => line.kind === 'session');

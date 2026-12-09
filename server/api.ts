@@ -84,7 +84,14 @@ async function readBody(req: IncomingMessage, limit = MAX_BODY): Promise<Buffer>
   return Buffer.concat(chunks);
 }
 
-const json = async <T>(req: IncomingMessage): Promise<T> => JSON.parse((await readBody(req)).toString('utf8') || '{}') as T;
+async function json<T>(req: IncomingMessage): Promise<T> {
+  const text = (await readBody(req)).toString('utf8') || '{}';
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new HttpError(400, 'Isi permintaan bukan JSON yang sah.');
+  }
+}
 
 function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
@@ -244,6 +251,7 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
     const actor: Actor = session ? actorOf(session) : { id: null, permissions: new Set() };
     const body = await json<{ base: string | null; writes: KeyWrite[]; approval?: string; origin?: string }>(req);
     if (!records) throw new HttpError(409, 'Atur pemilik dulu.');
+    if (!Array.isArray(body.writes)) throw new HttpError(400, 'Perubahan tanpa isi.');
     const store = records;
     return recordLock(async () => {
       if (store.rev !== body.base) throw new HttpError(409, 'Data berubah di perangkat lain. Ulangi langkah ini.', { rev: store.rev });
@@ -412,7 +420,8 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
       // Midtrans posts here from the internet, so no session: the signature and Get Status decide.
       // Any answer but 2xx makes Midtrans try again later, which is what a 502 from Get Status wants.
       if (path === '/api/midtrans/notifications' && method === 'POST') {
-        const result = await gateway(async () => midtrans.notify(await json<Record<string, unknown>>(req)));
+        const body = await json<Record<string, unknown>>(req);
+        const result = await gateway(() => midtrans.notify(body));
         if (!result.trusted) throw new HttpError(403, 'Tanda tangan notifikasi tidak cocok.');
         return { ok: true };
       }

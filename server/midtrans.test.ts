@@ -78,6 +78,54 @@ describe('QRIS through Midtrans', () => {
     expect(asked.filter((entry) => entry.url.includes('/status'))).toHaveLength(1);
   });
 
+  it('reports a QR once when two polls ask about it at the same time', async () => {
+    const { midtrans } = await withKey({ '/v2/charge': { body: { qr_string: 'QR' } }, '/v2/vto-pay1/status': { body: { transaction_status: 'settlement' } } });
+    await midtrans.charge('pay1', 1000, 60_000);
+    const [first, second] = await Promise.all([midtrans.paid(['pay1']), midtrans.paid(['pay1'])]);
+    expect([...first, ...second]).toEqual(['pay1']);
+  });
+
+  it('does not report a polled payment again when its notification arrives late', async () => {
+    const { midtrans } = await withKey({ '/v2/charge': { body: { qr_string: 'QR' } }, '/v2/vto-pay1/status': { body: { transaction_status: 'settlement' } } });
+    await midtrans.charge('pay1', 35000, 60_000);
+    expect(await midtrans.paid(['pay1'])).toEqual(['pay1']);
+    await midtrans.notify(notification('vto-pay1', 'settlement'));
+    expect(await midtrans.paid(['pay1'])).toEqual([]);
+  });
+
+  it('does not report a QR twice when its notification lands while a poll waits on Get Status', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let polls = 0;
+    const midtrans = createMidtrans(mkdtempSync(join(tmpdir(), 'midtrans-')), (async (url: string) => {
+      if (String(url).endsWith('/charge')) return new Response('{"qr_string":"QR"}');
+      polls += 1;
+      if (polls === 1) await gate;
+      return new Response('{"transaction_status":"settlement"}');
+    }) as typeof fetch);
+    await midtrans.save({ serverKey: SANDBOX_KEY }, 'Rizky');
+    await midtrans.charge('pay1', 35000, 60_000);
+    const waiting = midtrans.paid(['pay1']);
+    await midtrans.notify(notification('vto-pay1', 'settlement'));
+    release();
+    expect(await waiting).toEqual(['pay1']);
+    expect(await midtrans.paid(['pay1'])).toEqual([]);
+  });
+
+  it('keeps the QR waiting when Get Status fails', async () => {
+    let fail = true;
+    const midtrans = createMidtrans(mkdtempSync(join(tmpdir(), 'midtrans-')), (async (url: string) => {
+      if (String(url).endsWith('/charge')) return new Response('{"qr_string":"QR"}');
+      if (fail) throw new Error('offline');
+      return new Response('{"transaction_status":"settlement"}');
+    }) as typeof fetch);
+    await midtrans.save({ serverKey: SANDBOX_KEY }, 'Rizky');
+    await midtrans.charge('pay1', 1000, 60_000);
+    await expect(midtrans.paid(['pay1'])).rejects.toThrow();
+    fail = false;
+    expect(await midtrans.paid(['pay1'])).toEqual(['pay1']);
+  });
+
   it('keeps asking while the QR is pending', async () => {
     const { midtrans } = await withKey({ '/v2/charge': { body: { qr_string: 'QR' } }, '/v2/vto-pay1/status': { body: { transaction_status: 'pending' } } });
     await midtrans.charge('pay1', 1000, 60_000);

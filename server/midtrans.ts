@@ -103,6 +103,8 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
   const charges = new Map<string, { orderId: string; until: number }>();
   /** Payments a notification announced, kept until the booth asks, even if it asked nothing before a restart. */
   const settled = new Map<string, number>();
+  /** Payments already reported paid, so a late notification for one cannot report it again. */
+  const reported = new Map<string, number>();
   const log: MidtransNotice[] = [];
 
   async function call(path: string, init: RequestInit = {}): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -175,23 +177,34 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
     async paid(references: string[]): Promise<string[]> {
       const now = Date.now();
       const paid: string[] = [];
-      for (const [reference, until] of settled) if (until < now) settled.delete(reference);
+      for (const map of [settled, reported]) for (const [reference, until] of map) if (until < now) map.delete(reference);
+      const report = (reference: string) => {
+        // Another request may have reported it while this one waited on Get Status.
+        if (reported.has(reference)) return;
+        paid.push(reference);
+        settled.delete(reference);
+        reported.set(reference, now + SETTLED_MS);
+      };
       for (const reference of references.slice(0, 20)) {
         if (settled.delete(reference)) {
           charges.delete(reference);
-          paid.push(reference);
+          report(reference);
           continue;
         }
         const charge = charges.get(reference);
         if (!charge) continue;
-        if (charge.until < now) {
-          charges.delete(reference);
-          continue;
+        // Taken out while Get Status runs, so a second request for the same QR cannot report it too.
+        charges.delete(reference);
+        if (charge.until < now) continue;
+        let status: string;
+        try {
+          status = String((await call(`/v2/${encodeURIComponent(charge.orderId)}/status`)).body.transaction_status ?? '');
+        } catch (error) {
+          charges.set(reference, charge);
+          throw error;
         }
-        const { body } = await call(`/v2/${encodeURIComponent(charge.orderId)}/status`);
-        const status = String(body.transaction_status ?? '');
-        if (PAID.has(status)) paid.push(reference);
-        if (PAID.has(status) || OVER.has(status)) charges.delete(reference);
+        if (PAID.has(status)) report(reference);
+        else if (!OVER.has(status)) charges.set(reference, charge);
       }
       return paid;
     },
@@ -211,7 +224,7 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
         entry.status = String(record.transaction_status ?? entry.status);
         const reference = referenceOf(orderId);
         const paidNow = PAID.has(entry.status) && record.fraud_status !== 'deny';
-        if (reference && paidNow) settled.set(reference, Date.now() + SETTLED_MS);
+        if (reference && paidNow && !reported.has(reference)) settled.set(reference, Date.now() + SETTLED_MS);
         if (reference && (paidNow || OVER.has(entry.status))) charges.delete(reference);
       }
       log.unshift(entry);
