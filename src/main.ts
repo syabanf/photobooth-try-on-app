@@ -640,18 +640,6 @@ async function startBusiness(account: Account): Promise<Ops> {
     void boot();
   });
 
-  // Telemetry and alerts every 30 seconds; the retention purge on start and every 6 hours.
-  const tick = async () => {
-    ops.sites = await backend.sites();
-    const id = sites?.devicePointId();
-    if (id && heartbeats) ops.heartbeat(id, ops.camera?.state() ?? { connected: state.cameraLive, battery: null, applied: null });
-    else ops.checkAlerts();
-    ops.expirePayments();
-  };
-  void tick();
-  setInterval(() => void tick(), 30_000);
-  void ops.purgeExpired();
-  setInterval(() => void ops.purgeExpired(), 6 * 3_600_000);
   return ops;
 }
 
@@ -689,6 +677,19 @@ async function start(): Promise<void> {
     location.reload();
     return;
   }
+  // Telemetry and alerts every 30 seconds; the retention purge on start and every 6 hours. They
+  // start once the server has named who uses this device, so their records carry that person.
+  const tick = async () => {
+    ops.sites = await backend.sites();
+    const id = sites?.devicePointId();
+    if (id && heartbeats) ops.heartbeat(id, ops.camera?.state() ?? { connected: state.cameraLive, battery: null, applied: null });
+    else ops.checkAlerts();
+    ops.expirePayments();
+  };
+  void tick();
+  setInterval(() => void tick(), 30_000);
+  void ops.purgeExpired();
+  setInterval(() => void ops.purgeExpired(), 6 * 3_600_000);
   await ops.refreshMembers();
   mountAccountButton(backend, session, () => ROLES[ops.actor()?.role ?? 'operator'].label);
   // The menus follow whoever uses the device, including after a PIN switch.
