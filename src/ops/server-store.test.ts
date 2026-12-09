@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openServerRecords } from './server-store';
+import { openServerRecords, SaveConflict } from './server-store';
 
 type Handler = (body: { base: string | null; writes: [string, string | null][]; approval?: string }) => { status: number; body: unknown };
 
@@ -51,5 +51,55 @@ describe('server records', () => {
     server.emit('change', { rev: 'r9', writes: [['k', '"till 2"']], origin: 'another' });
     expect(store.getItem('k')).toBe('"till 2"');
     expect(heard).toHaveLength(1);
+  });
+
+  it('rejects a conflict as SaveConflict and leaves the screen to whoever waits on it', async () => {
+    const failures: string[] = [];
+    const server = fakeServer(() => ({ status: 409, body: { error: 'Data berubah di perangkat lain. Ulangi langkah ini.' } }));
+    const store = await openServerRecords('1', { ...quiet, onFailure: (message) => failures.push(message), fetch: server.fetch, events: server.events });
+    store.batch([['k', '"sale"'], ['rev', 'r1']]);
+    await expect(store.saved()).rejects.toBeInstanceOf(SaveConflict);
+    expect(failures).toEqual([]);
+    // Nobody waits on a fire-and-forget change, so its conflict still reaches the screen.
+    store.batch([['k', '"heartbeat"'], ['rev', 'r2']]);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(failures).toHaveLength(1);
+  });
+
+  it('keeps the base of a change made before another device’s change arrived, then follows on once idle', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const server = fakeServer((body) => ({ status: 200, body: { rev: body.writes.find(([key]) => key === 'rev')?.[1] } }));
+    const slow = (async (url: string, init?: RequestInit) => {
+      if (init?.method) await gate;
+      return server.fetch(url, init);
+    }) as typeof globalThis.fetch;
+    const store = await openServerRecords('1', { ...quiet, onFailure: () => {}, fetch: slow, events: server.events });
+    store.batch([['k', '"mine"'], ['rev', 'r1']]);
+    store.batch([['k', '"mine again"'], ['rev', 'r2']]);
+    // Till 2 saves on top of r1 while this device's second change still waits to be sent.
+    server.emit('change', { base: 'r1', rev: 'r9', writes: [['other', '"till 2"']], origin: 'till-2' });
+    release();
+    await store.saved();
+    expect(server.sent.map((body) => body.base)).toEqual(['r0', 'r1']);
+    expect(store.progress()).toEqual({ queued: 2, confirmed: 2 });
+  });
+
+  it('follows a change that built on its last save once nothing is waiting', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const server = fakeServer((body) => ({ status: 200, body: { rev: body.writes.find(([key]) => key === 'rev')?.[1] } }));
+    const slow = (async (url: string, init?: RequestInit) => {
+      if (init?.method) await gate;
+      return server.fetch(url, init);
+    }) as typeof globalThis.fetch;
+    const store = await openServerRecords('1', { ...quiet, onFailure: () => {}, fetch: slow, events: server.events });
+    store.batch([['k', '"mine"'], ['rev', 'r1']]);
+    server.emit('change', { base: 'r1', rev: 'r9', writes: [['other', '"till 2"']], origin: 'till-2' });
+    release();
+    await store.saved();
+    store.batch([['k', '"next"'], ['rev', 'r10']]);
+    await store.saved();
+    expect(server.sent.map((body) => body.base)).toEqual(['r0', 'r9']);
   });
 });

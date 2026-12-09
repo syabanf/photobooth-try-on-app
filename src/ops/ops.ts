@@ -39,7 +39,7 @@ import { feeFor, gatewayLabel, isExpired, methodAllowed } from './payments';
 import { afterPrint, noPrinterReason, pickPrinter } from './printing';
 import { callNext, checkIn, completeTicket, findTicket, issueTicket, moveTicket, reRegister, recallTicket, skipTicket, ticketNumber } from './queue';
 import { shiftSlip, type ShiftSlip } from './shift';
-import type { ServerStore } from './server-store';
+import { SaveConflict, type ServerStore } from './server-store';
 import type { OpsStore } from './store';
 import { reconcileAlerts, routeAlert, wantedAlerts, type BoothRef } from './telemetry';
 import { localTimeZone, zonedTime } from './time';
@@ -135,6 +135,30 @@ export class Ops {
   /** Resolves once the database holds every change so far; rejects with the server's reason if one was refused. */
   saved(): Promise<void> {
     return this.store.kv.saved?.() ?? Promise.resolve();
+  }
+
+  /**
+   * Runs a step and waits for the server. When another device saved first, the step runs again on
+   * the data the server now holds, so order and ticket numbers come out fresh; a step the server
+   * already holds never runs twice. Gives up after six tries, about two seconds, with the server's reason.
+   */
+  async attempt<T>(step: () => T): Promise<T> {
+    const progress = () => this.store.kv.progress?.() ?? { queued: 0, confirmed: 0 };
+    for (let tries = 1; ; tries += 1) {
+      const from = progress().queued;
+      const result = step();
+      const to = progress().queued;
+      try {
+        await this.saved();
+        return result;
+      } catch (error) {
+        const held = progress().confirmed;
+        // This step's own batches are in; a later change from elsewhere on this device failed.
+        if (to > from && held >= to) return result;
+        if (!(error instanceof SaveConflict) || held > from || tries === 6) throw error;
+        await new Promise((resolve) => setTimeout(resolve, Math.random() * 150 * tries));
+      }
+    }
   }
 
   /** Runs against Dusun Bambu's server: it names who acts and what each role may do. */
@@ -252,11 +276,12 @@ export class Ops {
     const seenKey = `${this.actorKey}:signin`;
     const signIn = String(member.lastSignInAt);
     if (localStorage.getItem(seenKey) === signIn) {
-      if (!known || known.name === 'Owner' || !known.email) this.store.update(adopt);
+      if (!known || known.name === 'Owner' || !known.email) void this.attempt(() => this.store.update(adopt)).catch(() => {});
       return;
     }
     localStorage.setItem(seenKey, signIn);
-    this.commit('auth.signin', `${member.name} masuk.`, adopt);
+    // Tablets switched on together all sign in at once; each tries again rather than show a conflict.
+    void this.attempt(() => this.commit('auth.signin', `${member.name} masuk.`, adopt)).catch(() => {});
   }
 
   async refreshMembers(): Promise<Member[]> {
@@ -620,12 +645,15 @@ export class Ops {
       fee: feeFor(this.payments, 'qris', due),
       createdAt: this.now(),
     };
-    this.store.update((draft) => {
-      const target = draft.orders.find((entry) => entry.id === orderId)!;
-      // A new QR replaces any earlier one still waiting.
-      for (const old of target.payments) if (old.status === 'pending') old.status = 'expired';
-      target.payments.push(payment);
-    });
+    // The customer may scan this QR at once, so the payment must reach the server for the gateway's answer to find it.
+    await this.attempt(() =>
+      this.store.update((draft) => {
+        const target = draft.orders.find((entry) => entry.id === orderId)!;
+        // A new QR replaces any earlier one still waiting.
+        for (const old of target.payments) if (old.status === 'pending') old.status = 'expired';
+        target.payments.push(payment);
+      }),
+    );
     return payment;
   }
 
@@ -636,9 +664,12 @@ export class Ops {
    * the customer's money has moved; once the order is closed the payment stays as it was.
    */
   private qrisPaid(reference: string): void {
-    const order = this.state.orders.find((entry) => entry.status === 'open' && entry.payments.some((payment) => payment.reference === reference && (payment.status === 'pending' || payment.status === 'expired')));
-    if (!order || amountDue(order) === 0) return;
-    this.settlePending(order.id, reference, '');
+    // The gateway reports a payment once; losing this save to another device would leave the guest's money unrecorded.
+    const settle = () => {
+      const order = this.state.orders.find((entry) => entry.status === 'open' && entry.payments.some((payment) => payment.reference === reference && (payment.status === 'pending' || payment.status === 'expired')));
+      if (order && amountDue(order) > 0) this.settlePending(order.id, reference, '');
+    };
+    this.attempt(settle).catch((error: Error) => this.hooks.toast(`Pembayaran QRIS ${reference} lunas, tapi belum tersimpan: ${error.message}`, 'error'));
   }
 
   private settlePending(orderId: string, reference: string, note: string): void {

@@ -317,17 +317,17 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
       }
     }
 
-    const order = () => {
+    const order = async () => {
       // A retry after an expired QR reuses the open order.
       if (orderId) return ops.order(orderId);
-      const created = ops.createOrder({
+      const created = await ops.attempt(() => ops.createOrder({
         lines: [{ kind: 'preset', refId: chosen!.preset.id, label: `Foto latar · ${chosen!.preset.name}`, unitPrice: price(), qty: 1 }],
         presetId: null,
         voucherCode: voucher?.code ?? '',
         channel: 'booth',
         branchId: ops.branchOf(id) ?? '',
         boothId: id,
-      });
+      }));
       orderId = created.id;
       return created;
     };
@@ -338,15 +338,15 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
       go('result');
     };
     const next = total === 0
-      ? act('Lanjut', 'btn btn-primary btn-block', () => {
-        order();
+      ? act('Lanjut', 'btn btn-primary btn-block', async () => {
+        await order();
         settle();
       })
       : !methodAllowed(ops.payments, 'qris', 'booth')
         ? el('p', 'callout', 'Bayar di kasir, lalu ketik kode dari struk di sini.')
         : act(qr ? 'Menunggu pembayaran…' : `Bayar ${money(total)} dengan QRIS`, 'btn btn-primary btn-block', async () => {
           if (qr) return;
-          if (order().status === 'paid') return settle();
+          if ((await order()).status === 'paid') return settle();
           const payment = await ops.chargeQris(orderId!);
           qr = payment.qrString ?? '';
           reference = payment.reference;

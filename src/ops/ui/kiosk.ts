@@ -585,9 +585,9 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement, came
   }
 
   // ---------- 3. pay ----------
-  function order() {
+  async function order() {
     if (orderId) return ops.order(orderId);
-    const created = ops.createOrder({
+    const created = await ops.attempt(() => ops.createOrder({
       lines: chosen().map((render) => ({ kind: 'preset' as const, refId: render.preset.id, label: `Foto latar · ${render.preset.name}`, unitPrice: price(), qty: 1 })),
       presetId: null,
       voucherCode: '',
@@ -595,7 +595,7 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement, came
       branchId: ops.branchOf(booth) ?? '',
       boothId: booth,
       customerEmail: contact.includes('@') ? contact : '',
-    });
+    }));
     orderId = created.id;
     return created;
   }
@@ -603,10 +603,8 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement, came
   /** Free prints close the order at once; otherwise the QRIS callback settles it. */
   async function pay(): Promise<void> {
     if (qr) return;
-    if (due() === 0 || order().status === 'paid') {
-      order();
-      return make();
-    }
+    const current = await order();
+    if (due() === 0 || current.status === 'paid') return make();
     const payment = await ops.chargeQris(orderId!);
     qr = payment.qrString ?? '';
     reference = payment.reference;

@@ -26,6 +26,19 @@
       },
       "port": 5174,
       "url": "https://localhost:5174"
+    },
+    {
+      "name": "dev-db-http",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "dev",
+        "--port",
+        "5177"
+      ],
+      "env": {
+        "DATABASE_URL": "postgres://booth:dev@127.0.0.1:54329/dusunbambu"
+      },
+      "port": 5177
     }
   ]
 }

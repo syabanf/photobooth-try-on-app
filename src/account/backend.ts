@@ -98,6 +98,8 @@ export interface KeyValueStore {
   onReset?(listener: () => void): void;
   /** Resolves once the server holds every write so far; rejects with its reason if one was refused. */
   saved?(): Promise<void>;
+  /** How many batches were queued so far, and the number of the last one the server holds. */
+  progress?(): { queued: number; confirmed: number };
 }
 
 /** What travels with a change besides its keys: a supervisor's PIN approval for the server. */

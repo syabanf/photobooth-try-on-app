@@ -10,6 +10,8 @@ import { parseKey } from './authorize';
 import type { Db, Query } from './db';
 
 export interface Change {
+  /** The revision the change was made on, so a device can tell it follows straight on from what it holds. */
+  base: string | null;
   rev: string | null;
   writes: readonly KeyWrite[];
   /** The device that made the change, so it does not hear its own change back. */
@@ -72,11 +74,12 @@ export class RecordStore {
   /** Saves a change in one transaction, then tells every other device. */
   async apply(writes: readonly KeyWrite[], by: string, origin: string): Promise<void> {
     await this.db.tx((query) => this.persist(query, writes, by));
+    const base = this.rev;
     for (const [key, value] of writes) {
       if (value === null) this.keys.delete(key);
       else this.keys.set(key, value);
     }
-    const change = { rev: this.rev, writes, origin };
+    const change = { base, rev: this.rev, writes, origin };
     for (const listener of this.listeners) listener(change);
   }
 

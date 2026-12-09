@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error: a plain Node module shared with scripts/serve.mjs, with no type declarations.
 import { QrisDesk } from '../../scripts/qris-mutations.mjs';
-import { memoryStore } from '../account/backend';
+import { memoryStore, type KeyWrite } from '../account/backend';
 import type { Account } from '../account/model';
 import { getShots, saveShot } from '../gallery';
 import { can, permissionsOf, type Permission } from './access';
@@ -33,13 +33,13 @@ beforeEach(() => {
 describe('a day at the till', () => {
   it('saves the payment that clears an order together with the order turning paid', () => {
     const kv = memoryStore();
-    const batches: [string, string | null][][] = [];
+    const batches: KeyWrite[][] = [];
     const store = new OpsStore({ ...kv, batch: (writes) => void (batches.push([...writes]), writes.forEach(([key, value]) => (value === null ? kv.removeItem(key) : kv.setItem(key, value)))) }, account.id, account.business, () => Date.UTC(2026, 9, 19, 5));
     const ops = new Ops(store, account, { toast: () => {}, devicePointId: () => 'k1' });
     ops.sites = setup().ops.sites;
     ops.openShift('mall', 200_000);
     const order = ops.createOrder({ lines: [{ kind: 'session', refId: 'photobox', label: 'GIF', unitPrice: 30_000, qty: 1 }], presetId: null, voucherCode: '', channel: 'cashier', branchId: 'mall', boothId: null });
-    const saved = (batch: [string, string | null][]) => JSON.parse(batch.find(([key]) => key.endsWith(`:rec:orders:${order.id}`))![1]!);
+    const saved = (batch: KeyWrite[]) => JSON.parse(batch.find(([key]) => key.endsWith(`:rec:orders:${order.id}`))![1]!);
 
     batches.length = 0;
     ops.pay(order.id, 'card', 10_000, 'APR1');

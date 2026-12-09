@@ -50,16 +50,16 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
       let error = '';
       let stop: (() => void) | null = null;
 
-      const order = () => {
+      const order = async () => {
         if (orderId) return ops.order(orderId);
-        const created = ops.createOrder({
+        const created = await ops.attempt(() => ops.createOrder({
           lines: [{ kind: 'session', refId: ops.profile(boothId).categoryId, label: 'Photobooth', unitPrice: price(), qty: 1, mode: 'strip' }],
           presetId: null,
           voucherCode: '',
           channel: 'booth',
           branchId: ops.branchOf(boothId) ?? '',
           boothId,
-        });
+        }));
         orderId = created.id;
         return created;
       };
@@ -67,7 +67,7 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
       const pay = async () => {
         if (qr) return;
         try {
-          const payment = await ops.chargeQris(order().id);
+          const payment = await ops.chargeQris((await order()).id);
           qr = payment.qrString ?? '';
           reference = payment.reference;
           error = '';

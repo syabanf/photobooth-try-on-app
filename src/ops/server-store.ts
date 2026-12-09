@@ -33,7 +33,11 @@ export interface ServerStoreOptions {
 
 export type ServerStore = Required<KeyValueStore> & { status: ServerStatus; onStatus(listener: () => void): void };
 
-type Job = { writes: readonly KeyWrite[]; meta?: BatchMeta };
+/** The server refused a change because another device saved first. Running the step again on the fresh data fixes it. */
+export class SaveConflict extends Error {}
+
+type Job = { writes: readonly KeyWrite[]; meta?: BatchMeta; seq: number };
+type Remote = { base: string | null; rev: string | null; writes: KeyWrite[]; origin: string };
 
 export async function openServerRecords(appVersion: string, options: ServerStoreOptions): Promise<ServerStore> {
   const request = options.fetch ?? fetch.bind(globalThis);
@@ -51,6 +55,10 @@ export async function openServerRecords(appVersion: string, options: ServerStore
   let confirmed = new Map<string, string>();
   let cache = new Map<string, string>();
   let rev: string | null = null;
+  let queued = 0;
+  let confirmedSeq = 0;
+  /** Other devices' changes heard while this device had changes on their way. */
+  let heard: Remote[] = [];
 
   const changed = () => {
     status.waiting = queue.length;
@@ -70,16 +78,18 @@ export async function openServerRecords(appVersion: string, options: ServerStore
     confirmed = new Map(body.entries);
     cache = new Map(confirmed);
     rev = body.rev;
+    heard = [];
   }
 
   /** Drops every change on its way and shows what the server holds. */
-  function reset(message: string): void {
+  function reset(message: string, conflict = false): void {
     queue.length = 0;
     cache = new Map(confirmed);
     status.error = message;
     for (const listener of resetListeners) listener();
-    for (const waiter of waiters.splice(0)) waiter.reject(new Error(message));
-    options.onFailure(message);
+    // Whoever waits on a conflict runs the step again, so the screen only hears about it if that fails too.
+    if (!(conflict && waiters.length)) options.onFailure(message);
+    for (const waiter of waiters.splice(0)) waiter.reject(conflict ? new SaveConflict(message) : new Error(message));
     changed();
   }
 
@@ -106,15 +116,17 @@ export async function openServerRecords(appVersion: string, options: ServerStore
         if (!response.ok) {
           // Another device saved first: catch up before showing the screen again.
           if (response.status === 409) await load().catch(() => {});
-          reset(body.error ?? `Server menolak perubahan (${response.status}).`);
+          reset(body.error ?? `Server menolak perubahan (${response.status}).`, response.status === 409);
           return;
         }
         queue.shift();
         apply(confirmed, job.writes);
         rev = body.rev ?? rev;
+        confirmedSeq = job.seq;
         Object.assign(status, { connected: true, savedAt: Date.now(), error: null });
         changed();
       }
+      catchUp();
       for (const waiter of waiters.splice(0)) waiter.resolve();
     } finally {
       sending = false;
@@ -137,11 +149,14 @@ export async function openServerRecords(appVersion: string, options: ServerStore
       changed();
     });
     source.addEventListener('change', (event) => {
-      const change = JSON.parse((event as MessageEvent).data) as { rev: string | null; writes: KeyWrite[]; origin: string };
+      const change = JSON.parse((event as MessageEvent).data) as Remote;
       if (change.origin === origin) return;
       apply(confirmed, change.writes);
       apply(cache, change.writes);
-      rev = change.rev;
+      // A change still on its way was made without this one, so it keeps its base and the server
+      // refuses it; catchUp moves the base on once nothing is waiting.
+      if (queue.length === 0 && !sending) rev = change.rev;
+      else heard.push(change);
       for (const listener of remoteListeners) listener(change.writes);
     });
     source.addEventListener('roles', (event) => options.onRoles(JSON.parse((event as MessageEvent).data)));
@@ -151,10 +166,17 @@ export async function openServerRecords(appVersion: string, options: ServerStore
     };
   }
 
+  /** With nothing left to send, follows the changes heard meanwhile that build on this device's last save. */
+  function catchUp(): void {
+    for (let next = heard.find((change) => change.base === rev); next; next = heard.find((change) => change.base === rev)) rev = next.rev;
+    heard = [];
+  }
+
   function batch(writes: readonly KeyWrite[], meta?: BatchMeta): void {
     if (writes.length === 0) return;
     apply(cache, writes);
-    queue.push({ writes, meta });
+    queued += 1;
+    queue.push({ writes, meta, seq: queued });
     changed();
     void send();
   }
@@ -170,6 +192,7 @@ export async function openServerRecords(appVersion: string, options: ServerStore
     batch,
     onRemote: (listener) => void remoteListeners.add(listener),
     onReset: (listener) => void resetListeners.add(listener),
+    progress: () => ({ queued, confirmed: confirmedSeq }),
     saved: () => (queue.length === 0 && !sending ? Promise.resolve() : new Promise((resolve, reject) => waiters.push({ resolve, reject }))),
   };
 }

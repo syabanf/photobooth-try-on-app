@@ -225,9 +225,9 @@ export function renderPos(context: PageContext): HTMLElement {
 
   const charge = actionButton(`Bayar ${money(quote.total)}`, 'btn btn-primary btn-lg btn-block');
   charge.disabled = cart.lines.length === 0 || !!quote.voucherError;
-  charge.addEventListener('click', () => {
+  charge.addEventListener('click', async () => {
     try {
-      const order = ops.createOrder({ lines: cart.lines, presetId: cart.presetId, voucherCode: cart.voucherCode, channel: 'cashier', branchId: cart.branchId, boothId: null, customerEmail: cart.email });
+      const order = await ops.attempt(() => ops.createOrder({ lines: cart.lines, presetId: cart.presetId, voucherCode: cart.voucherCode, channel: 'cashier', branchId: cart.branchId, boothId: null, customerEmail: cart.email }));
       if (order.status === 'paid') finish(context, order);
       else paymentDialog(context, order.id);
     } catch (error) {
@@ -361,9 +361,8 @@ function paymentDialog(context: PageContext, orderId: string): void {
       const take = actionButton('Terima tunai', 'btn btn-primary btn-block');
       take.addEventListener('click', async () => {
         try {
-          const change = ops.pay(orderId, 'cash', parseAmount(tendered.value));
           // The sale counts once the booth server holds it, before the paid screen or the receipt.
-          await ops.saved();
+          const change = await ops.attempt(() => ops.pay(orderId, 'cash', parseAmount(tendered.value)));
           const after = ops.order(orderId);
           // A part payment stays open; the paid screen shows the change of a full one.
           if (change && after.status !== 'paid') notice(`Kembalian: ${money(change)}`, 'ok');
@@ -424,8 +423,7 @@ function paymentDialog(context: PageContext, orderId: string): void {
       const take = actionButton(`Catat pembayaran ${PAYMENT_LABELS[method]}`, 'btn btn-primary btn-block');
       take.addEventListener('click', async () => {
         try {
-          ops.pay(orderId, method as 'card' | 'ewallet', due, reference.value, method === 'card' ? { terminalId: picked || undefined } : { wallet: picked || undefined });
-          await ops.saved();
+          await ops.attempt(() => ops.pay(orderId, method as 'card' | 'ewallet', due, reference.value, method === 'card' ? { terminalId: picked || undefined } : { wallet: picked || undefined }));
           done(ops.order(orderId));
         } catch (e) {
           error.textContent = (e as Error).message;
@@ -596,8 +594,7 @@ function closeShiftDialog(ops: Ops, shiftId: string): void {
         recounted = counted;
         throw new Error(`${money(counted)} ${variance < 0 ? 'kurang' : 'lebih'} ${money(Math.abs(variance))} dari jumlah seharusnya. Hitung ulang laci, lalu tekan Tutup shift lagi kalau jumlahnya tetap ${money(counted)}.`);
       }
-      const slip = ops.closeShift(shiftId, counted);
-      await ops.saved();
+      const slip = await ops.attempt(() => ops.closeShift(shiftId, counted));
       setTimeout(() => showSlip(ops, slip, shiftId));
     },
   });

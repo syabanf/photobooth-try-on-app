@@ -223,7 +223,7 @@ export function mountSessionPanel(ops: Ops, hooks: SessionHooks) {
           const lines: CartLine[] = [{ kind: 'session', refId: ops.profile(id).categoryId, label: SESSION_MODES[flow.mode].label, unitPrice: flow.price, qty: 1, mode: flow.mode }];
           if (flow.extraPrints) lines.push({ kind: 'print', refId: printSize(), label: `Cetakan tambahan ${printSize()}`, unitPrice: printPrice(), qty: flow.extraPrints, size: printSize() });
           // A retry after an expired QR reuses the open order.
-          const order = flow.orderId ? ops.order(flow.orderId) : ops.createOrder({ lines, presetId: null, voucherCode: flow.voucher?.code ?? '', channel: 'booth', branchId: ops.branchOf(id) ?? '', boothId: id });
+          const order = flow.orderId ? ops.order(flow.orderId) : await ops.attempt(() => ops.createOrder({ lines, presetId: null, voucherCode: flow.voucher?.code ?? '', channel: 'booth', branchId: ops.branchOf(id) ?? '', boothId: id }));
           flow.orderId = order.id;
           if (order.status === 'paid') return go('style');
           const payment = await ops.chargeQris(order.id);
@@ -565,7 +565,7 @@ export function mountSessionPanel(ops: Ops, hooks: SessionHooks) {
 
   async function chargePrints(qty: number): Promise<void> {
     const id = booth()!;
-    const order = ops.createOrder({ lines: [{ kind: 'print', refId: printSize(), label: `Cetakan tambahan ${printSize()}`, unitPrice: printPrice(), qty, size: printSize() }], presetId: null, voucherCode: '', channel: 'booth', branchId: ops.branchOf(id) ?? '', boothId: id });
+    const order = await ops.attempt(() => ops.createOrder({ lines: [{ kind: 'print', refId: printSize(), label: `Cetakan tambahan ${printSize()}`, unitPrice: printPrice(), qty, size: printSize() }], presetId: null, voucherCode: '', channel: 'booth', branchId: ops.branchOf(id) ?? '', boothId: id }));
     const payment = await ops.chargeQris(order.id);
     const area = el('div', 'pay-qris');
     area.append(qrCanvas(payment.qrString ?? '', 240), el('p', 'pay-due', money(payable(payment))), ...[qrExact(ops, payment, { showAmount: false })].filter((node) => node !== null));
