@@ -6,6 +6,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { createLocalBackend, type KeyWrite } from '../src/account/backend';
@@ -20,8 +21,9 @@ import type { Db } from './db';
 import { RecordStore } from './records';
 // A plain Node module shared with scripts/ai-edit.mjs; types in scripts/ai-config.d.mts.
 import { aiConfigView, readAiConfig, writeAiConfig } from '../scripts/ai-config.mjs';
-import { fromBoothNetwork } from '../scripts/booth-only.mjs';
+import { fromBoothComputer, fromBoothNetwork } from '../scripts/booth-only.mjs';
 import { createMidtrans, validServerKey, validSignatureKey } from './midtrans';
+import { createPrintDriver, findPrinter, type PrintDriver } from './printer';
 
 const COOKIE = 'booth_session';
 const SESSION_DAYS = 30;
@@ -108,7 +110,7 @@ export interface Api {
   close(): void;
 }
 
-export async function createApi(db: Db, dataDir: string, version: string): Promise<Api> {
+export async function createApi(db: Db, dataDir: string, version: string, printDriver: PrintDriver = createPrintDriver()): Promise<Api> {
   const accountLock = serial();
   const recordLock = serial();
   const sessions = new Map<string, Session>();
@@ -337,6 +339,30 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
     }
   }
 
+  /** One picture to the booth printer a record names: ?serial=&queue=&w=&h=&copies=&cut=1, the image as the body. */
+  async function printJob(req: IncomingMessage, url: URL): Promise<{ job: string; queue: string }> {
+    const query = url.searchParams;
+    const widthMm = Number(query.get('w'));
+    const heightMm = Number(query.get('h'));
+    const copies = Number(query.get('copies') ?? 1);
+    if (!(widthMm > 0 && heightMm > 0 && Number.isInteger(copies) && copies >= 1 && copies <= 20)) throw new HttpError(400, 'Ukuran atau jumlah cetak tidak sah.');
+    const type = req.headers['content-type'] ?? '';
+    const extension = type === 'image/png' ? 'png' : type === 'image/jpeg' ? 'jpg' : null;
+    if (!extension) throw new HttpError(415, 'Kirim gambar PNG atau JPEG.');
+    const target = findPrinter(await printDriver.list(), { serial: query.get('serial') ?? '', queue: query.get('queue') ?? '' });
+    if (!target) throw new HttpError(404, `Printer ${query.get('serial') || query.get('queue')} tidak terpasang di komputer booth.`);
+    if (target.state === 'stopped') throw new HttpError(409, `${target.queue}: ${target.problem || 'berhenti'}.`);
+    const file = join(tmpdir(), `booth-print-${randomUUID()}.${extension}`);
+    await writeFile(file, await readBody(req, 40 * 1024 * 1024));
+    try {
+      return { job: await printDriver.print(target.queue, file, { widthMm, heightMm, copies, cut: query.get('cut') === '1' }), queue: target.queue };
+    } catch (error) {
+      throw new HttpError(502, `Printer menolak cetakan: ${(error as Error).message}`);
+    } finally {
+      await rm(file, { force: true });
+    }
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
     const path = url.pathname;
     const method = req.method ?? 'GET';
@@ -394,6 +420,14 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
       overrides = await loadRoles();
       for (const stream of streams.keys()) stream.write(`event: roles\ndata: ${JSON.stringify(overrides)}\n\n`);
       return { overrides };
+    }
+
+    // The printers on the booth computer's USB ports. The booth's own pages print to them, and a
+    // signed-in device (the till, Devices) may too.
+    if (path === '/api/printers' || path === '/api/printers/jobs') {
+      if (!fromBoothComputer(req) && !(await sessionOf(req))) throw new HttpError(403, 'Printer booth hanya dipakai dari komputer booth.');
+      if (method === 'GET' && path === '/api/printers') return { system: printDriver.system, printers: await printDriver.list() };
+      if (method === 'POST' && path === '/api/printers/jobs') return printJob(req, url);
     }
 
     if (path === '/api/records' && method === 'GET') {
@@ -532,7 +566,7 @@ export async function createApi(db: Db, dataDir: string, version: string): Promi
 
   return {
     async handle(req, res, url) {
-      if (!/^\/api\/(server|public|account|me|session|approvals|roles|records|events|blobs|ai|midtrans)\b/.test(url.pathname)) return false;
+      if (!/^\/api\/(server|public|account|me|session|approvals|roles|records|events|blobs|ai|midtrans|printers)\b/.test(url.pathname)) return false;
       try {
         const result = await route(req, res, url);
         if (result !== undefined) send(res, 200, result);

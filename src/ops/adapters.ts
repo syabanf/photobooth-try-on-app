@@ -5,7 +5,8 @@
 //                     their payment callback to the booth (webhook → push), or the shop's own
 //                     static QRIS matched to bank notifications (src/ops/static-qris.ts).
 //   CameraDriver    → the browser webcam, a DSLR over the network (src/dslr), or the simulator.
-//   printImage      → the OS print queue; Chrome in --kiosk-printing mode prints with no dialog.
+//   printImage      → the browser print queue; Chrome in --kiosk-printing mode prints with no dialog.
+//   printOnBooth    → the booth server's print system (CUPS or the Windows spooler, server/printer.ts).
 
 import { qrisPayload } from './encoders';
 import type { CameraSettings, PaperSize } from './model';
@@ -215,12 +216,15 @@ export interface PrintOptions {
   customMm?: [number, number];
 }
 
+/** Width and height in mm of the paper a job asks for. */
+const paperMm = (options: PrintOptions): [number, number] => (options.size === 'custom' && options.customMm ? options.customMm : [PAPER[options.size].widthMm, PAPER[options.size].heightMm]);
+
 /**
  * Prints an image edge to edge on the chosen paper through the browser's print queue. The page
  * size comes from @page, so the OS driver gets the right media.
  */
 export function printImage(image: Blob, options: PrintOptions): Promise<void> {
-  const [width, height] = options.size === 'custom' && options.customMm ? options.customMm : [PAPER[options.size].widthMm, PAPER[options.size].heightMm];
+  const [width, height] = paperMm(options);
   return printDocument(
     `@page { size: ${width}mm ${height}mm; margin: 0 } html, body { margin: 0 } img { display: block; width: ${width}mm; height: ${height}mm; object-fit: cover; page-break-after: always }`,
     (doc) => {
@@ -233,6 +237,36 @@ export function printImage(image: Blob, options: PrintOptions): Promise<void> {
       return url;
     },
   );
+}
+
+/** A printer the booth computer's OS knows, as GET /api/printers reports it. */
+export interface BoothPrinter {
+  queue: string;
+  model: string;
+  serial: string;
+  state: 'idle' | 'printing' | 'stopped';
+  problem: string;
+  paperLeft: number | null;
+}
+
+async function boothFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, { credentials: 'same-origin', ...init });
+  const body = (await response.json().catch(() => ({}))) as T & { error?: string };
+  if (!response.ok) throw new Error(body.error ?? `Server booth menjawab ${response.status}.`);
+  return body;
+}
+
+/** The printers plugged into the booth computer, and which print system found them. */
+export function boothPrinters(): Promise<{ system: 'cups' | 'windows' | 'none'; printers: BoothPrinter[] }> {
+  return boothFetch('/api/printers');
+}
+
+/** Sends a picture to a printer on the booth computer, found by its serial or queue name. */
+export async function printOnBooth(target: { serial?: string; queue?: string }, image: Blob, options: PrintOptions & { cut?: boolean }): Promise<void> {
+  const [width, height] = paperMm(options);
+  const query = new URLSearchParams({ serial: target.serial ?? '', queue: target.queue ?? '', w: String(width), h: String(height), copies: String(options.copies), cut: options.cut ? '1' : '0' });
+  const body = image.type === 'image/png' || image.type === 'image/jpeg' ? image : new Blob([image], { type: 'image/png' });
+  await boothFetch(`/api/printers/jobs?${query}`, { method: 'POST', headers: { 'Content-Type': body.type }, body });
 }
 
 /** Prints any small document, such as a receipt, from a stylesheet and a body builder. */

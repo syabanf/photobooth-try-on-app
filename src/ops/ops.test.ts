@@ -308,6 +308,48 @@ describe('queue and alerts', () => {
   });
 });
 
+describe('printing on the booth computer', () => {
+  const dnp = { id: 'p1', name: 'DNP DS-RX1HS', brand: 'dnp' as const, boothIds: ['k1'], sizes: ['4R' as const], paperLeft: 400, lowThreshold: 20, status: 'ok' as const, error: '', serial: 'CB2D67233046', queue: 'DNP_DS_RX1' };
+
+  it('sends a job to the booth server, then reads status and prints left', async () => {
+    const { ops } = setup();
+    ops.edit('devices.manage', 'printer.save', 'add', (draft) => void draft.printers.push({ ...dnp }));
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      calls.push(url);
+      const body = url.startsWith('/api/printers/jobs') ? { job: 'DNP_DS_RX1-1', queue: 'DNP_DS_RX1' } : { system: 'cups', printers: [{ queue: 'DNP renamed', model: 'DNP DS-RX1', serial: 'CB2D67233046', state: 'idle', problem: '', paperLeft: 120 }] };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    try {
+      await ops.print('k1', new Blob(['x'], { type: 'image/png' }), '4R', 2, null, true);
+      expect(calls[0]).toBe('/api/printers/jobs?serial=CB2D67233046&queue=DNP_DS_RX1&w=102&h=152&copies=2&cut=1');
+      expect(ops.state.printers[0].paperLeft).toBe(398);
+      // The queue was renamed: the serial still finds it, and the driver's count wins.
+      await ops.syncPrinters();
+      expect(ops.state.printers[0]).toMatchObject({ status: 'ok', paperLeft: 120 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('marks a printer the booth computer refuses, so the next job skips it', async () => {
+    const { ops } = setup();
+    ops.edit('devices.manage', 'printer.save', 'add', (draft) => void draft.printers.push({ ...dnp }));
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'DNP_DS_RX1: media-empty-error.' }), { status: 409 }));
+    try {
+      await expect(ops.print('k1', new Blob(['x'], { type: 'image/png' }), '4R', 1)).rejects.toThrow('media-empty-error');
+      expect(ops.state.printers[0]).toMatchObject({ status: 'error', error: 'DNP_DS_RX1: media-empty-error.', paperLeft: 400 });
+      await expect(ops.print('k1', new Blob(['x']), '4R', 1)).rejects.toThrow('media-empty-error');
+      // Unplugged: the booth computer no longer lists it.
+      vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ system: 'cups', printers: [] }), { status: 200 }));
+      await ops.syncPrinters();
+      expect(ops.state.printers[0]).toMatchObject({ status: 'offline', error: 'Tidak terpasang di komputer booth' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('managing payments', () => {
   it('records the fee and the wallet, and refuses a method switched off for the channel', () => {
     const { ops } = setup();

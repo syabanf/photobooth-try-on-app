@@ -56,10 +56,10 @@ export const BUILT_IN_PRESETS: Preset[] = [
 function starter(business: string, ownerId: string): OpsState {
   return {
     version: 1,
-    categories: [{ id: 'photobox', name: 'Photobox', prices: { strip: 35_000, gif: 30_000, video: 40_000, live: 35_000, vintage: 40_000 } }],
+    categories: [{ id: 'photobox', name: 'Photobox', prices: { strip: 15_000, gif: 30_000, video: 40_000, live: 35_000, vintage: 40_000 } }],
     printPrices: [
       { size: '2R', price: 10_000 },
-      { size: '4R', price: 15_000 },
+      { size: '4R', price: 10_000 },
       { size: '6R', price: 25_000 },
       { size: 'A4', price: 40_000 },
     ],

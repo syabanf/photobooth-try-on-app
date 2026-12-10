@@ -50,3 +50,9 @@ export function noPrinterReason(printers: readonly Printer[], boothId: string, s
 export function afterPrint(printer: Printer, sheets: number): Printer {
   return { ...printer, paperLeft: Math.max(0, printer.paperLeft - sheets) };
 }
+
+/** The OS printer a booth record names: the same USB serial first, else the same queue name. */
+export function findPrinter<T extends { serial: string; queue: string }>(found: readonly T[], target: { serial?: string; queue?: string }): T | null {
+  const serial = target.serial?.trim().toUpperCase();
+  return (serial && found.find((entry) => entry.serial.toUpperCase() === serial)) || (target.queue && found.find((entry) => entry.queue === target.queue)) || null;
+}

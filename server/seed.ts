@@ -162,7 +162,7 @@ export async function seed(db: Db, { reset = false, days = 30, dataDir = process
   const basket = (): CartLine[] => {
     const mode = pick(MODES);
     const lines: CartLine[] = [{ kind: 'session', refId: 'photobox', label: `Sesi ${mode}`, unitPrice: prices[mode], qty: 1, mode }];
-    if (rand() < 0.45) lines.push({ kind: 'print', refId: '4R', label: 'Cetak 4R', unitPrice: 15_000, qty: 1 + Math.floor(rand() * 3), size: '4R' });
+    if (rand() < 0.45) lines.push({ kind: 'print', refId: '4R', label: 'Cetak 4R', unitPrice: ops.state.printPrices.find((entry) => entry.size === '4R')!.price, qty: 1 + Math.floor(rand() * 3), size: '4R' });
     if (rand() < 0.2) {
       const product = pick(ops.state.products);
       lines.push({ kind: 'merch', refId: product.id, label: product.name, unitPrice: product.price, qty: 1 });

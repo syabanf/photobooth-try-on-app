@@ -23,8 +23,10 @@ ENV NODE_ENV=production \
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/dist-server ./dist-server
 COPY --from=build /app/scripts/serve.mjs /app/scripts/camera-proxy.mjs /app/scripts/rtsp-bridge.mjs /app/scripts/ai-edit.mjs /app/scripts/ai-config.mjs /app/scripts/qris-mutations.mjs /app/scripts/booth-only.mjs /app/scripts/photo-gallery.mjs ./scripts/
-# ffmpeg turns RTSP cameras into MJPEG the browser can show (scripts/rtsp-bridge.mjs).
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+# ffmpeg turns RTSP cameras into MJPEG the browser can show (scripts/rtsp-bridge.mjs). cups-client
+# gives the print agent lp and lpstat; with the host network they reach the host's CUPS on
+# localhost:631, where the printer's USB driver (Gutenprint for the DNP) runs.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg cups-client && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /data && chown node:node /data
 USER node
 VOLUME /data

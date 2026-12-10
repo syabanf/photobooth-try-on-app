@@ -46,11 +46,19 @@ export interface BoothPanel {
   setPaywall(paywall: Paywall | null): void;
   /** False while the guest still has to pay for this run. */
   ready(): boolean;
+  /** What the guest paid for this run; null before paying or with no paywall. */
+  receipt(): Receipt | null;
+}
+
+/** What a paid run includes: a print from the booth printer, or the download QR alone. */
+export interface Receipt {
+  print: boolean;
+  orderId: string | null;
 }
 
 /** Charges the guest for one run. mount draws the bill into host, calls paid() once settled, and returns a cleanup. */
 export interface Paywall {
-  mount(host: HTMLElement, paid: () => void): () => void;
+  mount(host: HTMLElement, paid: (receipt: Receipt) => void): () => void;
 }
 
 type Step = 0 | 1 | 2 | 'result';
@@ -112,6 +120,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   let latest: { blob: Blob; url: string } | null = null;
   let paywall: Paywall | null = null;
   let paid = false;
+  let receipt: Receipt | null = null;
   let unmountPay: (() => void) | null = null;
 
   const payable = () => !!paywall;
@@ -132,8 +141,9 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     unmountPay?.();
     unmountPay = null;
     if (target === 0 && paywall) {
-      unmountPay = paywall.mount($<HTMLElement>('#boothPay'), () => {
+      unmountPay = paywall.mount($<HTMLElement>('#boothPay'), (bought) => {
         paid = true;
+        receipt = bought;
         goTo(1);
       });
       // The QR may have been paid while the bill was drawn.
@@ -308,6 +318,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       if (!running && step !== 'result') goTo(step);
     },
     ready: () => !locked(),
+    receipt: () => (paid ? receipt : null),
     setContent(content) {
       hiddenLayouts = new Set(content.hiddenLayouts);
       // A layout switched off while picked gives way to the first one still on.

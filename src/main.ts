@@ -13,14 +13,14 @@ import { NO_HAND, getGestureRecognizer, readHand } from './tracking/gesture';
 import { HandCursor } from './hand-cursor';
 import { nextTimestamp } from './tracking/vision';
 import { CAMERA_VIEWS, isOpsView, mountUi, readStored, writeStored, type StatusKind, type View } from './ui';
-import { mountBoothPanel } from './booth-panel';
-import { blockedPaywall, openGuestSales, qrisPaywall } from './booth-pay';
+import { mountBoothPanel, type Receipt } from './booth-panel';
+import { blockedPaywall, GUEST_PRINT, openGuestSales, qrisPaywall } from './booth-pay';
 import { NO_BACKGROUND } from './backgrounds';
 import { countByPoint, saveShot } from './gallery';
 import { OPEN_SHOTS_EVENT, mountGalleryView, type GalleryFilter } from './gallery-view';
 import { choiceLabel } from './usage-labels';
 import { mountShareDialog } from './share-dialog';
-import { composeBooth, runBoothSession, shotsFor } from './photobooth';
+import { composeBooth, layoutDef, runBoothSession, shotsFor, type BoothLayout } from './photobooth';
 import { browserStore, createLocalBackend, type AccountBackend } from './account/backend';
 import { createServerBackend, hasServer } from './account/server-backend';
 import { useBlobServer } from './ops/blobs';
@@ -103,7 +103,22 @@ const shareDialog = mountShareDialog();
 /** The last finished run, kept so Edit AI can rebuild its sheet from the raw shots. */
 let lastRun: { shots: HTMLCanvasElement[]; settings: ReturnType<typeof booth.settings>; date: Date; background: string } | null = null;
 
-/** The backdrop id the reports count; a guest's own photo counts as 'upload'. */
+/** The business records the guest page sells with, and the booth this device belongs to. */
+let guestSales: { ops: Ops; boothId: string } | null = null;
+
+/** Sends a paid run's sheet to the booth printer. Strips sit two to a 4x6 sheet, cut in half. */
+async function printForGuest(blob: Blob, layout: BoothLayout, receipt: Receipt): Promise<void> {
+  if (!guestSales) return;
+  const { ops, boothId } = guestSales;
+  setStatus('Mencetak foto…', 'info');
+  try {
+    await ops.print(boothId, blob, GUEST_PRINT, 1, null, layoutDef(layout).paper === 'strip');
+    setStatus('Foto sedang dicetak. Ambil di printer.', 'ok');
+  } catch (error) {
+    const order = receipt.orderId ? ` Tunjukkan pesanan ${ops.order(receipt.orderId).number} ke petugas.` : '';
+    setStatus(`Foto belum tercetak: ${(error as Error).message}.${order}`, 'error');
+  }
+}
 
 /** Uploads a finished sheet to the booth's photo server and shows its download QR. */
 async function offerDownload(blob: Blob, kind: 'photobooth' | 'ai'): Promise<void> {
@@ -307,6 +322,8 @@ async function startPhotobooth(): Promise<void> {
     return;
   }
   const settings = booth.settings();
+  // Read before the result screen, which spends the payment.
+  const receipt = booth.receipt();
   const total = shotsFor(settings.layout);
   state.booth.running = true;
   state.booth.cancelled = false;
@@ -335,6 +352,7 @@ async function startPhotobooth(): Promise<void> {
     void offerDownload(blob, 'photobooth');
     await gallery.refresh();
     setStatus('Lembar foto tersimpan di galeri.', 'ok');
+    if (receipt?.print) await printForGuest(blob, settings.layout, receipt);
   } catch (e) {
     console.error(e);
     setStatus('Photobooth gagal.', 'error');
@@ -557,6 +575,7 @@ async function startGuestPayments(): Promise<void> {
       reloadContent();
     }
     const ops = await openGuestSales(backend, boothId);
+    guestSales = ops && { ops, boothId };
     booth.setPaywall(ops ? qrisPaywall(ops, boothId) : blockedPaywall('Pemilik Dusun Bambu belum diatur di server booth.'));
   } catch (error) {
     console.error('Photobooth payments unavailable', error);

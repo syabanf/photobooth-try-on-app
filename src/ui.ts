@@ -93,6 +93,8 @@ const MENU: { group: string; items: [View, string, IconName][] }[] = [
       ['sites', 'Booth', 'booth'],
       // The cameras that take the photos, and the CCTV that watches the booths.
       ['cameras', 'Kamera & CCTV', 'camera'],
+      // The booth printers on the print agent's USB, paper counts and alerts.
+      ['devices', 'Printer dan peringatan', 'printer'],
       // The defaults booths start from: layouts, backdrops, Edit AI places and the AI account.
       ['layouts', 'Konten booth', 'palette'],
     ],

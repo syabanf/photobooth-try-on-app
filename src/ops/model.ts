@@ -328,6 +328,10 @@ export interface Printer {
   lowThreshold: number;
   status: 'ok' | 'error' | 'offline';
   error: string;
+  /** The USB serial on the printer's label. With it, or the queue, jobs go to the booth computer's print system. */
+  serial?: string;
+  /** The OS print queue on the booth computer. Neither set: the browser's print dialog. */
+  queue?: string;
 }
 
 export interface CameraSettings {

@@ -1,0 +1,232 @@
+// The print agent: the booth server runs on the computer the printer's USB cable plugs into and
+// prints through that computer's own print system, CUPS on Linux and macOS (lpstat, lpoptions, lp)
+// or the Windows spooler through PowerShell. Only USB printers are listed; network printing is
+// not used.
+//
+// A booth printer is found by its USB serial number first, the one on the label (a DNP DS-RX1HS
+// reads like CB2D67233046), and by its queue name second, so a queue renamed or added again after
+// a driver reinstall still finds the same machine. DNP's CUPS backend (Gutenprint) reports the
+// prints left on the ribbon; the Windows driver does not, so there the app keeps counting down.
+
+import { execFile } from 'node:child_process';
+
+export { findPrinter } from '../src/ops/printing';
+
+export type PrintSystem = 'cups' | 'windows' | 'none';
+
+export interface OsPrinter {
+  queue: string;
+  model: string;
+  serial: string;
+  state: 'idle' | 'printing' | 'stopped';
+  /** The OS's reason when the printer is not ready, such as "media-empty". Empty when fine. */
+  problem: string;
+  /** Prints left on the ribbon and paper, when the driver reports them. */
+  paperLeft: number | null;
+}
+
+export interface PrintJob {
+  widthMm: number;
+  heightMm: number;
+  copies: number;
+  /** Two 2x6 strips side by side on one 4x6 sheet, cut in half by the printer. */
+  cut: boolean;
+}
+
+export type Run = (command: string, args: string[], env?: Record<string, string>) => Promise<string>;
+
+export interface PrintDriver {
+  readonly system: PrintSystem;
+  list(): Promise<OsPrinter[]>;
+  /** Sends an image file to the queue and returns the OS's job id. */
+  print(queue: string, file: string, job: PrintJob): Promise<string>;
+}
+
+const execRun: Run = (command, args, env) =>
+  new Promise((resolve, reject) => {
+    execFile(command, args, { env: { ...process.env, ...env }, timeout: 30_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+      if (error) reject(new Error(String(stderr || error.message).trim()));
+      else resolve(String(stdout));
+    });
+  });
+
+export function systemFor(platform: NodeJS.Platform): PrintSystem {
+  if (platform === 'win32') return 'windows';
+  return platform === 'linux' || platform === 'darwin' ? 'cups' : 'none';
+}
+
+export function createPrintDriver(platform: NodeJS.Platform = process.platform, run: Run = execRun): PrintDriver {
+  const system = systemFor(platform);
+  if (system === 'cups') return cupsDriver(run);
+  if (system === 'windows') return windowsDriver(run);
+  return {
+    system,
+    list: async () => [],
+    print: async () => {
+      throw new Error(`Komputer booth (${platform}) tidak punya sistem cetak yang dikenal.`);
+    },
+  };
+}
+
+/** The serial in a CUPS device URI: usb://DNP/DS-RX1?serial=CB2D67233046 or gutenprint53+usb://dnp-dsrx1/CB2D67233046. */
+export function serialOf(uri: string): string {
+  const query = /[?&]serial=([^&]+)/.exec(uri);
+  if (query) return decodeURIComponent(query[1]);
+  const tail = /^[a-z0-9+]*usb:\/\/[^/]+\/([A-Za-z0-9]{6,})$/i.exec(uri);
+  return tail ? tail[1] : '';
+}
+
+/** lpoptions -p prints key=value pairs; values with spaces come quoted or with backslashes. */
+export function parseOptions(text: string): Record<string, string> {
+  const options: Record<string, string> = {};
+  const pattern = /([\w-]+)=('(?:[^']*)'|"(?:[^"]*)"|(?:\\.|[^\s])*)/g;
+  for (const [, key, raw] of text.matchAll(pattern)) {
+    options[key] = /^['"]/.test(raw) ? raw.slice(1, -1) : raw.replace(/\\(.)/g, '$1');
+  }
+  return options;
+}
+
+/** Prints left from Gutenprint's marker message, "37 prints remaining on 'PC' ribbon". */
+export function printsLeft(options: Record<string, string>): number | null {
+  const match = /(\d+)\s+prints?\s+remaining/i.exec(options['marker-message'] ?? '');
+  return match ? Number(match[1]) : null;
+}
+
+/** Booth printers hang on the booth computer's USB ports; network queues are not offered. */
+const USB = /^[a-z0-9+]*usb:\/\//i;
+
+const POINTS_PER_MM = 72 / 25.4;
+
+/**
+ * The PageSize choice for a job from `lpoptions -l`. Gutenprint names DNP sizes by their size in
+ * points, w288h432 for 4x6 and w288h432-div2 for two 2x6 strips, either way round.
+ */
+export function pageSizeFor(listing: string, job: Pick<PrintJob, 'widthMm' | 'heightMm' | 'cut'>): string | null {
+  const line = listing.split('\n').find((entry) => /^PageSize\//.test(entry));
+  if (!line) return null;
+  const want = [job.widthMm * POINTS_PER_MM, job.heightMm * POINTS_PER_MM].sort((a, b) => a - b);
+  const choices = line.slice(line.indexOf(':') + 1).trim().split(/\s+/).map((choice) => choice.replace(/^\*/, ''));
+  const fits = choices.filter((choice) => {
+    const size = /^w(\d+)h(\d+)/.exec(choice);
+    if (!size) return false;
+    const have = [Number(size[1]), Number(size[2])].sort((a, b) => a - b);
+    return Math.abs(have[0] - want[0]) <= 6 && Math.abs(have[1] - want[1]) <= 6;
+  });
+  return fits.find((choice) => choice.endsWith('-div2') === job.cut) ?? null;
+}
+
+function cupsDriver(run: Run): PrintDriver {
+  return {
+    system: 'cups',
+    async list() {
+      const names = (await run('lpstat', ['-e']).catch(() => '')).split('\n').map((name) => name.trim()).filter(Boolean);
+      const queues = await Promise.all(names.map(async (queue) => ({ queue, options: parseOptions(await run('lpoptions', ['-p', queue]).catch(() => '')) })));
+      return queues
+        .filter(({ options }) => USB.test(options['device-uri'] ?? ''))
+        .map(({ queue, options }): OsPrinter => {
+          const reasons = (options['printer-state-reasons'] ?? 'none').split(',').filter((reason) => reason && reason !== 'none' && !reason.endsWith('-report'));
+          const state = options['printer-state'] === '5' ? 'stopped' : options['printer-state'] === '4' ? 'printing' : 'idle';
+          return {
+            queue,
+            model: options['printer-make-and-model'] ?? options['printer-info'] ?? queue,
+            serial: serialOf(options['device-uri'] ?? ''),
+            state,
+            problem: reasons.join(', ') || (state === 'stopped' ? 'stopped' : ''),
+            paperLeft: printsLeft(options),
+          };
+        });
+    },
+    async print(queue, file, job) {
+      const size = pageSizeFor(await run('lpoptions', ['-p', queue, '-l']).catch(() => ''), job);
+      const args = ['-d', queue, '-n', String(job.copies), '-o', 'print-scaling=fill'];
+      if (size) args.push('-o', `PageSize=${size}`);
+      const out = await run('lp', [...args, '--', file]);
+      return /request id is (\S+)/.exec(out)?.[1] ?? out.trim();
+    },
+  };
+}
+
+// PowerShell reads every value from the environment, so a queue name never becomes code.
+const WINDOWS_LIST = `
+$ErrorActionPreference = 'Stop'
+$serials = @(Get-CimInstance Win32_PnPEntity -Filter "DeviceID LIKE 'USB\\\\VID_1452%'" | ForEach-Object { ($_.DeviceID -split '\\\\')[-1] })
+@(Get-CimInstance Win32_Printer | ForEach-Object {
+  [pscustomobject]@{ queue = $_.Name; model = $_.DriverName; port = $_.PortName; offline = [bool]$_.WorkOffline; status = [int]$_.PrinterStatus; error = [int]$_.DetectedErrorState; serials = $serials }
+}) | ConvertTo-Json -Depth 3 -Compress
+`;
+
+const WINDOWS_PRINT = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+$image = [System.Drawing.Image]::FromFile($env:PRINT_FILE)
+$doc = New-Object System.Drawing.Printing.PrintDocument
+$doc.PrinterSettings.PrinterName = $env:PRINT_QUEUE
+if (-not $doc.PrinterSettings.IsValid) { throw "Printer $($env:PRINT_QUEUE) tidak ditemukan." }
+$doc.PrinterSettings.Copies = [int]$env:PRINT_COPIES
+$w = [double]$env:PRINT_W / 25.4 * 100; $h = [double]$env:PRINT_H / 25.4 * 100
+$short = [math]::Min($w, $h); $long = [math]::Max($w, $h)
+$sizes = @($doc.PrinterSettings.PaperSizes | Where-Object { [math]::Abs([math]::Min($_.Width, $_.Height) - $short) -le 8 -and [math]::Abs([math]::Max($_.Width, $_.Height) - $long) -le 8 })
+$cut = $env:PRINT_CUT -eq '1'
+$pick = $sizes | Where-Object { ($_.PaperName -match '2' -and $_.PaperName -match 'cut|div|x2') -eq $cut } | Select-Object -First 1
+if (-not $pick) { $pick = $sizes | Select-Object -First 1 }
+if ($pick) { $doc.DefaultPageSettings.PaperSize = $pick }
+$doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
+$doc.DefaultPageSettings.Landscape = $image.Width -gt $image.Height
+$doc.OriginAtMargins = $false
+$doc.add_PrintPage({
+  param($sender, $e)
+  $page = $e.PageBounds
+  $scale = [math]::Max($page.Width / $image.Width, $page.Height / $image.Height)
+  $dw = $image.Width * $scale; $dh = $image.Height * $scale
+  $e.Graphics.DrawImage($image, [single](($page.Width - $dw) / 2), [single](($page.Height - $dh) / 2), [single]$dw, [single]$dh)
+  $e.HasMorePages = $false
+})
+$doc.Print()
+$image.Dispose()
+'ok'
+`;
+
+interface WindowsRow {
+  queue: string;
+  model: string;
+  port: string;
+  offline: boolean;
+  status: number;
+  error: number;
+  serials: string[] | string | null;
+}
+
+/** Win32_Printer's DetectedErrorState codes the booth staff can act on. */
+const WINDOWS_ERRORS: Record<number, string> = { 3: 'kertas sedikit', 4: 'kertas habis', 5: 'tinta sedikit', 6: 'pita habis', 7: 'tidak terhubung', 8: 'pintu terbuka', 9: 'kertas macet', 10: 'offline', 11: 'perlu servis' };
+
+export function parseWindowsPrinters(json: string): OsPrinter[] {
+  if (!json.trim()) return [];
+  const parsed = JSON.parse(json) as WindowsRow | WindowsRow[];
+  const rows = (Array.isArray(parsed) ? parsed : [parsed]).filter((row) => /^USB/i.test(row.port ?? ''));
+  const serials = [(Array.isArray(parsed) ? parsed[0] : parsed)?.serials ?? []].flat();
+  const dnp = rows.filter((row) => /DNP|DS-?RX|DS-?40|DS-?620|DS-?820|QW410/i.test(row.model));
+  return rows.map((row) => {
+    const problem = row.offline ? 'offline' : (WINDOWS_ERRORS[row.error] ?? '');
+    return {
+      queue: row.queue,
+      model: row.model,
+      // Windows does not tie a queue to a USB serial; with one DNP queue and one DNP on USB they match.
+      serial: dnp.length === 1 && dnp[0] === row && serials.length === 1 ? serials[0] : '',
+      state: problem ? 'stopped' : row.status === 4 ? 'printing' : 'idle',
+      problem,
+      paperLeft: null,
+    };
+  });
+}
+
+function windowsDriver(run: Run): PrintDriver {
+  const powershell = (script: string, env?: Record<string, string>) => run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], env);
+  return {
+    system: 'windows',
+    list: async () => parseWindowsPrinters(await powershell(WINDOWS_LIST)),
+    async print(queue, file, job) {
+      await powershell(WINDOWS_PRINT, { PRINT_FILE: file, PRINT_QUEUE: queue, PRINT_COPIES: String(job.copies), PRINT_W: String(job.widthMm), PRINT_H: String(job.heightMm), PRINT_CUT: job.cut ? '1' : '0' });
+      return `${queue}-${Date.now()}`;
+    },
+  };
+}

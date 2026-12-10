@@ -8,7 +8,7 @@ import { deleteShot } from '../gallery';
 import { deleteBlob, putBlob } from './blobs';
 import { approves, can, checkPin, findApprover, hashPin, PERMISSIONS, ROLES, seesBranch, setRoleOverrides, type Permission } from './access';
 import { MidtransGateway } from './midtrans';
-import { DEFAULT_CAPTURE, DEFAULT_PREVIEW, printImage, SimulatedGateway, type CameraDriver, type CameraState, type PaymentGateway } from './adapters';
+import { boothPrinters, DEFAULT_CAPTURE, DEFAULT_PREVIEW, printImage, printOnBooth, SimulatedGateway, type CameraDriver, type CameraState, type PaymentGateway } from './adapters';
 import { StaticQrisGateway } from './static-qris';
 import { amountDue, changeFor, formatRupiah, lineNet, orderNumber, priceLines, refundMethod } from './cart';
 import { sessionsToPurge } from './fleet';
@@ -36,7 +36,7 @@ import type {
 import { PAYMENT_LABELS, PAYMENT_STATUS_LABELS, SESSION_MODES } from './model';
 import { cleanName } from './face-tags';
 import { feeFor, gatewayLabel, isExpired, methodAllowed } from './payments';
-import { afterPrint, noPrinterReason, pickPrinter } from './printing';
+import { afterPrint, findPrinter, noPrinterReason, pickPrinter } from './printing';
 import { callNext, checkIn, completeTicket, findTicket, issueTicket, moveTicket, reRegister, recallTicket, skipTicket, ticketNumber } from './queue';
 import { shiftSlip, type ShiftSlip } from './shift';
 import { SaveConflict, type ServerStore } from './server-store';
@@ -1070,11 +1070,29 @@ export class Ops {
     return (printPrices.find((entry) => takes.has(entry.size)) ?? printPrices.find((entry) => entry.size === '4R') ?? printPrices[0])?.size ?? '4R';
   }
 
-  /** Sends a picture to the booth's printer and counts the paper down. */
-  async print(boothId: string, image: Blob, size: PaperSize, copies: number, sessionId: string | null = null): Promise<string> {
+  /**
+   * Sends a picture to the booth's printer and counts the paper down. A printer with a serial or a
+   * queue prints through the booth computer; when it refuses, the printer is marked in error so the
+   * next job goes elsewhere and Devices shows why. `cut` asks for two strips cut from one sheet.
+   */
+  async print(boothId: string, image: Blob, size: PaperSize, copies: number, sessionId: string | null = null, cut = false): Promise<string> {
     const printer = pickPrinter(this.state.printers, boothId, size);
     if (!printer) throw new Error(noPrinterReason(this.state.printers, boothId, size));
-    await printImage(image, { size, copies });
+    if (printer.serial || printer.queue) {
+      try {
+        await printOnBooth(printer, image, { size, copies, cut });
+      } catch (error) {
+        const message = (error as Error).message;
+        // Logged as a print so a booth with no one signed in may record it.
+        this.commit('print', `${printer.name} gagal mencetak untuk ${this.boothName(boothId)}: ${message}`, (draft) => {
+          Object.assign(draft.printers.find((entry) => entry.id === printer.id)!, { status: 'error', error: message });
+        }, { branchId: this.branchOf(boothId) });
+        this.checkAlerts();
+        throw error;
+      }
+    } else {
+      await printImage(image, { size, copies });
+    }
     this.commit('print', `${printer.name} mencetak ${copies}× ${size} untuk ${this.boothName(boothId)}.`, (draft) => {
       const target = draft.printers.find((entry) => entry.id === printer.id)!;
       Object.assign(target, afterPrint(target, copies));
@@ -1083,6 +1101,27 @@ export class Ops {
     }, { branchId: this.branchOf(boothId) });
     this.checkAlerts();
     return printer.name;
+  }
+
+  /**
+   * Reads the booth computer's printers into the records: a stopped printer turns to error, a ready
+   * one clears an error the booth computer set, and a DNP takes the prints its driver reports left.
+   */
+  async syncPrinters(): Promise<void> {
+    const { printers: found } = await boothPrinters();
+    const readings = this.state.printers.flatMap((printer) => {
+      if (!(printer.serial || printer.queue)) return [];
+      const os = findPrinter(found, printer);
+      const status: 'ok' | 'error' | 'offline' = !os ? 'offline' : os.state === 'stopped' ? 'error' : 'ok';
+      const error = !os ? 'Tidak terpasang di komputer booth' : os.problem;
+      const paperLeft = printer.brand === 'dnp' && os?.paperLeft != null ? os.paperLeft : printer.paperLeft;
+      return status === printer.status && error === printer.error && paperLeft === printer.paperLeft ? [] : [{ id: printer.id, status, error, paperLeft }];
+    });
+    if (readings.length === 0) return;
+    this.commit('printer.status', `Status ${readings.length} printer dibaca dari komputer booth.`, (draft) => {
+      for (const reading of readings) Object.assign(draft.printers.find((entry) => entry.id === reading.id)!, reading);
+    });
+    this.checkAlerts();
   }
 
   // ---------- cameras ----------

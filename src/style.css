@@ -8672,6 +8672,58 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   font-variant-numeric: tabular-nums;
 }
 
+/* Cetak or Digital saja: two cards, the picked one ringed in the accent. */
+.booth-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.booth-choice-option {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 14px;
+  border: 2px solid transparent;
+  border-radius: 16px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.booth-choice-option[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--card);
+}
+
+.booth-choice-option:disabled {
+  cursor: default;
+}
+
+.booth-choice-option:disabled[aria-checked='false'] {
+  opacity: 0.5;
+}
+
+.booth-choice-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.booth-choice-detail {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.booth-choice-price {
+  margin-top: 4px;
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- photobooth for guests: icons first, few words ---------- */
 
 .booth-flow .step-num {
