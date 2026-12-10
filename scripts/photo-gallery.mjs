@@ -12,6 +12,44 @@ const tokenPattern = /^[a-f0-9]{32}$/;
 const filePattern = /^[a-zA-Z0-9-]{1,80}$/;
 const maxUpload = 100 * 1024 * 1024;
 const dayMs = 86_400_000;
+const emailPattern = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+const EVENTS = { open: 'opens', download: 'downloads', share: 'shares' };
+
+/**
+ * What guests do with their photos, by gallery token, in <data>/gallery-stats.json: when the
+ * booth published it, which booth and Edit AI place, how often the QR page opened, the downloads and
+ * shares, and how many guests left an email they agreed to receive promos at. It outlives the
+ * photos, so reports still count a gallery after it expires. Writes queue one behind another.
+ */
+export function galleryStats(data) {
+  const file = join(data, 'gallery-stats.json');
+  let queue = Promise.resolve();
+  const read = async () => (existsSync(file) ? JSON.parse(await readFile(file, 'utf8')) : {});
+  const change = (edit) => (queue = queue.then(async () => {
+    const all = await read();
+    await edit(all);
+    await writeFile(file, JSON.stringify(all), { mode: 0o600 });
+  }).catch((error) => console.warn('Gallery stats not saved', error)));
+  return {
+    read,
+    published: (token, entry) => change((all) => (all[token] = { opens: 0, downloads: 0, shares: 0, contacts: 0, ...all[token], ...entry })),
+    count: (token, field) => change((all) => {
+      if (all[token] && all[token][field] < 10_000) all[token][field] += 1;
+    }),
+    contact: (token, email) => change((all) => {
+      if (all[token]) all[token].contacts += 1;
+      const list = join(data, 'contacts.jsonl');
+      return writeFile(list, `${JSON.stringify({ at: Date.now(), email, boothId: all[token]?.boothId ?? '' })}\n`, { flag: 'a', mode: 0o600 });
+    }),
+  };
+}
+
+/** Guests who agreed to receive promos, oldest first, from <data>/contacts.jsonl. */
+export async function galleryContacts(data) {
+  const file = join(data, 'contacts.jsonl');
+  if (!existsSync(file)) return [];
+  return (await readFile(file, 'utf8')).split('\n').filter(Boolean).map((line) => JSON.parse(line));
+}
 
 /** This computer's address on the local network, preferring a private LAN over VPN addresses. */
 export function localAddress() {
@@ -35,6 +73,7 @@ async function bytes(req, limit) {
  * request. `headers` go on every response (the production server's security headers).
  */
 export const photoGallery = ({ data, publicOrigin, headers = {} }) => {
+  const stats = galleryStats(data);
   const send = (res, status, body) => {
     res.writeHead(status, { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(body));
@@ -49,6 +88,20 @@ export const photoGallery = ({ data, publicOrigin, headers = {} }) => {
       return true;
     }
     if (url.pathname === '/api/delivery-config' && req.method === 'GET') return send(res, 200, { publicOrigin });
+    // The guest's phone reports what it did: opened the page, downloaded or shared a file, or left an email.
+    const track = /^\/api\/gallery-track\/([^/]+)$/.exec(url.pathname);
+    if (track && req.method === 'POST') {
+      if (!tokenPattern.test(track[1]) || !existsSync(join(data, track[1], 'manifest.json'))) return send(res, 404, { error: 'Not found' });
+      const body = JSON.parse((await bytes(req, 1024)).toString() || '{}');
+      if (EVENTS[body.type]) await stats.count(track[1], EVENTS[body.type]);
+      else if (body.type === 'contact') {
+        const email = String(body.email || '').trim().toLowerCase();
+        if (!emailPattern.test(email) || email.length > 254) return send(res, 400, { error: 'Email tidak valid.' });
+        if (body.consent !== true) return send(res, 400, { error: 'Centang persetujuan dulu.' });
+        await stats.contact(track[1], email);
+      } else return send(res, 400, { error: 'Unknown event.' });
+      return send(res, 200, { ok: true });
+    }
     const match = /^\/api\/gallery\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
     if (!match) return false;
 
@@ -76,6 +129,8 @@ export const photoGallery = ({ data, publicOrigin, headers = {} }) => {
         if (!Number.isSafeInteger(retentionDays) || retentionDays < 0 || retentionDays > 3650) return send(res, 400, { error: 'Invalid retention period.' });
         const safe = { brand: String(manifest.brand || '').slice(0, 100), files: manifest.files.map(({ id, kind }) => ({ id, kind })), createdAt: Date.now(), expiresAt: retentionDays ? Date.now() + retentionDays * dayMs : null };
         await writeFile(join(folder, 'manifest.json'), JSON.stringify(safe), { mode: 0o600 });
+        const tag = (value) => (filePattern.test(String(value ?? '')) ? String(value) : '');
+        await stats.published(token, { at: safe.createdAt, boothId: tag(manifest.boothId), aiPlace: tag(manifest.aiPlace), kinds: safe.files.map((file) => file.kind) });
         return send(res, 201, { ok: true });
       }
     }

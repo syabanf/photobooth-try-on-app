@@ -3,7 +3,7 @@
 // close of a day. Pure, so the Reports page and the printed close read the same numbers.
 
 import { paidAmount } from './cart';
-import type { ActivityEntry, Channel, DiscountPreset, Order, PaymentMethod, Refund, Rupiah, Voucher } from './model';
+import type { ActivityEntry, BoothHealth, Channel, DiscountPreset, Order, PaymentMethod, Printer, Refund, Rupiah, Voucher } from './model';
 import { zonedTime } from './time';
 
 const DAY_MS = 86_400_000;
@@ -228,4 +228,246 @@ export function takenByMethod(orders: readonly Order[]): Record<PaymentMethod, R
     for (const payment of order.payments) if (payment.status === 'paid') taken[payment.method] += payment.amount;
   }
   return taken;
+}
+
+// ---------- marketing: who buys what, through which door, and what brings them ----------
+
+export interface MarketingSlice {
+  key: string;
+  orders: number;
+  net: Rupiah;
+  /** Whole percent of the period's paid orders. */
+  share: number;
+}
+
+export interface Marketing {
+  orders: number;
+  net: Rupiah;
+  average: Rupiah;
+  /** Session orders that also took a print (Cetak), as a whole percent of session orders. */
+  printRate: number;
+  /** 'print' (Cetak) and 'digital' (Digital saja) among orders with a session. */
+  mix: MarketingSlice[];
+  /** 'booth' (guests paying at a booth or kiosk) and 'cashier'. */
+  channels: MarketingSlice[];
+  /** 'promo' (a voucher or a discount preset) and 'full' (full price). */
+  promo: MarketingSlice[];
+  /** Paid orders that left an email for their photos. */
+  emails: number;
+}
+
+/** The marketing view of paid orders: product mix, channel, promotions, and contacts gathered. */
+export function marketingReport(orders: readonly Order[], refunds: readonly Refund[]): Marketing {
+  const paid = orders.filter((order) => order.status === 'paid');
+  const refunded = new Map<string, number>();
+  for (const refund of refunds) refunded.set(refund.orderId, (refunded.get(refund.orderId) ?? 0) + refund.amount);
+  const netOf = (order: Order) => paidAmount(order.payments) - (refunded.get(order.id) ?? 0);
+  const net = paid.reduce((sum, order) => sum + netOf(order), 0);
+  const percent = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
+  const slices = (keyOf: (order: Order) => string | null, keys: string[]): MarketingSlice[] =>
+    keys.map((key) => {
+      const group = paid.filter((order) => keyOf(order) === key);
+      return { key, orders: group.length, net: group.reduce((sum, order) => sum + netOf(order), 0), share: percent(group.length, paid.length) };
+    });
+  const has = (order: Order, kind: string) => order.lines.some((line) => line.kind === kind);
+  const mix = slices((order) => (has(order, 'session') ? (has(order, 'print') ? 'print' : 'digital') : null), ['print', 'digital']);
+  const sessionOrders = mix[0].orders + mix[1].orders;
+  return {
+    orders: paid.length,
+    net,
+    average: paid.length ? Math.round(net / paid.length) : 0,
+    printRate: percent(mix[0].orders, sessionOrders),
+    mix,
+    channels: slices((order) => order.channel, ['booth', 'cashier']),
+    promo: slices((order) => (order.voucherCode || order.presetId ? 'promo' : 'full'), ['promo', 'full']),
+    emails: paid.filter((order) => order.customerEmail.trim()).length,
+  };
+}
+
+// ---------- digital photos: what guests do with their QR page ----------
+
+/** One published gallery, as /api/reports/galleries reports it. */
+export interface GalleryRow {
+  at: number;
+  boothId: string;
+  aiPlace: string;
+  kinds: string[];
+  opens: number;
+  downloads: number;
+  shares: number;
+  contacts: number;
+}
+
+export interface DigitalGroup {
+  key: string;
+  published: number;
+  /** Galleries a guest opened at least once. */
+  opened: number;
+  downloads: number;
+  shares: number;
+  contacts: number;
+}
+
+export interface Digital extends Omit<DigitalGroup, 'key'> {
+  /** Whole percent of galleries opened. */
+  openRate: number;
+  /** Edit AI sheets among the galleries. */
+  ai: number;
+  byBooth: DigitalGroup[];
+  byDay: DigitalGroup[];
+  /** Edit AI galleries by place id, most picked first. */
+  byAiPlace: DigitalGroup[];
+}
+
+/** QR pages published, opened, downloaded, shared and the emails left, overall and grouped. */
+export function digitalReport(rows: readonly GalleryRow[], timeZone: string): Digital {
+  const group = (keyOf: (row: GalleryRow) => string | null): DigitalGroup[] => {
+    const groups = new Map<string, DigitalGroup>();
+    for (const row of rows) {
+      const key = keyOf(row);
+      if (key === null) continue;
+      const entry = groups.get(key) ?? { key, published: 0, opened: 0, downloads: 0, shares: 0, contacts: 0 };
+      entry.published += 1;
+      entry.opened += row.opens > 0 ? 1 : 0;
+      entry.downloads += row.downloads;
+      entry.shares += row.shares;
+      entry.contacts += row.contacts;
+      groups.set(key, entry);
+    }
+    return [...groups.values()];
+  };
+  const [all = { key: '', published: 0, opened: 0, downloads: 0, shares: 0, contacts: 0 }] = group(() => '');
+  const { key: _key, ...totals } = all;
+  return {
+    ...totals,
+    openRate: totals.published ? Math.round((totals.opened / totals.published) * 100) : 0,
+    ai: rows.filter((row) => row.kinds.includes('ai')).length,
+    byBooth: group((row) => row.boothId || 'unknown').sort((a, b) => b.published - a.published),
+    byDay: group((row) => zonedTime(row.at, timeZone).date).sort((a, b) => a.key.localeCompare(b.key)),
+    byAiPlace: group((row) => (row.kinds.includes('ai') ? row.aiPlace || 'unknown' : null)).sort((a, b) => b.published - a.published),
+  };
+}
+
+// ---------- printers: sheets, failures, and how long the paper lasts ----------
+
+export interface PrinterRow {
+  id: string;
+  name: string;
+  sheets: number;
+  failed: number;
+  /** Sheets a day over the seven days up to `today`. */
+  perDay: number;
+  paperLeft: number;
+  /** Days until the paper runs out at that pace; null with no prints in that week. */
+  daysLeft: number | null;
+  cost: Rupiah;
+}
+
+/** Each printer's sheets and failed jobs between two dates, and how long its paper lasts at last week's pace. */
+export function printerReport(printers: readonly Printer[], from: string, to: string, today: string): PrinterRow[] {
+  const between = (days: Record<string, number> | undefined, start: string, end: string) =>
+    Object.entries(days ?? {}).reduce((sum, [date, count]) => (date >= start && date <= end ? sum + count : sum), 0);
+  const weekStart = fromDay(toDay(today) - 6 * DAY_MS);
+  return printers.map((printer) => {
+    const sheets = between(printer.printed, from, to);
+    const perDay = between(printer.printed, weekStart, today) / 7;
+    return {
+      id: printer.id,
+      name: printer.name,
+      sheets,
+      failed: between(printer.failed, from, to),
+      perDay: Math.round(perDay * 10) / 10,
+      paperLeft: printer.paperLeft,
+      daysLeft: perDay > 0 ? Math.floor(printer.paperLeft / perDay) : null,
+      cost: sheets * (printer.sheetCost ?? 0),
+    };
+  });
+}
+
+// ---------- booth uptime ----------
+
+export interface UptimeRow {
+  boothId: string;
+  /** Hours online, from heartbeats. */
+  hours: number;
+  /** Days the booth came online at all. */
+  days: number;
+  /** Hours between a day's first and last heartbeat with under a quarter hour online: drops while open. */
+  gaps: number;
+  /** Whole percent of those open hours the booth was online. */
+  uptime: number;
+}
+
+export interface UptimeDay {
+  date: string;
+  boothId: string;
+  hours: number;
+  /** Hours from the day's first heartbeat to its last. */
+  open: number;
+  gaps: number;
+  uptime: number;
+}
+
+const FULL_HOUR = 120;
+
+/** Each booth's day by day, between its first and last heartbeat of the day. */
+export function uptimeDays(health: readonly BoothHealth[], from: string, to: string): UptimeDay[] {
+  const days: UptimeDay[] = [];
+  for (const entry of health) {
+    const byDay = new Map<string, Map<number, number>>();
+    for (const [key, beats] of Object.entries(entry.seen ?? {})) {
+      const date = key.slice(0, 10);
+      if (date < from || date > to) continue;
+      const hours = byDay.get(date) ?? new Map<number, number>();
+      hours.set(Number(key.slice(11, 13)), Math.min(FULL_HOUR, beats));
+      byDay.set(date, hours);
+    }
+    for (const [date, hours] of byDay) {
+      const first = Math.min(...hours.keys());
+      const last = Math.max(...hours.keys());
+      let online = 0;
+      let gaps = 0;
+      for (let hour = first; hour <= last; hour += 1) {
+        const beats = hours.get(hour) ?? 0;
+        online += beats;
+        if (beats < FULL_HOUR / 4) gaps += 1;
+      }
+      days.push({ date, boothId: entry.boothId, hours: online / FULL_HOUR, open: last - first + 1, gaps, uptime: Math.round((online / ((last - first + 1) * FULL_HOUR)) * 100) });
+    }
+  }
+  return days.sort((a, b) => a.date.localeCompare(b.date) || a.boothId.localeCompare(b.boothId));
+}
+
+/** Each booth's online hours between two dates, from the heartbeats counted per hour. */
+export function uptimeReport(health: readonly BoothHealth[], from: string, to: string): UptimeRow[] {
+  const days = uptimeDays(health, from, to);
+  return health.map(({ boothId }) => {
+    const mine = days.filter((day) => day.boothId === boothId);
+    const hours = mine.reduce((sum, day) => sum + day.hours, 0);
+    const open = mine.reduce((sum, day) => sum + day.open, 0);
+    return { boothId, hours: Math.round(hours * 10) / 10, days: mine.length, gaps: mine.reduce((sum, day) => sum + day.gaps, 0), uptime: open ? Math.round((hours / open) * 100) : 0 };
+  });
+}
+
+export interface PrinterDay {
+  date: string;
+  printerId: string;
+  name: string;
+  sheets: number;
+  failed: number;
+  cost: Rupiah;
+}
+
+/** Each printer's sheets and failed jobs day by day between two dates. */
+export function printerDays(printers: readonly Printer[], from: string, to: string): PrinterDay[] {
+  const days: PrinterDay[] = [];
+  for (const printer of printers) {
+    const dates = new Set([...Object.keys(printer.printed ?? {}), ...Object.keys(printer.failed ?? {})]);
+    for (const date of dates) {
+      if (date < from || date > to) continue;
+      const sheets = printer.printed?.[date] ?? 0;
+      days.push({ date, printerId: printer.id, name: printer.name, sheets, failed: printer.failed?.[date] ?? 0, cost: sheets * (printer.sheetCost ?? 0) });
+    }
+  }
+  return days.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
 }

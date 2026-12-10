@@ -332,6 +332,11 @@ export interface Printer {
   serial?: string;
   /** The OS print queue on the booth computer. Neither set: the browser's print dialog. */
   queue?: string;
+  /** Sheets printed and jobs that failed, by "YYYY-MM-DD" at the booth, the last 120 days. */
+  printed?: Record<string, number>;
+  failed?: Record<string, number>;
+  /** What one sheet costs in paper and ribbon, for the cost per print in Laporan. */
+  sheetCost?: Rupiah;
 }
 
 export interface CameraSettings {
@@ -391,6 +396,8 @@ export interface BoothHealth {
   cameraConnected: boolean;
   cameraBattery: number | null;
   online: boolean;
+  /** Heartbeats by "YYYY-MM-DDTHH" at the booth, the last 35 days. One every 30 seconds fills an hour at 120. */
+  seen?: Record<string, number>;
 }
 
 export type AlertKind = 'low-paper' | 'printer-error' | 'camera-disconnected' | 'camera-battery' | 'booth-offline';

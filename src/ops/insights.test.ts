@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { busyHours, change, compareRange, dailySeries, daysBetween, discountReport, matchesFilter, NO_FILTER, previousRange, staffReport, takenByMethod, totals } from './insights';
+import { busyHours, change, compareRange, dailySeries, daysBetween, digitalReport, discountReport, printerDays, printerReport, uptimeDays, uptimeReport, marketingReport, matchesFilter, NO_FILTER, previousRange, staffReport, takenByMethod, totals } from './insights';
 import type { ActivityEntry, Order, PaymentMethod, Refund, Voucher } from './model';
 
 const ZONE = 'Asia/Jakarta';
@@ -125,5 +125,79 @@ describe('discountReport', () => {
 describe('takenByMethod', () => {
   it('adds up paid payments per method', () => {
     expect(takenByMethod([order('a'), order('b', {}, [['cash', 20_000], ['qris', 15_000]]), order('c', { status: 'void' })])).toEqual({ cash: 55_000, qris: 15_000, card: 0, ewallet: 0 });
+  });
+});
+
+describe('marketingReport', () => {
+  it('splits paid orders into Cetak and Digital, channel, promo, and counts emails', () => {
+    const print = { id: 'p-l2', kind: 'print' as const, refId: '4R', label: '4R', unitPrice: 10_000, qty: 1, discount: 0, refunded: false };
+    const orders = [
+      order('a', { channel: 'booth', lines: [...order('a').lines, print], customerEmail: 'tamu@contoh.test' }, [['qris', 45_000]]),
+      order('b', { channel: 'booth', voucherCode: 'PELAJAR' }, [['qris', 30_000]]),
+      order('c'),
+      order('d', { lines: [{ ...print, id: 'd-l1', kind: 'merch' }] }, [['cash', 20_000]]),
+      order('e', { status: 'void' }),
+    ];
+    const result = marketingReport(orders, [refund('c', 5_000)]);
+    expect(result.orders).toBe(4);
+    expect(result.net).toBe(45_000 + 30_000 + 30_000 + 20_000);
+    expect(result.average).toBe(31_250);
+    expect(result.mix).toEqual([
+      { key: 'print', orders: 1, net: 45_000, share: 25 },
+      { key: 'digital', orders: 2, net: 60_000, share: 50 },
+    ]);
+    expect(result.printRate).toBe(33);
+    expect(result.channels.map((slice) => [slice.key, slice.orders])).toEqual([['booth', 2], ['cashier', 2]]);
+    expect(result.promo.map((slice) => [slice.key, slice.orders])).toEqual([['promo', 1], ['full', 3]]);
+    expect(result.emails).toBe(1);
+  });
+
+  it('answers zeros for a period with no paid orders', () => {
+    const result = marketingReport([], []);
+    expect([result.orders, result.average, result.printRate, result.emails]).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('digitalReport', () => {
+  const row = (at: number, boothId: string, opens: number, extra: Partial<Parameters<typeof digitalReport>[0][number]> = {}) => ({ at, boothId, aiPlace: '', kinds: ['photobooth'], opens, downloads: 0, shares: 0, contacts: 0, ...extra });
+
+  it('counts opened pages, downloads, shares, emails and Edit AI places', () => {
+    const rows = [
+      row(SAT_2PM, 'saung', 3, { downloads: 2, contacts: 1 }),
+      row(SAT_2PM, 'saung', 0),
+      row(SAT_2PM + 86_400_000, 'leuweung', 1, { kinds: ['ai'], aiPlace: 'makkah', shares: 1 }),
+      row(SAT_2PM + 86_400_000, 'leuweung', 0, { kinds: ['ai'], aiPlace: 'makkah' }),
+    ];
+    const result = digitalReport(rows, 'Asia/Jakarta');
+    expect([result.published, result.opened, result.openRate, result.downloads, result.shares, result.contacts, result.ai]).toEqual([4, 2, 50, 2, 1, 1, 2]);
+    expect(result.byBooth.map((group) => [group.key, group.published, group.opened])).toEqual([['saung', 2, 1], ['leuweung', 2, 1]]);
+    expect(result.byDay.map((group) => group.published)).toEqual([2, 2]);
+    expect(result.byAiPlace).toEqual([{ key: 'makkah', published: 2, opened: 1, downloads: 0, shares: 1, contacts: 0 }]);
+  });
+
+  it('answers zeros with no galleries', () => {
+    expect(digitalReport([], 'Asia/Jakarta')).toMatchObject({ published: 0, openRate: 0, byDay: [] });
+  });
+});
+
+describe('printerReport', () => {
+  it('counts sheets and failures in the range and how long the paper lasts at last week\'s pace', () => {
+    const printer = { id: 'dnp', name: 'DNP', brand: 'dnp' as const, boothIds: [], sizes: [], paperLeft: 140, lowThreshold: 50, status: 'ok' as const, error: '', sheetCost: 3_000, printed: { '2026-12-01': 10, '2026-12-08': 30, '2026-12-10': 40 }, failed: { '2026-12-08': 2 } };
+    const [row] = printerReport([printer], '2026-12-08', '2026-12-10', '2026-12-10');
+    expect(row).toEqual({ id: 'dnp', name: 'DNP', sheets: 70, failed: 2, perDay: 10, paperLeft: 140, daysLeft: 14, cost: 210_000 });
+    expect(printerDays([printer], '2026-12-08', '2026-12-10').map((day) => [day.date, day.sheets, day.failed, day.cost])).toEqual([['2026-12-08', 30, 2, 90_000], ['2026-12-10', 40, 0, 120_000]]);
+  });
+
+  it('cannot tell days left without prints in the last week', () => {
+    const printer = { id: 'p', name: 'P', brand: 'other' as const, boothIds: [], sizes: [], paperLeft: 50, lowThreshold: 10, status: 'ok' as const, error: '' };
+    expect(printerReport([printer], '2026-12-01', '2026-12-10', '2026-12-10')[0]).toMatchObject({ sheets: 0, daysLeft: null, cost: 0 });
+  });
+});
+
+describe('uptimeReport', () => {
+  it('counts online hours, open hours with drops, and uptime between the first and last heartbeat of each day', () => {
+    const health = [{ boothId: 'saung', lastHeartbeat: 0, version: '', cameraConnected: true, cameraBattery: null, online: true, seen: { '2026-12-09T09': 120, '2026-12-09T10': 10, '2026-12-09T11': 120, '2026-12-10T13': 60, '2026-11-30T09': 120 } }];
+    expect(uptimeReport(health, '2026-12-09', '2026-12-10')).toEqual([{ boothId: 'saung', hours: 2.6, days: 2, gaps: 1, uptime: 65 }]);
+    expect(uptimeDays(health, '2026-12-09', '2026-12-10').map((day) => [day.date, day.open, day.gaps, day.uptime])).toEqual([['2026-12-09', 3, 1, 69], ['2026-12-10', 1, 0, 50]]);
   });
 });

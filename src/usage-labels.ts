@@ -20,6 +20,7 @@ export function choiceLabel(report: UsageKind, id: string, aiPlaces: readonly Ai
     return [STUDIO_BACKGROUNDS.find((entry) => entry.id === id)?.label ?? 'Latar dihapus', 'Studio'];
   }
   if (id === 'retouch') return ['Retouch saja', 'Latar tetap'];
+  if (id === 'makkah') return ['Foto di Makkah', 'Baju ihram'];
   if (id === 'custom') return ['Tempat yang diketik staf', 'Deskripsi'];
   const place = aiPlaces.find((entry) => entry.id === id);
   return [place?.label ?? 'Tempat dihapus', place?.backgroundId ? 'Foto acuan' : 'Deskripsi'];

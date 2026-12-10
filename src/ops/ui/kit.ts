@@ -121,12 +121,13 @@ export function table<T>(columns: Column<T>[], rows: readonly T[], options: { em
     }
     drawn.push({ tr, texts });
   }
-  if (rows.length >= FILTER_FROM) wrap.append(tableTools(columns.map((column) => column.label), drawn, () => emptyRow('Tidak ada baris yang cocok dengan saringan.')));
+  if (rows.length >= FILTER_FROM) wrap.append(tableTools(columns.map((column) => (column.className?.includes('num') ? null : column.label)), drawn, () => emptyRow('Tidak ada baris yang cocok dengan saringan.')));
   wrap.append(tableEl);
   return wrap;
 }
 
-function tableTools(labels: string[], drawn: { tr: HTMLTableRowElement; texts: string[] }[], noMatch: () => HTMLTableRowElement): HTMLElement {
+/** Labels of the columns to offer a picker for; null for number columns, which the search box covers. */
+function tableTools(labels: (string | null)[], drawn: { tr: HTMLTableRowElement; texts: string[] }[], noMatch: () => HTMLTableRowElement): HTMLElement {
   const key = labels.join('|');
   const filter = tableFilters.get(key) ?? { query: '', picked: {} };
   tableFilters.set(key, filter);
@@ -140,6 +141,7 @@ function tableTools(labels: string[], drawn: { tr: HTMLTableRowElement; texts: s
 
   const picks: { at: number; select: HTMLSelectElement }[] = [];
   labels.forEach((label, at) => {
+    if (label === null) return;
     const values = [...new Set(drawn.map((entry) => entry.texts[at]).filter(Boolean))];
     // A column of mostly different values (numbers, times, names of orders) is for the search box.
     if (values.length < 2 || values.length > PICK_UP_TO || values.length === drawn.length) return;

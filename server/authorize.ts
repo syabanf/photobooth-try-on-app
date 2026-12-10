@@ -123,6 +123,7 @@ const KINDS: Record<string, Permission | Permission[] | 'free' | 'approval'> = {
   'session.end': 'free',
   'session.delivery': 'free',
   print: 'free',
+  'print.failed': 'free',
   'face.capture': 'free',
   'face.tag': 'free',
   'face.delete': 'free',
@@ -200,7 +201,7 @@ export function authorize({ prefix, writes, before, actor, approval, voucher = (
       }
       if (field === 'settings' && kindIs('role.save', 'role.reset') && may('staff.manage')) continue;
       if (field === 'products' && kindIs('order.paid', 'order.refund')) continue;
-      if (field === 'printers' && kindIs('print')) continue;
+      if (field === 'printers' && kindIs('print', 'print.failed')) continue;
       const rule = FIELDS[field] ?? 'settings.manage';
       if (rule !== 'free' && !may(rule)) return 'Anda tidak punya izin untuk mengubah pengaturan ini.';
     }

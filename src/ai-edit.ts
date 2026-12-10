@@ -4,10 +4,16 @@
 // a place with a Dusun Bambu photo sends it along as a second image, so the people land in the real place.
 
 import { SCENERY, loadBackground, type Background } from './backgrounds';
-import { openDialog } from './dialogs';
+import { openDialog, waitScreen } from './dialogs';
 import type { AiPlace } from './ops/model';
 
 type Mode = 'background' | 'retouch' | 'both';
+
+/**
+ * The Makkah tile closes the place list. It sends its own instruction (scripts/ai-edit.mjs): only
+ * the faces stay, everyone wears ihram in front of the Ka'bah.
+ */
+const MAKKAH: AiPlace = { id: 'makkah', label: 'Foto di Makkah', backgroundId: null, prompt: '', active: true };
 
 const MODES: readonly [Mode, string, string][] = [
   ['both', 'Latar + retouch', 'Ganti latar dan haluskan wajah'],
@@ -46,7 +52,7 @@ export async function aiEditEnabled(): Promise<boolean> {
 }
 
 /** Sends one shot to the booth server and returns the edit, drawn back at the shot's own size. */
-async function editShot(shot: HTMLCanvasElement, mode: Mode, place: Place, note: string): Promise<HTMLCanvasElement> {
+async function editShot(shot: HTMLCanvasElement, mode: Mode | 'makkah', place: Place, note: string): Promise<HTMLCanvasElement> {
   const response = await fetch('/api/ai/edit', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -89,7 +95,7 @@ function choiceGrid<T>(items: readonly [T, string, string?][], current: T, pick:
 function placeGrid(places: readonly AiPlace[], current: AiPlace | undefined, pick: (place: AiPlace) => void): HTMLElement {
   const grid = document.createElement('div');
   grid.className = 'ai-venues';
-  for (const place of places) {
+  for (const place of [...places, MAKKAH]) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `ai-venue${place === current ? ' is-active' : ''}`;
@@ -101,7 +107,7 @@ function placeGrid(places: readonly AiPlace[], current: AiPlace | undefined, pic
       art.alt = '';
     } else {
       art.className = 'ai-venue-text';
-      art.textContent = '✨';
+      art.textContent = place === MAKKAH ? '🕋' : '✨';
     }
     const label = document.createElement('span');
     label.textContent = place.label;
@@ -202,15 +208,22 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
     }
     run.disabled = true;
     const results: HTMLCanvasElement[] = [];
+    let wait: ReturnType<typeof waitScreen> | null = null;
     try {
       const typed = custom.value.trim();
       const photo = chosen && photoOf(chosen);
       if (mode !== 'retouch' && !typed && !chosen) throw new Error('Pilih latar atau tulis tempatnya.');
-      const place: Place = mode === 'retouch' ? {} : typed ? { text: typed } : photo ? { reference: await referenceOf(photo) } : { text: chosen!.prompt };
+      // Makkah keeps only the faces, so it runs as its own edit whatever the mode says.
+      const makkah = mode !== 'retouch' && !typed && chosen === MAKKAH;
+      const place: Place = mode === 'retouch' || makkah ? {} : typed ? { text: typed } : photo ? { reference: await referenceOf(photo) } : { text: chosen!.prompt };
       used = mode === 'retouch' ? 'retouch' : typed ? 'custom' : chosen!.id;
+      // Each shot takes OpenAI 20 to 60 seconds.
+      wait = waitScreen('Silakan tunggu', 'AI sedang mengedit fotomu. Jangan tutup halaman ini.', 40_000);
       for (const [index, shot] of shots.entries()) {
-        status.textContent = `Memproses foto ${index + 1} dari ${shots.length}…`;
-        results.push(await editShot(shot, mode, place, note.value.trim()));
+        const text = `Memproses foto ${index + 1} dari ${shots.length}…`;
+        status.textContent = text;
+        wait.step(index, shots.length, text);
+        results.push(await editShot(shot, makkah ? 'makkah' : mode, place, note.value.trim()));
         showShots([...results, ...shots.slice(results.length)]);
       }
       edited = results;
@@ -218,6 +231,8 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
       run.textContent = 'Pakai hasil ini';
     } catch (error) {
       status.textContent = (error as Error).message;
+    } finally {
+      wait?.close();
     }
     run.disabled = false;
   });

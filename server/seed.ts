@@ -249,6 +249,28 @@ export async function seed(db: Db, { reset = false, days = 30, dataDir = process
     ops.closeShift(shift.id, expected + off);
   }
 
+  // ---------- printer and booth history for Laporan ----------
+  // Sheets and failed jobs per printer, and heartbeats per booth hour, for the days above.
+  actAs(session.member.userId);
+  ops.edit('devices.manage', 'seed.history', 'Mengisi riwayat printer dan sinyal booth contoh.', (draft) => {
+    for (let day = 0; day < days; day += 1) {
+      const date = new Date(today - (days - day) * DAY + WIB).toISOString().slice(0, 10);
+      for (const printer of draft.printers) {
+        printer.printed = { ...printer.printed, [date]: 20 + Math.floor(rand() * 40) };
+        if (rand() < 0.2) printer.failed = { ...printer.failed, [date]: 1 + Math.floor(rand() * 2) };
+        printer.sheetCost = 2_800;
+      }
+      for (const booth of booths) {
+        let entry = draft.health.find((item) => item.boothId === booth.id);
+        if (!entry) draft.health.push((entry = { boothId: booth.id, lastHeartbeat: clock, version: '', cameraConnected: true, cameraBattery: null, online: false }));
+        // Open 09.00 to 21.00; now and then a dropped hour.
+        for (let hour = 9; hour < 21; hour += 1) {
+          entry.seen = { ...entry.seen, [`${date}T${String(hour).padStart(2, '0')}`]: rand() < 0.05 ? Math.floor(rand() * 20) : 110 + Math.floor(rand() * 11) };
+        }
+      }
+    }
+  });
+
   // ---------- try every flow today without paying ----------
   // AI presets print for free, and an event voucher makes every booth session free, from now on.
   actAs(session.member.userId);

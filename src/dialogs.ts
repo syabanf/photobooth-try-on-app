@@ -71,6 +71,77 @@ export function openDialog({ title, description, body, footer }: DialogOptions):
   return handle;
 }
 
+// ---------- waiting on slow work ----------
+
+export interface WaitHandle {
+  /** `done` of `total` steps are finished; `label` names the one running now. */
+  step(done: number, total: number, label: string): void;
+  close(): void;
+}
+
+/**
+ * A full-screen "please wait" over everything, with a progress bar, for work the guest must not
+ * interrupt. Each step is expected to take about `stepMs`: the bar creeps through the running step
+ * so it never sits still, and stops short of the step's end until the step is done.
+ */
+export function waitScreen(title: string, hint: string, stepMs: number): WaitHandle {
+  const root = document.createElement('div');
+  root.className = 'wait-root';
+  root.innerHTML = `
+    <div class="wait-card" role="alertdialog" aria-modal="true" aria-busy="true" aria-labelledby="wait-title" aria-describedby="wait-label">
+      <span class="wait-spinner" aria-hidden="true"></span>
+      <h2 id="wait-title" class="wait-title"></h2>
+      <p id="wait-label" class="wait-label"></p>
+      <div class="wait-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+      <p class="wait-meta"><strong>0%</strong><span>0:00</span></p>
+      <p class="wait-hint"></p>
+    </div>`;
+  root.querySelector('.wait-title')!.textContent = title;
+  root.querySelector('.wait-hint')!.textContent = hint;
+  const label = root.querySelector<HTMLElement>('.wait-label')!;
+  const bar = root.querySelector<HTMLElement>('.wait-bar')!;
+  const [percent, clock] = root.querySelectorAll<HTMLElement>('.wait-meta > *');
+  const started = Date.now();
+  let stepStarted = started;
+  let done = 0;
+  let total = 1;
+
+  const draw = () => {
+    const now = Date.now();
+    const share = 0.9 * (1 - Math.exp(-(now - stepStarted) / stepMs));
+    const value = done >= total ? 100 : Math.min(99, Math.floor(((done + share) / total) * 100));
+    bar.style.setProperty('--progress', `${value}%`);
+    bar.setAttribute('aria-valuenow', String(value));
+    percent.textContent = `${value}%`;
+    const seconds = Math.floor((now - started) / 1000);
+    clock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  };
+  const timer = window.setInterval(draw, 250);
+  // Escape would close the dialog underneath while the work still runs.
+  const holdKeys = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') event.stopImmediatePropagation();
+  };
+  window.addEventListener('keydown', holdKeys, true);
+  document.body.append(root);
+  root.querySelector<HTMLElement>('.wait-card')!.focus();
+
+  return {
+    step(next, count, text) {
+      if (next !== done) stepStarted = Date.now();
+      done = next;
+      total = Math.max(1, count);
+      label.textContent = text;
+      root.classList.toggle('is-done', done >= total);
+      draw();
+    },
+    close() {
+      window.clearInterval(timer);
+      window.removeEventListener('keydown', holdKeys, true);
+      root.remove();
+    },
+  };
+}
+
 // ---------- field errors, shared with the sign-in forms ----------
 
 export function clearErrors(form: HTMLElement): void {

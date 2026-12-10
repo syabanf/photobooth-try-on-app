@@ -24,6 +24,15 @@ const GRACE_MS = 120_000;
 const SETTLED_MS = 24 * 60 * 60_000;
 const LOG_SIZE = 30;
 
+/** Why Midtrans refused, in words staff can act on. A wrong key answers 401 with only {"error":"Unauthorized"}. */
+export function refusal(httpStatus: number, body: Record<string, unknown>): string {
+  // Core API often answers HTTP 200 and puts the real code in the body.
+  const status = Number(body.status_code) || httpStatus;
+  if (status === 401) return 'server key ditolak (401). Cek key di dashboard Midtrans, dan pastikan akun produksi sudah aktif';
+  const reason = body.status_message ?? body.error_messages ?? body.error;
+  return reason ? `${Array.isArray(reason) ? reason.join(', ') : String(reason)} (${status})` : `tanpa keterangan (HTTP ${status})`;
+}
+
 export type MidtransMode = 'sandbox' | 'production';
 
 export interface MidtransView {
@@ -162,11 +171,11 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
       if (!Number.isSafeInteger(amount) || amount < 1 || amount > 10_000_000) throw new Error('Nominal QRIS harus Rp1 sampai Rp10.000.000.');
       const minutes = Math.min(120, Math.max(1, Math.round(expiresInMs / 60_000)));
       const orderId = orderOf(reference);
-      const { body } = await call('/v2/charge', {
+      const { status, body } = await call('/v2/charge', {
         method: 'POST',
         body: JSON.stringify({ payment_type: 'qris', transaction_details: { order_id: orderId, gross_amount: amount }, qris: { acquirer: 'gopay' }, custom_expiry: { expiry_duration: minutes, unit: 'minute' } }),
       });
-      if (typeof body.qr_string !== 'string') throw new Error(`Midtrans tidak membuat QR: ${String(body.status_message ?? 'tanpa keterangan')}.`);
+      if (typeof body.qr_string !== 'string') throw new Error(`Midtrans tidak membuat QR: ${refusal(status, body)}.`);
       charges.set(reference, { orderId, until: Date.now() + minutes * 60_000 + GRACE_MS });
       // Sandbox QRs are paid on simulator.sandbox.midtrans.com, which asks for the QR image's address.
       const image = (body.actions as { name?: string; url?: string }[] | undefined)?.find((action) => action.name === 'generate-qr-code')?.url;

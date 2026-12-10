@@ -36,7 +36,7 @@ import type {
 import { PAYMENT_LABELS, PAYMENT_STATUS_LABELS, SESSION_MODES } from './model';
 import { cleanName } from './face-tags';
 import { feeFor, gatewayLabel, isExpired, methodAllowed } from './payments';
-import { afterPrint, findPrinter, noPrinterReason, pickPrinter } from './printing';
+import { afterPrint, findPrinter, noPrinterReason, pickPrinter, tally } from './printing';
 import { callNext, checkIn, completeTicket, findTicket, issueTicket, moveTicket, reRegister, recallTicket, skipTicket, ticketNumber } from './queue';
 import { shiftSlip, type ShiftSlip } from './shift';
 import { SaveConflict, type ServerStore } from './server-store';
@@ -429,6 +429,11 @@ export class Ops {
     this.commit('booth.profile', `Mengubah pengaturan ${this.boothName(profile.pointId)}.`, (draft) => {
       draft.booths = [...draft.booths.filter((entry) => entry.pointId !== profile.pointId), profile];
     });
+  }
+
+  /** Today's date, "YYYY-MM-DD", where the booth stands. */
+  private dateAt(boothId: string | null): string {
+    return zonedTime(this.now(), this.timeZoneOf(boothId)).date;
   }
 
   timeZoneOf(boothId: string | null): string {
@@ -1082,10 +1087,11 @@ export class Ops {
       try {
         await printOnBooth(printer, image, { size, copies, cut });
       } catch (error) {
-        const message = (error as Error).message;
-        // Logged as a print so a booth with no one signed in may record it.
-        this.commit('print', `${printer.name} gagal mencetak untuk ${this.boothName(boothId)}: ${message}`, (draft) => {
-          Object.assign(draft.printers.find((entry) => entry.id === printer.id)!, { status: 'error', error: message });
+        const message = (error as Error).message.replace(/\.$/, '');
+        // Its own kind, which a booth with no one signed in may record, so the printer log can mark it.
+        this.commit('print.failed', `${printer.name} gagal mencetak ${copies}× ${size} untuk ${this.boothName(boothId)}: ${message}`, (draft) => {
+          const target = draft.printers.find((entry) => entry.id === printer.id)!;
+          Object.assign(target, { status: 'error', error: message, failed: tally(target.failed, this.dateAt(boothId), 1) });
         }, { branchId: this.branchOf(boothId) });
         this.checkAlerts();
         throw error;
@@ -1095,7 +1101,7 @@ export class Ops {
     }
     this.commit('print', `${printer.name} mencetak ${copies}× ${size} untuk ${this.boothName(boothId)}.`, (draft) => {
       const target = draft.printers.find((entry) => entry.id === printer.id)!;
-      Object.assign(target, afterPrint(target, copies));
+      Object.assign(target, afterPrint(target, copies, this.dateAt(boothId)));
       const session = draft.sessions.find((entry) => entry.id === sessionId);
       if (session) session.prints += copies;
     }, { branchId: this.branchOf(boothId) });
@@ -1106,22 +1112,28 @@ export class Ops {
   /**
    * Reads the booth computer's printers into the records: a stopped printer turns to error, a ready
    * one clears an error the booth computer set, and a DNP takes the prints its driver reports left.
+   * Each change goes into the log with its reason. Returns what the booth computer found.
    */
-  async syncPrinters(): Promise<void> {
-    const { printers: found } = await boothPrinters();
+  async syncPrinters(): Promise<Awaited<ReturnType<typeof boothPrinters>>> {
+    const detected = await boothPrinters();
     const readings = this.state.printers.flatMap((printer) => {
       if (!(printer.serial || printer.queue)) return [];
-      const os = findPrinter(found, printer);
+      const os = findPrinter(detected.printers, printer);
       const status: 'ok' | 'error' | 'offline' = !os ? 'offline' : os.state === 'stopped' ? 'error' : 'ok';
       const error = !os ? 'Tidak terpasang di komputer booth' : os.problem;
       const paperLeft = printer.brand === 'dnp' && os?.paperLeft != null ? os.paperLeft : printer.paperLeft;
-      return status === printer.status && error === printer.error && paperLeft === printer.paperLeft ? [] : [{ id: printer.id, status, error, paperLeft }];
+      if (status === printer.status && error === printer.error && paperLeft === printer.paperLeft) return [];
+      const what = status !== printer.status || error !== printer.error ? (status === 'ok' ? 'siap' : `${status === 'offline' ? 'offline' : 'error'}: ${error}`) : '';
+      const paper = paperLeft !== printer.paperLeft ? `sisa ${paperLeft} lembar` : '';
+      return [{ id: printer.id, status, error, paperLeft, note: `${printer.name} ${[what, paper].filter(Boolean).join(', ')}` }];
     });
-    if (readings.length === 0) return;
-    this.commit('printer.status', `Status ${readings.length} printer dibaca dari komputer booth.`, (draft) => {
-      for (const reading of readings) Object.assign(draft.printers.find((entry) => entry.id === reading.id)!, reading);
-    });
-    this.checkAlerts();
+    if (readings.length > 0) {
+      this.commit('printer.status', `${readings.map((reading) => reading.note).join('; ')}.`, (draft) => {
+        for (const { note: _note, ...reading } of readings) Object.assign(draft.printers.find((entry) => entry.id === reading.id)!, reading);
+      });
+      this.checkAlerts();
+    }
+    return detected;
   }
 
   // ---------- cameras ----------
@@ -1142,11 +1154,16 @@ export class Ops {
   // ---------- telemetry ----------
 
   heartbeat(boothId: string, camera: CameraState): void {
-    const version = this.state.health.find((entry) => entry.boothId === boothId)?.version ?? APP_VERSION;
+    const before = this.state.health.find((entry) => entry.boothId === boothId);
+    const version = before?.version ?? APP_VERSION;
+    const at = zonedTime(this.now(), this.timeZoneOf(boothId));
+    const hour = `${at.date}T${String(Math.floor(at.minutes / 60)).padStart(2, '0')}`;
+    // At most 120 a hour: a second tab on the same booth must not push it past full.
+    const seen = (before?.seen?.[hour] ?? 0) < 120 ? tally(before?.seen, hour, 1, 35 * 24) : before!.seen!;
     this.store.update((draft) => {
       draft.health = [
         ...draft.health.filter((entry) => entry.boothId !== boothId),
-        { boothId, lastHeartbeat: this.now(), version, cameraConnected: camera.connected, cameraBattery: camera.battery, online: true },
+        { boothId, lastHeartbeat: this.now(), version, cameraConnected: camera.connected, cameraBattery: camera.battery, online: true, seen },
       ];
     });
     this.checkAlerts();

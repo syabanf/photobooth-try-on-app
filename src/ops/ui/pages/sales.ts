@@ -29,6 +29,8 @@ export interface Drill {
   method?: PaymentMethod;
   shiftId?: string;
   kind?: LineKind;
+  /** Orders without a line of this kind, such as sessions sold without a print. */
+  withoutKind?: LineKind;
   mode?: SessionMode;
   frameId?: string;
   weekday?: number;
@@ -62,6 +64,7 @@ function keepsOrder(order: Order, drill: Drill | null): boolean {
     (!drill.voucherCode || order.voucherCode === drill.voucherCode) &&
     (!drill.presetId || order.presetId === drill.presetId) &&
     (!drill.kind || order.lines.some((line) => line.kind === drill.kind)) &&
+    (!drill.withoutKind || !order.lines.some((line) => line.kind === drill.withoutKind)) &&
     (!drill.mode || order.lines.some((line) => line.mode === drill.mode)) &&
     (drill.weekday === undefined || at.weekday === drill.weekday) &&
     (drill.hour === undefined || Math.floor(at.minutes / 60) === drill.hour) &&

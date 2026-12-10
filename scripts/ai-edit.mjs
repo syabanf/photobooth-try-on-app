@@ -10,15 +10,36 @@ const MAX_BODY = 15 * 1024 * 1024;
 const TIMEOUT_MS = 180_000;
 let running = 0;
 
-const KEEP = 'Keep every person exactly as they are: same face, identity, expression, pose, hair, clothing, body shape, size and position in the frame. Do not shrink, move or add anything to them. Photorealistic, natural light that matches the people.';
-const RETOUCH = 'Retouch the people lightly: smooth skin while keeping its texture, reduce blemishes and shine, even out the lighting and colour. Do not slim, reshape or beautify beyond a natural studio retouch.';
+const KEEP = 'Keep every person exactly as they are: same face, identity, expression, pose, hair, clothing, body shape, size and position in the frame. Do not shrink, move or add anything to them. Photorealistic.';
+const RETOUCH = 'Retouch the people lightly: smooth skin while keeping its texture, reduce blemishes and shine. Do not slim, reshape or beautify beyond a natural studio retouch.';
+
+/** Booth photos come out dim or colour-cast under indoor light, so every edit fixes the light too. */
+const LIGHT = 'Adjust the lighting: correct the exposure so faces are bright and clear, fix the white balance so skin tones look natural, lift dark shadows on faces, and tame glare or harsh flash.';
+const RELIGHT = 'Relight the people to match the new background: same light direction, colour temperature and softness, with natural shadows where they stand, so they look photographed there.';
+
+/**
+ * Makkah: only the faces stay; everyone is dressed in ihram in front of the Ka'bah. Men wear the two
+ * plain white unstitched cloths with a freshly shaved head, as after umrah; women wear loose white
+ * clothing with a hijab, face uncovered.
+ */
+const MAKKAH = [
+  'Take only the faces from the first image: same face, identity, skin tone and facial features for every person. Throw away everything else in it: their clothing, hats, accessories, bodies, hair and the whole background. Keep the same number of people, side by side in the same order.',
+  'Dress every person in ihram for umrah. Each man wears two plain white unstitched towel-like cloths: one wrapped around the waist down to the shins, the other draped over both shoulders. Each man has a freshly shaved bald head, as after completing umrah, with his own beard or moustache kept. Each woman wears loose plain white modest clothing with a white hijab covering her hair and neck, her face and hands uncovered. Plain white only: no logos, patterns, jewellery or other clothing.',
+  'Make the pose natural: a relaxed upright posture, shoulders level, head held straight or turned slightly toward the camera, eyes looking at the camera, and a calm, warm, gentle smile that fits a pilgrim. Join each head to its neck and shoulders at a natural angle and size, so no face looks pasted on.',
+  'Place them in the courtyard of Masjid al-Haram in Makkah, with the Kaaba and its black kiswah behind them and pilgrims in white far in the background, in soft daylight.',
+  'Relight the people to match that place: same sun direction, warm colour temperature and soft shadows on the marble floor, so the photo looks taken there.',
+  'Correct the exposure and white balance so faces are bright and skin tones look natural. Photorealistic, like a real photo taken during umrah.',
+].join(' ');
 
 /** The instruction sent to the model, built here so the browser only picks options. */
 export function editPrompt({ mode, background, note, withReference }) {
+  if (mode === 'makkah') return note ? `${MAKKAH} Extra request: ${note}.` : MAKKAH;
   const parts = [];
   if ((mode === 'background' || mode === 'both') && withReference)
     parts.push('Place the people from the first image into the place shown in the second image, as if they were photographed there. Use the second image as the whole background: its scenery, light and colours. Leave out any people in the second image.');
   else if (mode === 'background' || mode === 'both') parts.push(`Replace the background behind the people with: ${background || 'a lush green bamboo forest in soft daylight'}.`);
+  if (mode === 'background' || mode === 'both') parts.push(RELIGHT);
+  parts.push(LIGHT);
   if (mode === 'retouch' || mode === 'both') parts.push(RETOUCH);
   if (mode === 'retouch') parts.push('Leave the background as it is.');
   if (note) parts.push(`Extra request: ${note}.`);
@@ -72,12 +93,12 @@ async function edit(req, res, { apiKey: key, model, quality }) {
   } catch {
     return reply(res, 400, { error: 'Foto terlalu besar atau rusak.' });
   }
-  const mode = ['background', 'retouch', 'both'].includes(input.mode) ? input.mode : 'both';
+  const mode = ['background', 'retouch', 'both', 'makkah'].includes(input.mode) ? input.mode : 'both';
   const dataUrl = (value) => /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(value || ''));
   const match = dataUrl(input.image);
   if (!match) return reply(res, 400, { error: 'Kirim foto sebagai data URL JPEG, PNG atau WebP.' });
   // The venue photo the people go into, when staff picked one instead of describing a place.
-  const reference = mode !== 'retouch' ? dataUrl(input.reference) : null;
+  const reference = mode !== 'retouch' && mode !== 'makkah' ? dataUrl(input.reference) : null;
   const file = ([, type, b64], name) => [new Blob([Buffer.from(b64, 'base64')], { type: `image/${type}` }), `${name}.${type === 'jpeg' ? 'jpg' : type}`];
   const text = (value, max) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
 

@@ -48,8 +48,14 @@ export function blockedPaywall(message: string): Paywall {
 export function qrisPaywall(ops: Ops, boothId: string): Paywall {
   if (!ops.sites.points.some((point) => point.id === boothId && point.active)) return blockedPaywall('Booth perangkat ini tidak aktif. Aktifkan lagi di /admin, menu Booth.');
   const printPrice = () => ops.state.printPrices.find((entry) => entry.size === GUEST_PRINT)?.price ?? 0;
-  /** A print is on offer while a printer here takes the size and has paper. */
-  const canPrint = () => pickPrinter(ops.state.printers, boothId, GUEST_PRINT) !== null;
+  /**
+   * A print is on offer while a printer here takes the size, has paper, and hangs on the booth
+   * computer: guests never see the browser's print dialog.
+   */
+  const printer = () => pickPrinter(ops.state.printers, boothId, GUEST_PRINT);
+  const canPrint = () => !!(printer()?.serial || printer()?.queue);
+  /** Why Cetak is shut, in words staff can act on. */
+  const printBlocked = () => (printer() ? 'Printer belum tersambung ke komputer booth' : 'Printer sedang tidak siap');
   return {
     mount(host, paid) {
       let print = canPrint();
@@ -112,7 +118,7 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
           return button;
         };
         row.append(
-          option(true, 'Cetak', canPrint() ? `Foto ${GUEST_PRINT} dari printer, plus QR unduh` : 'Printer sedang tidak siap', session + printPrice()),
+          option(true, 'Cetak', canPrint() ? `Foto ${GUEST_PRINT} dari printer, plus QR unduh` : printBlocked(), session + printPrice()),
           option(false, 'Digital saja', 'Scan QR untuk unduh foto', session),
         );
         return row;

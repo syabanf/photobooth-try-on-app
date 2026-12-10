@@ -52,6 +52,15 @@ describe('authorize', () => {
     expect(check([[P, doc({ staff: [{ id: 'cashier', name: 'Budi', role: 'owner' }] })]], 'cashier')).toMatch('pengelola tim');
   });
 
+  it('lets a booth with no one signed in log a print or a failed print on its printer, nothing more', () => {
+    const kiosk = { actor: { id: null as unknown as string, permissions: new Set<Permission>() } };
+    const printers = (status: string) => [P, doc({ printers: [{ id: 'p1', status }] })] as KeyWrite;
+    const before = { [P]: doc({ printers: [{ id: 'p1', status: 'ok' }] }) };
+    expect(check([printers('ok'), activity('print', null)], 'operator', kiosk, before)).toBeNull();
+    expect(check([printers('error'), activity('print.failed', null)], 'operator', kiosk, before)).toBeNull();
+    expect(check([printers('error'), activity('printer.status', null)], 'operator', kiosk, before)).toMatch('tidak punya izin');
+  });
+
   it('lets only content managers change what the photobooth offers', () => {
     const hide = (by: Role): KeyWrite[] => [[P, doc({ boothContent: { hiddenLayouts: ['A'], hiddenBackgrounds: [], aiEnabled: true, aiPlaces: [] } })], activity('booth.content', by)];
     expect(check(hide('admin'), 'admin')).toBeNull();

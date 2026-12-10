@@ -24,6 +24,8 @@ export interface BoothPanelHandlers {
   onAiEdit(): void;
   /** Opens the share sheet for the finished sheet. */
   onShare(sheet: Blob): void;
+  /** Prints the sheet on screen: the original, or the Edit AI version. */
+  onPrint(sheet: Blob): void;
   /** Any sheet setting changed, so the preview should redraw. */
   onSettingsChange(): void;
 }
@@ -48,7 +50,13 @@ export interface BoothPanel {
   ready(): boolean;
   /** What the guest paid for this run; null before paying or with no paywall. */
   receipt(): Receipt | null;
+  /** The result's Cetak button: hidden with no print paid, then ready, printing, or done. */
+  setPrint(state: PrintState): void;
 }
+
+export type PrintState = 'hidden' | 'ready' | 'printing' | 'done';
+
+const PRINT_LABELS: Record<Exclude<PrintState, 'hidden'>, string> = { ready: 'Cetak foto ini', printing: 'Mencetak…', done: 'Sudah dicetak' };
 
 /** What a paid run includes: a print from the booth printer, or the download QR alone. */
 export interface Receipt {
@@ -237,6 +245,10 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   $<HTMLButtonElement>('#boothShare').addEventListener('click', () => {
     if (latest) handlers.onShare(latest.blob);
   });
+  const printButton = $<HTMLButtonElement>('#boothPrint');
+  printButton.addEventListener('click', () => {
+    if (latest) handlers.onPrint(latest.blob);
+  });
 
   describeRun();
   goTo(1);
@@ -319,6 +331,12 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     },
     ready: () => !locked(),
     receipt: () => (paid ? receipt : null),
+    setPrint(state) {
+      printButton.hidden = state === 'hidden';
+      if (state === 'hidden') return;
+      printButton.disabled = state !== 'ready';
+      printButton.querySelector('span')!.textContent = PRINT_LABELS[state];
+    },
     setContent(content) {
       hiddenLayouts = new Set(content.hiddenLayouts);
       // A layout switched off while picked gives way to the first one still on.

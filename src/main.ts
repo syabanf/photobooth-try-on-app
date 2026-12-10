@@ -15,6 +15,9 @@ import { nextTimestamp } from './tracking/vision';
 import { CAMERA_VIEWS, isOpsView, mountUi, readStored, writeStored, type StatusKind, type View } from './ui';
 import { mountBoothPanel, type Receipt } from './booth-panel';
 import { blockedPaywall, GUEST_PRINT, openGuestSales, qrisPaywall } from './booth-pay';
+import { waitScreen } from './dialogs';
+import { boothPrinters } from './ops/adapters';
+import { findPrinter, pickPrinter } from './ops/printing';
 import { NO_BACKGROUND } from './backgrounds';
 import { countByPoint, saveShot } from './gallery';
 import { OPEN_SHOTS_EVENT, mountGalleryView, type GalleryFilter } from './gallery-view';
@@ -106,26 +109,64 @@ let lastRun: { shots: HTMLCanvasElement[]; settings: ReturnType<typeof booth.set
 /** The business records the guest page sells with, and the booth this device belongs to. */
 let guestSales: { ops: Ops; boothId: string } | null = null;
 
-/** Sends a paid run's sheet to the booth printer. Strips sit two to a 4x6 sheet, cut in half. */
-async function printForGuest(blob: Blob, layout: BoothLayout, receipt: Receipt): Promise<void> {
-  if (!guestSales) return;
+/** The print the guest paid for and has not taken yet: one per paid run, cleared before it prints. */
+let paidPrint: { receipt: Receipt; layout: BoothLayout } | null = null;
+
+/** A DNP DS-RX1HS takes about 15 seconds per 4x6 sheet; give up watching after a minute. */
+const PRINT_MS = 15_000;
+const PRINT_WATCH_MS = 60_000;
+
+/**
+ * Resolves once the booth printer has gone busy and back to idle, or after a minute. The queue
+ * shows the job as printing only a few seconds after `lp` returns, so idle counts as done only
+ * after the usual print time has passed.
+ */
+async function printerFinished(target: { serial?: string; queue?: string }): Promise<void> {
+  const started = Date.now();
+  while (Date.now() - started < PRINT_WATCH_MS) {
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    const found = await boothPrinters().then((list) => findPrinter(list.printers, target), () => null);
+    if (found?.state === 'stopped') throw new Error(found.problem || 'Printer berhenti');
+    if (found?.state === 'idle' && Date.now() - started >= PRINT_MS) return;
+  }
+}
+
+/** Prints the sheet on screen once, under a full-screen wait. Strips sit two to a 4x6 sheet, cut in half. */
+async function printForGuest(blob: Blob): Promise<void> {
+  const pending = paidPrint;
+  if (!pending || !guestSales) return;
   const { ops, boothId } = guestSales;
-  setStatus('Mencetak foto…', 'info');
+  const { receipt, layout } = pending;
+  paidPrint = null;
+  booth.setPrint('printing');
+  const wait = waitScreen('Sedang mencetak', 'Tunggu sebentar, fotomu keluar dari printer di samping booth.', PRINT_MS);
   try {
+    wait.step(0, 2, 'Mengirim foto ke printer…');
     await ops.print(boothId, blob, GUEST_PRINT, 1, null, layoutDef(layout).paper === 'strip');
-    setStatus('Foto sedang dicetak. Ambil di printer.', 'ok');
+    wait.step(1, 2, 'Mencetak foto…');
+    const printer = pickPrinter(ops.state.printers, boothId, GUEST_PRINT);
+    if (printer) await printerFinished(printer);
+    wait.step(2, 2, 'Selesai! Ambil fotomu di printer.');
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    booth.setPrint('done');
+    setStatus('Foto sudah dicetak. Ambil di printer.', 'ok');
   } catch (error) {
+    // Nothing came out, so the guest may try again.
+    paidPrint = pending;
+    booth.setPrint('ready');
     const order = receipt.orderId ? ` Tunjukkan pesanan ${ops.order(receipt.orderId).number} ke petugas.` : '';
     setStatus(`Foto belum tercetak: ${(error as Error).message}.${order}`, 'error');
+  } finally {
+    wait.close();
   }
 }
 
 /** Uploads a finished sheet to the booth's photo server and shows its download QR. */
-async function offerDownload(blob: Blob, kind: 'photobooth' | 'ai'): Promise<void> {
+async function offerDownload(blob: Blob, kind: 'photobooth' | 'ai', aiPlace = ''): Promise<void> {
   booth.setDownload('loading');
   const token = crypto.randomUUID().replaceAll('-', '');
   const brand = business?.ops.state.branding.brandName || 'Dusun Bambu';
-  const link = await publishGallery(token, brand, [{ id: 'sheet', kind, blob }], business?.ops.state.settings.retentionDays ?? 30);
+  const link = await publishGallery(token, brand, [{ id: 'sheet', kind, blob }], business?.ops.state.settings.retentionDays ?? 30, { boothId: devicePoint(), aiPlace });
   booth.setDownload(link);
 }
 
@@ -139,7 +180,7 @@ const booth = mountBoothPanel({
       const blob = await canvasToBlob(sheet);
       await saveShot(blob, 'ai', devicePoint(), run.settings.layout, null, { background: run.background, aiPlace });
       booth.setResult(blob);
-      void offerDownload(blob, 'ai');
+      void offerDownload(blob, 'ai', aiPlace);
       await gallery.refresh();
       setStatus('Lembar hasil Edit AI tersimpan di galeri.', 'ok');
     });
@@ -147,6 +188,7 @@ const booth = mountBoothPanel({
   onCancel: () => (state.booth.cancelled = true),
   onOpenGallery: () => showView('gallery'),
   onShare: (sheet) => void shareDialog.open(sheet, `photobooth-${Date.now()}`),
+  onPrint: (sheet) => void printForGuest(sheet),
   onSettingsChange: schedulePreview,
 });
 
@@ -322,8 +364,10 @@ async function startPhotobooth(): Promise<void> {
     return;
   }
   const settings = booth.settings();
-  // Read before the result screen, which spends the payment.
+  // Read before the result screen, which spends the payment. A new run drops the last one's print.
   const receipt = booth.receipt();
+  paidPrint = null;
+  booth.setPrint('hidden');
   const total = shotsFor(settings.layout);
   state.booth.running = true;
   state.booth.cancelled = false;
@@ -352,7 +396,10 @@ async function startPhotobooth(): Promise<void> {
     void offerDownload(blob, 'photobooth');
     await gallery.refresh();
     setStatus('Lembar foto tersimpan di galeri.', 'ok');
-    if (receipt?.print) await printForGuest(blob, settings.layout, receipt);
+    if (receipt?.print) {
+      paidPrint = { receipt, layout: settings.layout };
+      booth.setPrint('ready');
+    }
   } catch (e) {
     console.error(e);
     setStatus('Photobooth gagal.', 'error');

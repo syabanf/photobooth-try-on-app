@@ -47,8 +47,15 @@ export function noPrinterReason(printers: readonly Printer[], boothId: string, s
 }
 
 /** Counts paper down after a job. DNP printers overwrite this with their own reading. */
-export function afterPrint(printer: Printer, sheets: number): Printer {
-  return { ...printer, paperLeft: Math.max(0, printer.paperLeft - sheets) };
+export function afterPrint(printer: Printer, sheets: number, date?: string): Printer {
+  const next = { ...printer, paperLeft: Math.max(0, printer.paperLeft - sheets) };
+  return date ? { ...next, printed: tally(printer.printed, date, sheets) } : next;
+}
+
+/** Adds to one day's (or hour's) count, keeping the `keep` most recent keys. */
+export function tally(counts: Record<string, number> | undefined, key: string, add: number, keep = 120): Record<string, number> {
+  const next = { ...counts, [key]: (counts?.[key] ?? 0) + add };
+  return Object.fromEntries(Object.entries(next).sort(([a], [b]) => b.localeCompare(a)).slice(0, keep));
 }
 
 /** The OS printer a booth record names: the same USB serial first, else the same queue name. */

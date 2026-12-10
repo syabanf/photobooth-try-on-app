@@ -4,14 +4,28 @@
 import { formDialog } from '../../../dialogs';
 import { APERTURE_STEPS, boothPrinters, ISO_STEPS, SHUTTER_STEPS, SimulatedEdsdk, type BoothPrinter } from '../../adapters';
 import { ALERT_LABELS, type CameraProfile, type CameraSettings, type NotifyChannel, type PaperSize, type Printer, type RoutingRule } from '../../model';
-import { PAPER, PAPER_SIZES, paperState } from '../../printing';
+import { findPrinter, PAPER, PAPER_SIZES, paperState } from '../../printing';
 import { ALERT_KINDS, isOnline } from '../../telemetry';
 import { cameraSetupDialog } from '../../../dslr/setup-dialog';
 import type { PageContext } from '../router';
 import { act, badge, dateTime, el, notice, page, parseAmount, pills, section, statRow, table } from '../kit';
 
-/** When the printers tab last read the booth computer. */
+/** When the printers tab last read the booth computer, and what it found. */
 let lastSync = 0;
+let detected: Awaited<ReturnType<typeof boothPrinters>> | null = null;
+let detectError = '';
+
+/** What the printer log calls each kind of entry. */
+const PRINTER_LOG: Record<string, [string, 'ok' | 'warn' | 'error' | 'muted']> = {
+  print: ['Cetak', 'ok'],
+  'print.failed': ['Gagal cetak', 'error'],
+  'printer.save': ['Disimpan', 'muted'],
+  'printer.delete': ['Dihapus', 'muted'],
+  'printer.paper': ['Kertas', 'muted'],
+  'printer.status': ['Status', 'warn'],
+  'alert.low-paper': ['Kertas menipis', 'warn'],
+  'alert.printer-error': ['Peringatan', 'error'],
+};
 
 type Tab = 'health' | 'printers' | 'cameras' | 'alerts' | 'routing' | 'messages' | 'server';
 const view = { tab: 'health' as Tab };
@@ -78,11 +92,21 @@ export function renderDevices({ ops, redraw }: PageContext): HTMLElement {
       el('p', 'field-hint', 'Booth dianggap offline dua menit setelah sinyal terakhirnya. Perangkat yang terhubung ke booth mengirim sinyal setiap 30 detik selama aplikasi terbuka.'),
     );
   } else if (view.tab === 'printers') {
-    const sync = () => ops.syncPrinters().catch((error: Error) => ops.hooks.toast(`Printer booth tidak terbaca: ${error.message}`, 'warn'));
+    const sync = () =>
+      ops.syncPrinters().then(
+        (found) => {
+          detected = found;
+          detectError = '';
+        },
+        (error: Error) => {
+          detected = null;
+          detectError = error.message;
+        },
+      );
     // Every save redraws this page, so the booth computer is asked at most every 15 seconds.
-    if (state.printers.some((printer) => printer.serial || printer.queue) && Date.now() - lastSync > 15_000) {
+    if (Date.now() - lastSync > 15_000) {
       lastSync = Date.now();
-      void sync();
+      void sync().then(redraw);
     }
     root.actions.append(
       act('Baca printer booth', 'btn btn-secondary', () => void sync().then(redraw), 'refresh'),
@@ -126,6 +150,8 @@ export function renderDevices({ ops, redraw }: PageContext): HTMLElement {
         { empty: 'Belum ada printer. Tambah satu per booth, atau pakai satu printer bersama untuk beberapa booth.', onRow: (printer) => void editPrinter(ops, printer) },
       ),
       el('p', 'field-hint', 'Printer DNP yang tersambung lewat USB melaporkan sisa kertas dari drivernya (CUPS dengan Gutenprint). Merek lain mulai dari hitungan manual yang berkurang setiap kali mencetak. Peringatan muncul saat mencapai batas bawah.'),
+      detectedPrinters(ops),
+      printerLog(ops),
     );
   } else if (view.tab === 'cameras') {
     root.body.append(camerasTab(ops, booths, device, redraw));
@@ -197,34 +223,86 @@ function serverSection(ops: PageContext['ops']): HTMLElement {
   return box.root;
 }
 
+/** The USB printers the booth computer sees: registered ones by name, the rest with an Add button. */
+function detectedPrinters(ops: PageContext['ops']): HTMLElement {
+  const box = section('Terdeteksi di komputer booth', 'Printer USB yang terbaca oleh CUPS (Linux, macOS) atau spooler Windows di komputer booth.');
+  if (!detected) {
+    box.body.append(el('p', 'card-desc', detectError ? `Komputer booth tidak terbaca: ${detectError}` : 'Membaca printer…'));
+    return box.root;
+  }
+  const registered = (entry: BoothPrinter) => ops.state.printers.find((printer) => (printer.serial || printer.queue) && findPrinter([entry], printer));
+  box.body.append(
+    table(
+      [
+        { label: 'Printer', cell: (entry) => entry.model },
+        { label: 'Antrean', cell: (entry) => entry.queue || badge('belum ada', 'warn') },
+        { label: 'Nomor seri', cell: (entry) => entry.serial || '—' },
+        { label: 'Kertas', className: 'num', cell: (entry) => (entry.paperLeft === null ? '—' : `sisa ${entry.paperLeft}`) },
+        { label: 'Status', cell: (entry) => (entry.problem ? badge(entry.problem, 'error') : badge(entry.state === 'printing' ? 'Mencetak' : 'Siap', 'ok')) },
+        {
+          label: '',
+          className: 'actions',
+          cell: (entry) => {
+            const known = registered(entry);
+            return known ? badge(`Terdaftar: ${known.name}`, 'muted') : act('Tambah', 'btn btn-ghost btn-sm', () => void editPrinter(ops, undefined, entry), 'plus');
+          },
+        },
+      ],
+      detected.printers,
+      { empty: detected.system === 'none' ? 'Komputer booth tidak punya sistem cetak yang dikenal.' : 'Tidak ada printer USB. Colok printer, pasang drivernya, lalu tekan Baca printer booth.' },
+    ),
+  );
+  return box.root;
+}
+
+/** Every print, failed print, status change and edit of a printer, newest first. */
+function printerLog(ops: PageContext['ops']): HTMLElement {
+  const box = section('Log printer', 'Cetakan, kegagalan, peringatan, perubahan status dan kertas, dan perubahan pengaturan printer. 100 terakhir.');
+  const entries = ops.state.activity.filter((entry) => entry.kind in PRINTER_LOG).sort((a, b) => b.at - a.at).slice(0, 100);
+  box.body.append(
+    table(
+      [
+        { label: 'Waktu', cell: (entry) => dateTime(entry.at) },
+        { label: 'Kejadian', cell: (entry) => badge(...PRINTER_LOG[entry.kind]) },
+        { label: 'Keterangan', cell: (entry) => entry.message },
+        { label: 'Oleh', cell: (entry) => ops.state.staff.find((person) => person.id === entry.staffId)?.name ?? 'Booth' },
+      ],
+      entries,
+      { empty: 'Belum ada catatan printer.' },
+    ),
+  );
+  return box.root;
+}
+
 /** The printers the booth computer sees, as choices; the record's own queue stays listed while unplugged. */
 function connectionChoices(found: readonly BoothPrinter[], printer?: Printer): { value: string; label: string }[] {
-  const choices = found.map((entry) => ({ value: entry.queue, label: `${entry.queue} · ${entry.model}${entry.serial ? ` · SN ${entry.serial}` : ''}` }));
+  const choices = found.filter((entry) => entry.queue).map((entry) => ({ value: entry.queue, label: `${entry.queue} · ${entry.model}${entry.serial ? ` · SN ${entry.serial}` : ''}` }));
   if (printer?.queue && !found.some((entry) => entry.queue === printer.queue)) choices.push({ value: printer.queue, label: `${printer.queue} (tidak terpasang)` });
   return [{ value: '', label: 'Dialog cetak browser' }, ...choices];
 }
 
-async function editPrinter(ops: PageContext['ops'], printer?: Printer): Promise<void> {
+async function editPrinter(ops: PageContext['ops'], printer?: Printer, found?: BoothPrinter): Promise<void> {
   const booth = await boothPrinters().catch(() => ({ system: 'none' as const, printers: [] }));
   const system = { cups: 'CUPS (Linux atau macOS)', windows: 'spooler Windows', none: 'tidak ada' }[booth.system];
   formDialog({
     title: printer ? `Ubah ${printer.name}` : 'Tambah printer',
     submitLabel: 'Simpan',
     fields: [
-      { name: 'name', label: 'Nama', value: printer?.name ?? '', placeholder: 'Contoh: DNP DS-RX1HS' },
-      { name: 'brand', label: 'Merek', value: printer?.brand ?? 'dnp', options: [{ value: 'dnp', label: 'DNP (jumlah kertas dari driver)' }, { value: 'other', label: 'Lainnya (hitung manual)' }] },
+      { name: 'name', label: 'Nama', value: printer?.name ?? found?.model.replace(/ - CUPS.*$/, '') ?? '', placeholder: 'Contoh: DNP DS-RX1HS' },
+      { name: 'brand', label: 'Merek', value: printer?.brand ?? (found && !/DNP|Dai Nippon/i.test(found.model) ? 'other' : 'dnp'), options: [{ value: 'dnp', label: 'DNP (jumlah kertas dari driver)' }, { value: 'other', label: 'Lainnya (hitung manual)' }] },
       {
         name: 'queue',
         label: 'Printer di komputer booth',
-        value: printer?.queue ?? booth.printers.find((entry) => /DNP|DS-?RX/i.test(entry.model))?.queue ?? '',
+        value: printer?.queue ?? found?.queue ?? booth.printers.find((entry) => entry.queue && /DNP|DS-?RX/i.test(entry.model))?.queue ?? '',
         options: connectionChoices(booth.printers, printer),
         hint: `Sistem cetak: ${system}. Colok printer lewat USB dan pasang drivernya; tanpa printer di sini, booth memakai dialog cetak browser.`,
       },
-      { name: 'serial', label: 'Nomor seri', value: printer?.serial ?? '', placeholder: 'Contoh: CB2D67233046', hint: 'Dari label printer (Serial Number). Booth mencari printer lewat nomor ini dulu, jadi nama antrean boleh berubah.' },
+      { name: 'serial', label: 'Nomor seri', value: printer?.serial ?? found?.serial ?? '', placeholder: 'Contoh: CB2D67233046', hint: 'Dari label printer (Serial Number). Booth mencari printer lewat nomor ini dulu, jadi nama antrean boleh berubah.' },
       { name: 'boothIds', label: 'Booth', value: printer?.boothIds ?? [], options: ops.visibleBooths().map((point) => ({ value: point.id, label: point.name })), hint: 'Centang beberapa untuk memakai satu printer bersama.' },
       { name: 'sizes', label: 'Ukuran', value: printer?.sizes ?? ['4R'], options: PAPER_SIZES.map((size) => ({ value: size, label: PAPER[size].label })) },
-      { name: 'paperLeft', label: 'Sisa kertas', value: String(printer?.paperLeft ?? 400), type: 'number' },
+      { name: 'paperLeft', label: 'Sisa kertas', value: String(printer?.paperLeft ?? found?.paperLeft ?? 400), type: 'number' },
       { name: 'lowThreshold', label: 'Peringatan di bawah', value: String(printer?.lowThreshold ?? 50), type: 'number' },
+      { name: 'sheetCost', label: 'Biaya per lembar (Rp)', value: String(printer?.sheetCost ?? 0), type: 'number', hint: 'Harga kertas dan ribbon dibagi jumlah lembar. Dipakai untuk biaya cetak di Laporan.' },
     ],
     danger: printer ? { label: 'Hapus', run: (close) => { ops.edit('devices.manage', 'printer.delete', `Printer ${printer.name} dihapus.`, (draft) => { draft.printers = draft.printers.filter((entry) => entry.id !== printer.id); }); close(); } } : undefined,
     async submit(values) {
@@ -237,7 +315,7 @@ async function editPrinter(ops: PageContext['ops'], printer?: Printer): Promise<
       ops.edit('devices.manage', 'printer.save', `Printer ${name} disimpan.`, (draft) => {
         const queue = String(values.queue);
         const serial = String(values.serial).trim().toUpperCase() || booth.printers.find((entry) => entry.queue === queue)?.serial || '';
-        const fields = { name, brand: values.brand as Printer['brand'], boothIds, sizes, paperLeft: parseAmount(String(values.paperLeft)), lowThreshold: parseAmount(String(values.lowThreshold)), queue, serial };
+        const fields = { name, brand: values.brand as Printer['brand'], boothIds, sizes, paperLeft: parseAmount(String(values.paperLeft)), lowThreshold: parseAmount(String(values.lowThreshold)), sheetCost: parseAmount(String(values.sheetCost)), queue, serial };
         const existing = draft.printers.find((entry) => entry.id === printer?.id);
         if (existing) Object.assign(existing, fields);
         else draft.printers.push({ id: ops.store.id(), status: 'ok', error: '', ...fields });

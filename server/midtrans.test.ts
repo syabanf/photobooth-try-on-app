@@ -2,7 +2,7 @@ import { mkdtempSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createMidtrans, modeOf, signatureOf, validServerKey } from './midtrans';
+import { createMidtrans, modeOf, refusal, signatureOf, validServerKey } from './midtrans';
 
 const SANDBOX_KEY = 'SB-Mid-server-abcdefghijklmnop';
 // vite.config loads .env, whose key would stand in for a removed one.
@@ -196,5 +196,14 @@ describe('refunds', () => {
   it('passes on what Midtrans says when it refuses', async () => {
     const { midtrans } = await withKey({ '/v2/vto-pay1/refund': { body: { status_code: '412', status_message: 'Merchant cannot modify the status of the transaction' } } });
     await expect(midtrans.refund('pay1', 10000, '')).rejects.toThrow('Merchant cannot modify');
+  });
+});
+
+describe('refusal', () => {
+  it('names a rejected key, whether the 401 comes as HTTP status or in the body', () => {
+    expect(refusal(401, { error: 'Unauthorized' })).toMatch(/server key ditolak/);
+    expect(refusal(200, { status_code: '401', status_message: 'Unknown Merchant server_key/id' })).toMatch(/server key ditolak/);
+    expect(refusal(200, { status_code: '402', status_message: 'Payment channel is not activated.' })).toBe('Payment channel is not activated. (402)');
+    expect(refusal(500, {})).toBe('tanpa keterangan (HTTP 500)');
   });
 });

@@ -22,7 +22,13 @@ async function photoDeliveryCheck(): Promise<string | null> {
 }
 
 /** Publishes a finished session to the booth's local photo server. No server means no QR. */
-export async function publishGallery(token: string, brand: string, files: DeliveryFile[], retentionDays: number): Promise<string | null> {
+/** Where a gallery came from, for the marketing reports: the booth, and the Edit AI place if any. */
+export interface GalleryTags {
+  boothId?: string | null;
+  aiPlace?: string;
+}
+
+export async function publishGallery(token: string, brand: string, files: DeliveryFile[], retentionDays: number, tags: GalleryTags = {}): Promise<string | null> {
   try {
     const publicOrigin = await photoDeliveryCheck();
     if (!publicOrigin || !files.length) return null;
@@ -37,7 +43,7 @@ export async function publishGallery(token: string, brand: string, files: Delive
     const response = await fetch(`/api/gallery/${token}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ brand, retentionDays, files: files.map(({ id, kind }) => ({ id, kind })) }),
+      body: JSON.stringify({ brand, retentionDays, files: files.map(({ id, kind }) => ({ id, kind })), boothId: tags.boothId ?? '', aiPlace: tags.aiPlace ?? '' }),
     });
     if (!response.ok) throw new Error(`Gagal mengunggah galeri (${response.status}).`);
     return `${publicOrigin}/#g=${token}`;
@@ -66,6 +72,10 @@ export async function renderRemoteGallery(token: string): Promise<boolean> {
     }
     const gallery = (await response.json()) as RemoteGallery;
     if (!Array.isArray(gallery.files) || !gallery.files.length) return false;
+    // Counted for the venue's reports; a failed report never stops the guest.
+    const track = (body: Record<string, unknown>) =>
+      fetch(`/api/gallery-track/${encodeURIComponent(token)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    void track({ type: 'open' }).catch(() => {});
     document.body.classList.add('display-mode');
     const root = el('main', 'display display--gallery');
     const head = el('header', 'display-head');
@@ -94,6 +104,7 @@ export async function renderRemoteGallery(token: string): Promise<boolean> {
       save.addEventListener('click', async () => {
         const blob = await fetch(url).then((r) => r.blob());
         downloadBlob(blob, `${file.kind}-${file.id}.${extensionOf(blob)}`);
+        void track({ type: 'download' }).catch(() => {});
       });
       actions.append(save);
       let feedback: HTMLElement | null = null;
@@ -112,7 +123,10 @@ export async function renderRemoteGallery(token: string): Promise<boolean> {
             feedback!.hidden = false;
             return;
           }
-          try { await navigator.share({ files: [item], title: gallery.brand }); }
+          try {
+            await navigator.share({ files: [item], title: gallery.brand });
+            void track({ type: 'share' }).catch(() => {});
+          }
           catch (error) {
             if ((error as DOMException).name !== 'AbortError') {
               feedback!.textContent = 'Gagal membagikan. Pakai Unduh saja.';
@@ -127,11 +141,46 @@ export async function renderRemoteGallery(token: string): Promise<boolean> {
       grid.append(card);
     }
     if (canUseShare) content.append(consent);
-    content.append(grid);
+    content.append(grid, contactForm(gallery.brand, (email) => track({ type: 'contact', email, consent: true })));
     root.append(head, content);
     document.body.replaceChildren(root);
     return true;
   } catch {
     return false;
   }
+}
+
+/** An optional email for promos, sent only with the guest's ticked consent. */
+function contactForm(brand: string, send: (email: string) => Promise<Response>): HTMLElement {
+  const form = el('form', 'public-contact');
+  const title = el('p', 'display-label', `Mau info promo dan acara ${brand || 'kami'}? Tinggalkan email.`);
+  const email = el('input', 'input') as HTMLInputElement;
+  email.type = 'email';
+  email.required = true;
+  email.maxLength = 254;
+  email.autocomplete = 'email';
+  email.placeholder = 'nama@email.com';
+  email.setAttribute('aria-label', 'Email');
+  const agree = el('label', 'consent-gate');
+  const box = el('input') as HTMLInputElement;
+  box.type = 'checkbox';
+  box.required = true;
+  agree.append(box, ` Saya setuju menerima email promo dari ${brand || 'pengelola tempat ini'}. Bisa berhenti kapan saja.`);
+  const submit = el('button', 'btn btn-primary btn-sm', 'Kirim') as HTMLButtonElement;
+  submit.type = 'submit';
+  const note = el('p', 'field-hint');
+  form.append(title, email, agree, submit, note);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    try {
+      const response = await send(email.value.trim());
+      if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error ?? 'Gagal mengirim.');
+      form.replaceChildren(el('p', 'display-label', 'Terima kasih! Email Anda sudah tersimpan.'));
+    } catch (error) {
+      note.textContent = (error as Error).message;
+      submit.disabled = false;
+    }
+  });
+  return form;
 }

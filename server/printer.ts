@@ -76,6 +76,12 @@ export function serialOf(uri: string): string {
   return tail ? tail[1] : '';
 }
 
+/** The maker and model in a CUPS USB URI: usb://Dai%20Nippon%20Printing/DS-RX1?serial=… reads "Dai Nippon Printing DS-RX1". */
+export function modelOf(uri: string): string {
+  const match = /usb:\/\/([^/]+)\/([^?]+)/i.exec(uri);
+  return match ? `${decodeURIComponent(match[1])} ${decodeURIComponent(match[2])}` : uri;
+}
+
 /** lpoptions -p prints key=value pairs; values with spaces come quoted or with backslashes. */
 export function parseOptions(text: string): Record<string, string> {
   const options: Record<string, string> = {};
@@ -86,9 +92,9 @@ export function parseOptions(text: string): Record<string, string> {
   return options;
 }
 
-/** Prints left from Gutenprint's marker message, "37 prints remaining on 'PC' ribbon". */
+/** Prints left from Gutenprint's marker message: a DS-RX1HS reports "701 native prints remaining on 6x4 (PC) media". */
 export function printsLeft(options: Record<string, string>): number | null {
-  const match = /(\d+)\s+prints?\s+remaining/i.exec(options['marker-message'] ?? '');
+  const match = /(\d+)\s+(?:native\s+)?prints?\s+remaining/i.exec(options['marker-message'] ?? '');
   return match ? Number(match[1]) : null;
 }
 
@@ -121,6 +127,12 @@ function cupsDriver(run: Run): PrintDriver {
     async list() {
       const names = (await run('lpstat', ['-e']).catch(() => '')).split('\n').map((name) => name.trim()).filter(Boolean);
       const queues = await Promise.all(names.map(async (queue) => ({ queue, options: parseOptions(await run('lpoptions', ['-p', queue]).catch(() => '')) })));
+      // A printer plugged in before anyone adds its queue: shown, with the step that is missing.
+      const plugged = (await run('lpinfo', ['--include-schemes', 'usb', '-v']).catch(() => ''))
+        .split('\n')
+        .map((line) => line.trim().split(/\s+/)[1] ?? '')
+        .filter((uri) => USB.test(uri) && !queues.some(({ options }) => options['device-uri'] === uri || serialOf(options['device-uri'] ?? '') === serialOf(uri)))
+        .map((uri): OsPrinter => ({ queue: '', model: modelOf(uri), serial: serialOf(uri), state: 'stopped', problem: 'Belum ada antrean CUPS: pasang driver printer lalu tambahkan printernya', paperLeft: null }));
       return queues
         .filter(({ options }) => USB.test(options['device-uri'] ?? ''))
         .map(({ queue, options }): OsPrinter => {
@@ -134,7 +146,8 @@ function cupsDriver(run: Run): PrintDriver {
             problem: reasons.join(', ') || (state === 'stopped' ? 'stopped' : ''),
             paperLeft: printsLeft(options),
           };
-        });
+        })
+        .concat(plugged);
     },
     async print(queue, file, job) {
       const size = pageSizeFor(await run('lpoptions', ['-p', queue, '-l']).catch(() => ''), job);
@@ -149,7 +162,7 @@ function cupsDriver(run: Run): PrintDriver {
 // PowerShell reads every value from the environment, so a queue name never becomes code.
 const WINDOWS_LIST = `
 $ErrorActionPreference = 'Stop'
-$serials = @(Get-CimInstance Win32_PnPEntity -Filter "DeviceID LIKE 'USB\\\\VID_1452%'" | ForEach-Object { ($_.DeviceID -split '\\\\')[-1] })
+$serials = @(Get-CimInstance Win32_PnPEntity -Filter "DeviceID LIKE 'USB\\\\VID_1343%' OR DeviceID LIKE 'USB\\\\VID_1452%'" | ForEach-Object { ($_.DeviceID -split '\\\\')[-1] })
 @(Get-CimInstance Win32_Printer | ForEach-Object {
   [pscustomobject]@{ queue = $_.Name; model = $_.DriverName; port = $_.PortName; offline = [bool]$_.WorkOffline; status = [int]$_.PrinterStatus; error = [int]$_.DetectedErrorState; serials = $serials }
 }) | ConvertTo-Json -Depth 3 -Compress

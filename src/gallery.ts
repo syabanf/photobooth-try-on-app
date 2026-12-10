@@ -32,7 +32,7 @@ export interface Shot {
   sessionId?: string | null;
   /** The backdrop behind the guests: a backdrop id, 'upload' for a guest's own photo. */
   background?: string | null;
-  /** For Edit AI sheets: the place id, 'custom' for a typed place, 'retouch' for a retouch alone. */
+  /** For Edit AI sheets: the place id, 'custom' for a typed place, 'retouch' for a retouch alone, 'makkah' for ihram in Makkah. */
   aiPlace?: string | null;
 }
 

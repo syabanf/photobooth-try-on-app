@@ -327,6 +327,7 @@ describe('printing on the booth computer', () => {
       // The queue was renamed: the serial still finds it, and the driver's count wins.
       await ops.syncPrinters();
       expect(ops.state.printers[0]).toMatchObject({ status: 'ok', paperLeft: 120 });
+      expect(ops.state.activity[0].message).toBe('DNP DS-RX1HS sisa 120 lembar.');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -338,12 +339,17 @@ describe('printing on the booth computer', () => {
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'DNP_DS_RX1: media-empty-error.' }), { status: 409 }));
     try {
       await expect(ops.print('k1', new Blob(['x'], { type: 'image/png' }), '4R', 1)).rejects.toThrow('media-empty-error');
-      expect(ops.state.printers[0]).toMatchObject({ status: 'error', error: 'DNP_DS_RX1: media-empty-error.', paperLeft: 400 });
+      expect(ops.state.printers[0]).toMatchObject({ status: 'error', error: 'DNP_DS_RX1: media-empty-error', paperLeft: 400 });
+      expect(ops.state.activity.map((entry) => [entry.kind, entry.message]).slice(0, 2)).toEqual([
+        ['alert.printer-error', 'DNP DS-RX1HS: DNP_DS_RX1: media-empty-error.'],
+        ['print.failed', 'DNP DS-RX1HS gagal mencetak 1× 4R untuk Kiosk 1: DNP_DS_RX1: media-empty-error'],
+      ]);
       await expect(ops.print('k1', new Blob(['x']), '4R', 1)).rejects.toThrow('media-empty-error');
       // Unplugged: the booth computer no longer lists it.
       vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ system: 'cups', printers: [] }), { status: 200 }));
       await ops.syncPrinters();
       expect(ops.state.printers[0]).toMatchObject({ status: 'offline', error: 'Tidak terpasang di komputer booth' });
+      expect(ops.state.activity[0]).toMatchObject({ kind: 'printer.status', message: 'DNP DS-RX1HS offline: Tidak terpasang di komputer booth.' });
     } finally {
       vi.unstubAllGlobals();
     }

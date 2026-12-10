@@ -23,6 +23,8 @@ describe('booth printers', () => {
     expect(options['printer-make-and-model']).toBe('DNP DS-RX1 - CUPS+Gutenprint v5.3.4');
     expect(options['printer-info']).toBe('DNP DS-RX1HS');
     expect(printsLeft(options)).toBe(37);
+    // What a DS-RX1HS on Gutenprint 5.3.3 reported on the booth Mac.
+    expect(printsLeft({ 'marker-message': '701 native prints remaining on 6x4 (PC) media' })).toBe(701);
     expect(printsLeft({})).toBeNull();
   });
 
@@ -46,6 +48,7 @@ describe('booth printers', () => {
   it('lists USB printers from CUPS with state, serial and prints left, and skips network queues', async () => {
     const run: Run = async (command, args) => {
       if (command === 'lpstat') return 'DNP_DS_RX1\nOld_DNP\nOffice\n';
+      if (command === 'lpinfo') return 'direct usb://Dai%20Nippon%20Printing/DS-RX1?serial=CB2D67233046\ndirect usb://DNP/DS-RX1?serial=AA11BB22\ndirect usb://Dai%20Nippon%20Printing/DS-RX1?serial=NEW0000001\n';
       if (args[1] === 'Old_DNP') return "device-uri=usb://DNP/DS-RX1?serial=AA11BB22 printer-make-and-model='DNP DS-RX1' printer-state=5 printer-state-reasons=media-empty-error,toner-low-report";
       if (args[1] === 'Office') return "device-uri=ipp://10.0.0.5/ipp printer-make-and-model='HP LaserJet' printer-state=3";
       return LPOPTIONS;
@@ -54,6 +57,8 @@ describe('booth printers', () => {
     expect(printers).toEqual([
       { queue: 'DNP_DS_RX1', model: 'DNP DS-RX1 - CUPS+Gutenprint v5.3.4', serial: 'CB2D67233046', state: 'idle', problem: '', paperLeft: 37 },
       { queue: 'Old_DNP', model: 'DNP DS-RX1', serial: 'AA11BB22', state: 'stopped', problem: 'media-empty-error', paperLeft: null },
+      // Plugged in with no queue yet. The other two USB devices already have queues, matched by serial.
+      { queue: '', model: 'Dai Nippon Printing DS-RX1', serial: 'NEW0000001', state: 'stopped', problem: 'Belum ada antrean CUPS: pasang driver printer lalu tambahkan printernya', paperLeft: null },
     ]);
   });
 

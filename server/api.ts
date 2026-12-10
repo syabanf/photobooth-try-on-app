@@ -22,6 +22,7 @@ import { RecordStore } from './records';
 // A plain Node module shared with scripts/ai-edit.mjs; types in scripts/ai-config.d.mts.
 import { aiConfigView, readAiConfig, writeAiConfig } from '../scripts/ai-config.mjs';
 import { fromBoothComputer, fromBoothNetwork } from '../scripts/booth-only.mjs';
+import { galleryContacts, galleryStats, type GalleryStat } from '../scripts/photo-gallery.mjs';
 import { createMidtrans, validServerKey, validSignatureKey } from './midtrans';
 import { createPrintDriver, findPrinter, type PrintDriver } from './printer';
 
@@ -430,6 +431,19 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
       if (method === 'POST' && path === '/api/printers/jobs') return printJob(req, url);
     }
 
+    // What guests did with their QR pages, for Laporan. Emails go only to people who manage settings.
+    if (path === '/api/reports/galleries' && method === 'GET') {
+      demand(await signedIn(req), 'reports.view');
+      const from = Number(url.searchParams.get('from')) || 0;
+      const to = Number(url.searchParams.get('to')) || Date.now();
+      const all = await galleryStats(dataDir).read();
+      return { galleries: Object.values(all).filter((entry: GalleryStat) => entry.at >= from && entry.at <= to) };
+    }
+    if (path === '/api/reports/contacts' && method === 'GET') {
+      demand(await signedIn(req), 'settings.manage');
+      return { contacts: await galleryContacts(dataDir) };
+    }
+
     if (path === '/api/records' && method === 'GET') {
       const display = await displayOf(req, url);
       const entries = records ? [...records.keys] : [];
@@ -566,7 +580,7 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
 
   return {
     async handle(req, res, url) {
-      if (!/^\/api\/(server|public|account|me|session|approvals|roles|records|events|blobs|ai|midtrans|printers)\b/.test(url.pathname)) return false;
+      if (!/^\/api\/(server|public|account|me|session|approvals|roles|records|events|blobs|ai|midtrans|printers|reports)\b/.test(url.pathname)) return false;
       try {
         const result = await route(req, res, url);
         if (result !== undefined) send(res, 200, result);
