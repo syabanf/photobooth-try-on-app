@@ -50,6 +50,8 @@ export interface MidtransView {
   hasSignatureKey: boolean;
   /** The server key and the signature key are the same value. */
   sameKeys: boolean;
+  /** The cloud payment service that holds the keys, or null when this computer holds them. */
+  remote: string | null;
   notifications: MidtransNotice[];
   updatedAt: number | null;
   updatedBy: string | null;
@@ -148,6 +150,7 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
         hasSignatureKey: Boolean(ownSignatureKey()),
         // The signature key saved as the server key: the usual mix-up on the newer dashboard.
         sameKeys: Boolean(key) && key === ownSignatureKey(),
+        remote: null,
         notifications: [...log],
         updatedAt: file.updatedAt ?? null,
         updatedBy: file.updatedBy ?? null,
@@ -296,3 +299,16 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
 }
 
 export type Midtrans = ReturnType<typeof createMidtrans>;
+
+/** What the booth server needs from Midtrans: this computer's own keys, or the cloud payment service. */
+export interface PaymentGateway {
+  view(): MidtransView | Promise<MidtransView>;
+  save(change: { serverKey?: string | null; signatureKey?: string | null }, by: string): Promise<MidtransView>;
+  test(): Promise<{ ok: boolean; message: string }>;
+  charge(reference: string, amount: number, expiresInMs: number): Promise<{ qrString: string; testUrl: string | null }>;
+  paid(references: string[]): Promise<string[]>;
+  notify(body: Record<string, unknown>): Promise<{ trusted: boolean; status: string }>;
+  transaction(reference: string): Promise<MidtransTransaction>;
+  refund(reference: string, amount: number, reason: string): Promise<{ status: string; refunded: number }>;
+  release(reference: string): void;
+}

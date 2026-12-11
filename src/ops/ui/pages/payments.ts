@@ -317,6 +317,8 @@ interface MidtransView {
   mode: 'sandbox' | 'production' | null;
   hasSignatureKey: boolean;
   sameKeys: boolean;
+  /** The cloud payment service holding the keys, or null when the booth computer holds them. */
+  remote: string | null;
   notifications: { at: number; orderId: string; status: string; amount: number; trusted: boolean }[];
   updatedAt: number | null;
   updatedBy: string | null;
@@ -369,14 +371,16 @@ function checkTransaction(): void {
 function notificationsCard(view: MidtransView, redraw: () => void): HTMLElement {
   const part = section('Notifikasi pembayaran (webhook)', 'Midtrans memberi tahu booth begitu QR dibayar. Tanpa webhook, booth tetap mengecek ke Midtrans setiap 3 detik selama QR menunggu.');
   part.actions.append(
-    act(view.hasSignatureKey ? 'Ganti signature key' : 'Pasang signature key', 'btn btn-outline btn-sm', () => setSignatureKey(redraw), 'shield'),
+    ...(view.remote ? [] : [act(view.hasSignatureKey ? 'Ganti signature key' : 'Pasang signature key', 'btn btn-outline btn-sm', () => setSignatureKey(redraw), 'shield')]),
     act('Cek transaksi', 'btn btn-outline btn-sm', checkTransaction, 'search'),
   );
-  const url = `${location.origin}/api/midtrans/notifications`;
+  const url = view.remote ? `https://${view.remote}/midtrans/notifications` : `${location.origin}/api/midtrans/notifications`;
   const signedWith = el('div');
   signedWith.append(view.hasSignatureKey ? badge('Notifikasi diperiksa dengan signature secret key', 'ok') : badge('Notifikasi diperiksa dengan server key', 'muted'));
   part.body.append(
-    el('p', 'card-desc', 'Tempel alamat ini di dashboard Midtrans, Settings, Configuration, Payment Notification URL. Midtrans hanya bisa memanggil alamat HTTPS publik di port 443, jadi ganti bagian depannya dengan alamat publik booth (domain atau tunnel).'),
+    el('p', 'card-desc', view.remote
+      ? 'Tempel alamat ini di dashboard Midtrans, Settings, Configuration, Payment Notification URL. Notifikasi masuk ke service pembayaran cloud, dan booth menanyakan hasilnya ke sana.'
+      : 'Tempel alamat ini di dashboard Midtrans, Settings, Configuration, Payment Notification URL. Midtrans hanya bisa memanggil alamat HTTPS publik di port 443, jadi ganti bagian depannya dengan alamat publik booth (domain atau tunnel).'),
     el('code', 'webhook-url', url),
     signedWith,
     table(
@@ -401,8 +405,9 @@ function midtransCard(redraw: () => void): HTMLElement {
   part.body.append(body);
   void call<MidtransView>('/api/midtrans/config').then(
     (view) => {
-      part.actions.append(act(view.hasKey ? 'Ganti key' : 'Pasang key', 'btn btn-primary btn-sm', () => setMidtransKey(redraw), 'key'));
+      if (!view.remote) part.actions.append(act(view.hasKey ? 'Ganti key' : 'Pasang key', 'btn btn-primary btn-sm', () => setMidtransKey(redraw), 'key'));
       const status = el('div', 'account-who');
+      if (view.remote) status.append(badge(`Key dikelola di service cloud ${view.remote}`, 'muted'));
       status.append(
         !view.hasKey
           ? badge('Belum ada key: booth memakai QR simulasi', 'warn')
@@ -413,19 +418,19 @@ function midtransCard(redraw: () => void): HTMLElement {
       if (view.sameKeys) status.append(badge('Server key sama dengan signature key: Midtrans akan menolak', 'error'));
       const result = el('p', 'card-desc');
       const actions = el('div', 'page-actions');
-      if (view.hasKey) {
+      if (view.hasKey || view.remote) {
         actions.append(
           act('Tes key', 'btn btn-outline', async () => {
             result.textContent = 'Mengecek ke Midtrans…';
             const test = await call<{ ok: boolean; message: string }>('/api/midtrans/test', { method: 'POST', body: {} });
             result.textContent = test.message;
           }, 'refresh'),
-          act('Hapus key', 'btn btn-ghost', async () => {
-            await call('/api/midtrans/config/key', { method: 'DELETE' });
-            notice('Server key Midtrans dihapus. Booth kembali memakai QR simulasi.', 'ok');
-            redraw();
-          }, 'trash'),
         );
+        if (!view.remote) actions.append(act('Hapus key', 'btn btn-ghost', async () => {
+          await call('/api/midtrans/config/key', { method: 'DELETE' });
+          notice('Server key Midtrans dihapus. Booth kembali memakai QR simulasi.', 'ok');
+          redraw();
+        }, 'trash'));
       }
       const notes = el('p', 'card-desc', view.mode === 'sandbox' ? 'Bayar QR sandbox di simulator.sandbox.midtrans.com, menu QRIS: tempel alamat gambar QR yang tampil di bawah QR booth.' : '');
       body.replaceChildren(status, ...(view.updatedAt ? [el('p', 'card-desc', `Diubah ${dateTime(view.updatedAt)} oleh ${view.updatedBy}`)] : []), actions, result, notes);

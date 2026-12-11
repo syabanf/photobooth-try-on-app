@@ -23,7 +23,8 @@ import { RecordStore } from './records';
 import { aiConfigView, readAiConfig, writeAiConfig } from '../scripts/ai-config.mjs';
 import { fromBoothComputer, fromBoothNetwork } from '../scripts/booth-only.mjs';
 import { galleryContacts, galleryStats, type GalleryStat } from '../scripts/photo-gallery.mjs';
-import { createMidtrans, validServerKey, validSignatureKey } from './midtrans';
+import { createMidtrans, validServerKey, validSignatureKey, type PaymentGateway } from './midtrans';
+import { createRemoteGateway } from './payment-remote';
 import { createPrintDriver, findPrinter, type PrintDriver } from './printer';
 
 const COOKIE = 'booth_session';
@@ -119,7 +120,10 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
   /** Open event streams, and the screen each belongs to; null for a signed-in person. */
   const streams = new Map<ServerResponse, Display | null>();
   let records: RecordStore | null = null;
-  const midtrans = createMidtrans(dataDir);
+  // With a cloud payment service the booth keeps no Midtrans key (server/payment-service.ts).
+  const midtrans: PaymentGateway = process.env.PAYMENT_SERVICE_URL
+    ? createRemoteGateway(process.env.PAYMENT_SERVICE_URL, process.env.PAYMENT_SERVICE_TOKEN ?? '')
+    : createMidtrans(dataDir);
 
   const roleOf = (userId: string) => records?.staff().find((person) => person.id === userId)?.role ?? (userId.startsWith('owner-') ? 'owner' : 'operator');
   const tables = await AccountTables.load(db, roleOf);
@@ -455,7 +459,7 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
     // create QRs and ask what was paid, from a signed-in browser or from the booth network.
     if (path.startsWith('/api/midtrans/')) {
       if (path === '/api/midtrans/ready' && method === 'GET') {
-        const { hasKey, mode } = midtrans.view();
+        const { hasKey, mode } = await midtrans.view();
         return { ready: hasKey, mode };
       }
       const gateway = async <T>(run: () => Promise<T>) => {
@@ -489,7 +493,7 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
       const session = await signedIn(req);
       demand(session, 'settings.manage');
       const by = actorOf(session).staff?.name ?? 'Pemilik';
-      if (path === '/api/midtrans/config' && method === 'GET') return midtrans.view();
+      if (path === '/api/midtrans/config' && method === 'GET') return await midtrans.view();
       if (path === '/api/midtrans/config' && method === 'PUT') {
         const body = await json<{ serverKey?: string; signatureKey?: string }>(req);
         const serverKey = body.serverKey === undefined ? undefined : String(body.serverKey).trim();
@@ -497,10 +501,10 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
         if (serverKey === undefined && signatureKey === undefined) throw new HttpError(400, 'Tidak ada key yang dikirim.');
         if (serverKey !== undefined && !validServerKey(serverKey)) throw new HttpError(400, 'Server key Midtrans diawali "SB-Mid-server-" (sandbox) atau "Mid-server-" (produksi).');
         if (signatureKey !== undefined && !validSignatureKey(signatureKey)) throw new HttpError(400, 'Signature secret key tidak dikenal. Salin ulang dari dashboard Midtrans, Settings, Access Keys.');
-        return midtrans.save({ serverKey, signatureKey }, by);
+        return gateway(() => midtrans.save({ serverKey, signatureKey }, by));
       }
-      if (path === '/api/midtrans/config/key' && method === 'DELETE') return midtrans.save({ serverKey: null }, by);
-      if (path === '/api/midtrans/config/signature-key' && method === 'DELETE') return midtrans.save({ signatureKey: null }, by);
+      if (path === '/api/midtrans/config/key' && method === 'DELETE') return gateway(() => midtrans.save({ serverKey: null }, by));
+      if (path === '/api/midtrans/config/signature-key' && method === 'DELETE') return gateway(() => midtrans.save({ signatureKey: null }, by));
       const lookup = /^\/api\/midtrans\/transactions\/([A-Za-z0-9_-]{1,40})$/.exec(path);
       if (lookup && method === 'GET') return gateway(() => midtrans.transaction(lookup[1]));
       if (path === '/api/midtrans/refunds' && method === 'POST') {

@@ -11,3 +11,5 @@ deploy/backups
 .env.*
 !.env.example
 .dev-certs/
+dist-payment
+.payment-data
