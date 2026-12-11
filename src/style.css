@@ -9412,16 +9412,17 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   background: var(--we-rainbow) left bottom / 100% 4px no-repeat, var(--card);
 }
 
-/* Welcome: Mounty says hello from the bottom of the panel, standing in front of the trees. */
+/* Welcome: the mascot sheet's own scene fills the space under the service cards, with a hello
+   above it. */
 .booth-hello {
-  display: grid;
-  justify-items: center;
-  gap: calc(12 * var(--k));
-  margin-top: auto;
-  padding-top: calc(24 * var(--k));
-  background:
-    url('/we/trees.png') left -40px bottom / auto calc(120 * var(--k)) no-repeat,
-    url('/we/trees.png') right -70px bottom / auto calc(100 * var(--k)) no-repeat;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  align-self: stretch;
+  gap: calc(16 * var(--k));
+  min-height: 0;
 }
 
 .booth-hello-bubble {
@@ -9429,7 +9430,8 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   margin: 0;
   padding: calc(14 * var(--k)) calc(24 * var(--k));
   border-radius: var(--radius-pill);
-  background: #eaf6fc;
+  background: var(--card);
+  box-shadow: 0 calc(4 * var(--k)) calc(16 * var(--k)) rgb(25 78 118 / 0.12);
   color: var(--ink);
   font-size: calc(22 * var(--k));
   font-weight: 600;
@@ -9442,12 +9444,26 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   bottom: calc(-10 * var(--k));
   border: calc(10 * var(--k)) solid transparent;
   border-bottom: 0;
-  border-top-color: #eaf6fc;
+  border-top-color: var(--card);
   transform: translateX(-50%);
 }
 
 .booth-mascot {
-  width: min(calc(280 * var(--k)), 60%);
+  display: block;
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  /* Shrinks with the panel on a shorter screen instead of running under the buttons. */
+  min-height: 0;
+  max-height: calc(400 * var(--k));
+  object-fit: contain;
+  object-position: bottom;
+}
+
+/* Alone on the welcome screen, Bantuan Petugas takes the whole row. */
+.booth-nav:not(:has(> .booth-back:not([hidden]))) > .booth-help {
+  grid-column: 1 / -1;
 }
 
 /* The WE mark before the page name in the kiosk header. */
@@ -9479,6 +9495,7 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 
 .booth-body [data-panel='welcome']:not([hidden]) {
   flex: 1;
+  min-height: 0;
 }
 
 /* ---------- Bantuan Petugas ---------- */
