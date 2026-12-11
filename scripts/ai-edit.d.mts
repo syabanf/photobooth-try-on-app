@@ -1,0 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+export function editPrompt(options: { mode: 'background' | 'retouch' | 'both' | 'makkah'; background: string; note: string; withReference: boolean }): string;
+export function aiEditHandler(dataDir: string): (req: IncomingMessage, res: ServerResponse) => boolean;

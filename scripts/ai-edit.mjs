@@ -10,12 +10,20 @@ const MAX_BODY = 15 * 1024 * 1024;
 const TIMEOUT_MS = 180_000;
 let running = 0;
 
+/** A retouch alone changes nothing about the people but their skin and light. */
 const KEEP = 'Keep every person exactly as they are: same face, identity, expression, pose, hair, clothing, body shape, size and position in the frame. Do not shrink, move or add anything to them. Photorealistic.';
+
+/**
+ * Every place preset: the booth photo gives only who the people are. Their pose, size and spot are
+ * drawn again for the place, so they look like they stood there, not like a cut-out on a backdrop.
+ */
+const FACES = 'Take only the faces from the first image: same face, identity, skin tone, facial features and hairstyle for every person. Keep the same number of people, side by side in the same order from left to right. Dress them in the same clothes they wear in the first image, redrawn to fit their new pose. Throw away everything else in the first image: the pose, the camera angle, the framing and the whole background.';
+const STAND = 'Show them standing naturally in that place, as if a friend photographed them there: a relaxed upright posture, feet on the ground at a spot that makes sense in the scene, close together as a group, facing the camera with a warm, natural smile. Size them to the scenery and the camera distance, about three-quarter body. Join each head to its neck and shoulders at a natural angle and size, so no face looks pasted on.';
 const RETOUCH = 'Retouch the people lightly: smooth skin while keeping its texture, reduce blemishes and shine. Do not slim, reshape or beautify beyond a natural studio retouch.';
 
 /** Booth photos come out dim or colour-cast under indoor light, so every edit fixes the light too. */
 const LIGHT = 'Adjust the lighting: correct the exposure so faces are bright and clear, fix the white balance so skin tones look natural, lift dark shadows on faces, and tame glare or harsh flash.';
-const RELIGHT = 'Relight the people to match the new background: same light direction, colour temperature and softness, with natural shadows where they stand, so they look photographed there.';
+const RELIGHT = 'Light the people the way that place is lit: same light direction, colour temperature and softness, with their shadows falling on the ground where they stand, so they look photographed there.';
 
 /**
  * Makkah: only the faces stay; everyone is dressed in ihram in front of the Ka'bah. Men wear the two
@@ -34,17 +42,20 @@ const MAKKAH = [
 /** The instruction sent to the model, built here so the browser only picks options. */
 export function editPrompt({ mode, background, note, withReference }) {
   if (mode === 'makkah') return note ? `${MAKKAH} Extra request: ${note}.` : MAKKAH;
-  const parts = [];
-  if ((mode === 'background' || mode === 'both') && withReference)
-    parts.push('Place the people from the first image into the place shown in the second image, as if they were photographed there. Use the second image as the whole background: its scenery, light and colours. Leave out any people in the second image.');
-  else if (mode === 'background' || mode === 'both') parts.push(`Replace the background behind the people with: ${background || 'a lush green bamboo forest in soft daylight'}.`);
-  if (mode === 'background' || mode === 'both') parts.push(RELIGHT);
-  parts.push(LIGHT);
-  if (mode === 'retouch' || mode === 'both') parts.push(RETOUCH);
-  if (mode === 'retouch') parts.push('Leave the background as it is.');
-  if (note) parts.push(`Extra request: ${note}.`);
-  parts.push(KEEP);
-  return parts.join(' ');
+  if (mode === 'retouch') return [LIGHT, RETOUCH, 'Leave the background as it is.', note && `Extra request: ${note}.`, KEEP].filter(Boolean).join(' ');
+  const place = withReference
+    ? 'The place is the one shown in the second image: use it as the whole scene, with its scenery, light and colours. Leave out any people in the second image.'
+    : `The place is: ${background || 'a lush green bamboo forest in soft daylight'}.`;
+  return [
+    FACES,
+    place,
+    STAND,
+    RELIGHT,
+    LIGHT,
+    mode === 'both' && RETOUCH,
+    note && `Extra request: ${note}.`,
+    'Photorealistic, like a real photo taken in that place.',
+  ].filter(Boolean).join(' ');
 }
 
 /** The output size closest to the photo's shape. */

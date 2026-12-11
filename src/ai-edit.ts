@@ -16,8 +16,8 @@ type Mode = 'background' | 'retouch' | 'both';
 const MAKKAH: AiPlace = { id: 'makkah', label: 'Foto di Makkah', backgroundId: null, prompt: '', active: true };
 
 const MODES: readonly [Mode, string, string][] = [
-  ['both', 'Latar + retouch', 'Ganti latar dan haluskan wajah'],
-  ['background', 'Ganti latar', 'Orang tetap, latar diganti'],
+  ['both', 'Tempat + retouch', 'Berdiri di tempat itu, wajah dihaluskan'],
+  ['background', 'Pindah tempat', 'Wajah tetap, pose disesuaikan dengan tempatnya'],
   ['retouch', 'Retouch', 'Latar tetap, wajah dirapikan'],
 ];
 
