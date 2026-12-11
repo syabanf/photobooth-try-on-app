@@ -2,8 +2,8 @@
 // camera by URL, or a DSLR's live view over the network. Every source ends up as a MediaStream, so
 // try-on and recording treat an IP camera exactly like a webcam.
 //
-// Browsers cannot open RTSP, so an rtsp:// camera plays through the booth server's bridge
-// (scripts/rtsp-bridge.mjs), which serves it as MJPEG.
+// Browsers cannot open RTSP or a USB DSLR, so an rtsp:// camera and the gphoto2://usb link play
+// through the booth server's bridge (scripts/rtsp-bridge.mjs), which serves them as MJPEG.
 
 import type { DslrLink } from './ops/model';
 import { dslrClient } from './dslr/protocol';
@@ -53,10 +53,15 @@ export function writeMirror(on: boolean): void {
   document.documentElement.classList.toggle('camera-unmirrored', !on);
 }
 
-const isRtsp = (url: string) => /^rtsps?:/i.test(url);
+/** A DSLR on this computer's USB port, read by gphoto2 on the booth server. */
+export const USB_DSLR = 'gphoto2://usb';
+const isUsb = (url: string) => url.toLowerCase().startsWith(USB_DSLR);
+/** Served by the booth server's bridge rather than by the camera itself. */
+const isRtsp = (url: string) => /^rtsps?:/i.test(url) || isUsb(url);
 
-/** The address the browser loads: an RTSP camera goes through the booth server's bridge. */
+/** The address the browser loads: RTSP and USB cameras go through the booth server's bridge. */
 export function playableUrl(url: string): string {
+  if (isUsb(url)) return '/api/usb-camera';
   return isRtsp(url) ? `/api/rtsp?url=${encodeURIComponent(url)}` : url;
 }
 
@@ -69,6 +74,7 @@ export function guessFormat(url: string): 'mjpeg' | 'video' {
 
 export function describeSource(source: CameraSource): string {
   if (source.kind === 'device') return source.label || 'Kamera';
+  if (source.kind === 'ip' && isUsb(source.url)) return 'DSLR USB (gphoto2)';
   if (source.kind === 'ip') return `Kamera IP · ${new URL(source.url).host}`;
   if (source.kind === 'dslr') return `${source.model || 'DSLR'} · ${source.link.host}`;
   return 'Kamera bawaan';
@@ -81,7 +87,8 @@ export function checkIpUrl(url: string): string {
   } catch {
     throw new Error('Tempel link lengkap, diawali rtsp://, http:// atau https://.');
   }
-  if (!['rtsp:', 'rtsps:', 'http:', 'https:'].includes(parsed.protocol)) throw new Error('Pakai link rtsp://, http:// atau https://.');
+  if (isUsb(parsed.toString())) return USB_DSLR;
+  if (!['rtsp:', 'rtsps:', 'http:', 'https:'].includes(parsed.protocol)) throw new Error(`Pakai link rtsp://, http://, https://, atau ${USB_DSLR} untuk DSLR USB.`);
   return parsed.toString();
 }
 
@@ -174,6 +181,11 @@ async function bridgeError(url: string, host: string): Promise<string> {
   if (response?.ok) {
     void response.body?.cancel();
     return `${host} terputus. Coba lagi.`;
+  }
+  // The USB bridge names the cause (no camera, held by another app), so show its words.
+  if (url === '/api/usb-camera' && response?.status === 502) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    return body?.error ?? 'DSLR USB tidak mengirim gambar.';
   }
   if (response?.status === 403)
     return `Kamera RTSP ${host} hanya bisa dibuka dari komputer booth, atau dari PC sejaringan kalau server booth dijalankan dengan BOOTH_LAN=1.`;

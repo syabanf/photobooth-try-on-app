@@ -168,7 +168,7 @@ export function renderCameras({ ops, redraw }: PageContext): HTMLElement {
       return select;
     };
     const ipFields = () => [
-      field('Link stream', text(wizard.url, 'rtsp://admin:sandi@192.168.1.30:554/stream1', (value) => (wizard.url = value)), 'Link RTSP dari kamera atau CCTV (rtsp://user:sandi@IP:554/...), atau link MJPEG atau HLS. RTSP diputar lewat server booth.'),
+      field('Link stream', text(wizard.url, 'rtsp://admin:sandi@192.168.1.30:554/stream1', (value) => (wizard.url = value)), 'Link RTSP dari kamera atau CCTV (rtsp://user:sandi@IP:554/...), atau link MJPEG atau HLS. RTSP diputar lewat server booth. DSLR di port USB komputer booth (mis. Canon 200D II): ketik gphoto2://usb.'),
       field('Jenis stream', options([['auto', 'Deteksi dari link'], ['mjpeg', 'MJPEG (motion JPEG)'], ['video', 'Video (HLS, MP4, WebM)']], wizard.format, (value) => (wizard.format = value as typeof wizard.format))),
     ];
     const checkedUrl = () => {

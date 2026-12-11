@@ -29,7 +29,7 @@ export async function pickCamera(onPick: (source: CameraSource) => void): Promis
         label: 'Link kamera IP',
         value: current.kind === 'ip' ? current.url : '',
         placeholder: 'rtsp://admin:sandi@192.168.1.20:554/stream1',
-        hint: 'Link RTSP (rtsp://user:sandi@IP:554/...), MJPEG atau HLS. RTSP diputar lewat server booth; kamera MJPEG atau HLS harus mengizinkan halaman ini (CORS).',
+        hint: 'Link RTSP (rtsp://user:sandi@IP:554/...), MJPEG atau HLS. RTSP diputar lewat server booth; DSLR di USB komputer booth: gphoto2://usb. Kamera MJPEG atau HLS harus mengizinkan halaman ini (CORS).',
       },
       {
         name: 'format',
