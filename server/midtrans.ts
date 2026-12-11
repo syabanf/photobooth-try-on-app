@@ -13,7 +13,14 @@ import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const KEY = /^(SB-)?Mid-server-[A-Za-z0-9_-]{8,}$/;
+/**
+ * A server key: the old Mid-server- form, or a key from the newer dashboard's Server Keys list, whose
+ * form Midtrans does not publish. A client key is never one.
+ */
+const KEY = /^[A-Za-z0-9_.:-]{16,300}$/;
+const CLIENT_KEY = /^(SB-)?Mid-client-/;
+/** Said whenever Midtrans answers 401: on the newer dashboard, the Mid-server- key only signs notifications. */
+const WHICH_KEY = 'Di dashboard Midtrans yang baru, Mid-server-… adalah Signature Secret Key dan hanya untuk notifikasi. Server key untuk API ada di daftar Server Keys (Settings, Access Keys)';
 const REFERENCE = /^[A-Za-z0-9_-]{1,40}$/;
 const SIGNATURE_KEY = /^[A-Za-z0-9_-]{16,200}$/;
 const PAID = new Set(['settlement', 'capture']);
@@ -28,7 +35,7 @@ const LOG_SIZE = 30;
 export function refusal(httpStatus: number, body: Record<string, unknown>): string {
   // Core API often answers HTTP 200 and puts the real code in the body.
   const status = Number(body.status_code) || httpStatus;
-  if (status === 401) return 'server key ditolak (401). Cek key di dashboard Midtrans, dan pastikan akun produksi sudah aktif';
+  if (status === 401) return `server key ditolak (401). ${WHICH_KEY}`;
   const reason = body.status_message ?? body.error_messages ?? body.error;
   return reason ? `${Array.isArray(reason) ? reason.join(', ') : String(reason)} (${status})` : `tanpa keterangan (HTTP ${status})`;
 }
@@ -41,6 +48,8 @@ export interface MidtransView {
   mode: MidtransMode | null;
   /** False while notifications are checked with the server key, as Midtrans does until the keys diverge. */
   hasSignatureKey: boolean;
+  /** The server key and the signature key are the same value. */
+  sameKeys: boolean;
   notifications: MidtransNotice[];
   updatedAt: number | null;
   updatedBy: string | null;
@@ -73,7 +82,7 @@ interface Saved {
 }
 
 export function validServerKey(key: string): boolean {
-  return KEY.test(key);
+  return KEY.test(key) && !CLIENT_KEY.test(key);
 }
 
 export function modeOf(key: string): MidtransMode | null {
@@ -137,6 +146,8 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
         keyHint: key ? `…${key.slice(-4)}` : '',
         mode: modeOf(key),
         hasSignatureKey: Boolean(ownSignatureKey()),
+        // The signature key saved as the server key: the usual mix-up on the newer dashboard.
+        sameKeys: Boolean(key) && key === ownSignatureKey(),
         notifications: [...log],
         updatedAt: file.updatedAt ?? null,
         updatedBy: file.updatedBy ?? null,
@@ -162,7 +173,7 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
       const status = Number(reply.body.status_code ?? reply.status);
       const mode = modeOf(serverKey()) === 'production' ? 'produksi' : 'sandbox';
       if (status === 404) return { ok: true, message: `Midtrans menerima key ini (${mode}).` };
-      if (status === 401) return { ok: false, message: 'Midtrans menolak key ini. Salin ulang server key dari dashboard Midtrans.' };
+      if (status === 401) return { ok: false, message: `Midtrans menolak key ini. ${WHICH_KEY}.` };
       return { ok: false, message: `Midtrans menjawab ${status}. Coba lagi sebentar.` };
     },
 

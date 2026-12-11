@@ -316,6 +316,7 @@ interface MidtransView {
   keyHint: string;
   mode: 'sandbox' | 'production' | null;
   hasSignatureKey: boolean;
+  sameKeys: boolean;
   notifications: { at: number; orderId: string; status: string; amount: number; trusted: boolean }[];
   updatedAt: number | null;
   updatedBy: string | null;
@@ -325,9 +326,9 @@ interface MidtransView {
 export function setMidtransKey(done: () => void): void {
   formDialog({
     title: 'Server key Midtrans',
-    description: 'Untuk uji coba, buat akun di dashboard.sandbox.midtrans.com lalu buka Settings, Access Keys. Key sandbox diawali SB-Mid-server- dan tidak memindahkan uang sungguhan.',
+    description: 'Ambil di dashboard Midtrans, Settings, Access Keys, daftar Server Keys. Midtrans menampilkan nilainya saat key dibuat, jadi salin waktu itu. Mid-server-… di bagian atas halaman itu adalah Signature Secret Key, bukan server key. Key sandbox diawali SB- dan tidak memindahkan uang sungguhan.',
     submitLabel: 'Simpan',
-    fields: [{ name: 'serverKey', label: 'Server key', value: '', type: 'password', placeholder: 'SB-Mid-server-…', hint: 'Disimpan di komputer booth. Halaman ini hanya menampilkan empat karakter terakhirnya.' }],
+    fields: [{ name: 'serverKey', label: 'Server key', value: '', type: 'password', hint: 'Disimpan di komputer booth. Halaman ini hanya menampilkan empat karakter terakhirnya.' }],
     async submit(values) {
       const view = await call<MidtransView>('/api/midtrans/config', { method: 'PUT', body: { serverKey: String(values.serverKey).trim() } });
       notice(`Server key Midtrans ${view.mode === 'production' ? 'produksi' : 'sandbox'} disimpan.`, 'ok');
@@ -339,7 +340,7 @@ export function setMidtransKey(done: () => void): void {
 function setSignatureKey(done: () => void): void {
   formDialog({
     title: 'Signature secret key Midtrans',
-    description: 'Midtrans menandatangani notifikasi dengan key ini (Settings, Access Keys). Selama belum diisi, booth memeriksa dengan server key, yang nilainya sama sampai salah satunya dibuat ulang.',
+    description: 'Midtrans menandatangani notifikasi dengan key ini: Signature Secret Key di Settings, Access Keys, yang diawali Mid-server-. Selama belum diisi, booth memeriksa dengan server key.',
     submitLabel: 'Simpan',
     fields: [{ name: 'signatureKey', label: 'Signature secret key', value: '', type: 'password', hint: 'Disimpan di komputer booth dan tidak pernah tampil lagi.' }],
     async submit(values) {
@@ -409,6 +410,7 @@ function midtransCard(redraw: () => void): HTMLElement {
             ? badge(`Produksi ${view.keyHint}: uang sungguhan`, 'warn')
             : badge(`Sandbox ${view.keyHint}: uji coba`, 'ok'),
       );
+      if (view.sameKeys) status.append(badge('Server key sama dengan signature key: Midtrans akan menolak', 'error'));
       const result = el('p', 'card-desc');
       const actions = el('div', 'page-actions');
       if (view.hasKey) {
