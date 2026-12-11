@@ -8817,6 +8817,10 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
    Metadata 18. --k is one spec pixel, scaled down on smaller screens so the screen still fits. */
 .shell[data-view='photobooth'] {
   --k: min(1px, calc(100vh / 1080), calc(100vw / 1920));
+  /* Buttons follow the spec (88 main, 80 the rest) but never shrink past a finger-sized target on
+     a smaller screen: Material asks 48, so the kiosk keeps a margin above it. */
+  --tap-primary-min: 64px;
+  --tap-min: 56px;
 }
 
 /* A monitor turned on its side measures against 1080x1920 instead. */
@@ -8983,7 +8987,16 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 
 .booth-nav {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: calc(12 * var(--k));
+}
+
+.booth-nav > .booth-primary {
+  grid-column: 1 / -1;
+}
+
+.booth-nav > .booth-back {
+  grid-column: 1;
 }
 
 .shell[data-view='photobooth'] .booth-flow .btn.booth-primary,
@@ -8997,11 +9010,11 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 
 .shell[data-view='photobooth'] .booth-flow .btn.booth-primary,
 .shell[data-view='photobooth'] .booth-flow #boothPay .btn-primary {
-  height: calc(88 * var(--k));
+  height: max(var(--tap-primary-min), calc(88 * var(--k)));
 }
 
 .shell[data-view='photobooth'] .booth-flow .btn.booth-back {
-  height: calc(80 * var(--k));
+  height: max(var(--tap-min), calc(80 * var(--k)));
 }
 
 .shell[data-view='photobooth'] .booth-flow .btn svg {
@@ -9010,8 +9023,8 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 }
 
 .shell[data-view='photobooth'] .booth-flow .btn:not(.booth-primary, .booth-back) {
-  height: calc(72 * var(--k));
-  font-size: calc(22 * var(--k));
+  height: max(var(--tap-min), calc(80 * var(--k)));
+  font-size: calc(28 * var(--k));
 }
 
 .shell[data-view='photobooth'] .booth-flow .kicker {
@@ -9284,7 +9297,7 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   display: flex;
   align-items: center;
   gap: calc(12 * var(--k));
-  min-height: calc(88 * var(--k));
+  min-height: max(var(--tap-primary-min), calc(88 * var(--k)));
   padding: calc(12 * var(--k)) calc(16 * var(--k));
   border: 2px solid var(--border);
   border-radius: var(--radius-card);
@@ -9311,8 +9324,8 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 
 /* Siap Foto: the timer choices at kiosk size. */
 .shell[data-view='photobooth'] #boothTimers .pill-tab {
-  height: calc(80 * var(--k));
-  font-size: calc(24 * var(--k));
+  height: max(var(--tap-min), calc(80 * var(--k)));
+  font-size: calc(28 * var(--k));
 }
 
 .shell[data-view='photobooth'] #boothTimers .pill-tab.is-active {
@@ -9471,25 +9484,27 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 /* ---------- Bantuan Petugas ---------- */
 /* Quiet on purpose: a soft pill under Kembali, never competing with the main button. */
 .booth-help {
+  grid-column: 2;
   display: inline-flex;
   align-items: center;
-  justify-self: end;
-  gap: calc(8 * var(--k, 1px));
-  height: calc(56 * var(--k, 1px));
-  padding: 0 calc(20 * var(--k, 1px));
+  justify-content: center;
+  gap: calc(10 * var(--k, 1px));
+  height: max(var(--tap-min, 56px), calc(80 * var(--k, 1px)));
+  padding: 0 calc(28 * var(--k, 1px));
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   background: var(--card);
   color: var(--body);
   font: inherit;
-  font-size: calc(20 * var(--k, 1px));
-  font-weight: 500;
+  font-size: calc(28 * var(--k, 1px));
+  font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .booth-help svg {
-  width: calc(24 * var(--k, 1px));
-  height: calc(24 * var(--k, 1px));
+  width: calc(28 * var(--k, 1px));
+  height: calc(28 * var(--k, 1px));
 }
 
 .booth-help-dialog .dialog {
@@ -9515,14 +9530,14 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   justify-items: center;
   align-content: center;
   gap: 10px;
-  min-height: 132px;
+  min-height: 144px;
   padding: 16px;
   border: 2px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--card);
   color: var(--ink);
   font: inherit;
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 600;
   text-align: center;
   cursor: pointer;
@@ -9578,6 +9593,13 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 
 .booth-help-dialog .dialog-foot .btn {
   width: 100%;
-  height: 72px;
-  font-size: 22px;
+  height: 80px;
+  border-radius: var(--radius-pill);
+  font-size: 28px;
+  font-weight: 600;
+}
+
+/* A 32 px corner X is too small for a finger on the kiosk; the full-width Tutup does its job. */
+.booth-help-dialog .dialog-head .btn-icon {
+  display: none;
 }
