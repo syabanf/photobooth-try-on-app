@@ -87,8 +87,14 @@ export function validServerKey(key: string): boolean {
   return KEY.test(key) && !CLIENT_KEY.test(key);
 }
 
-export function modeOf(key: string): MidtransMode | null {
-  return key ? (key.startsWith('SB-') ? 'sandbox' : 'production') : null;
+/**
+ * Sandbox or production. MIDTRANS_ENV decides when set, since keys from the newer dashboard carry
+ * no "SB-" in either environment; otherwise an "SB-" key means the sandbox.
+ */
+export function modeOf(key: string, env = process.env.MIDTRANS_ENV): MidtransMode | null {
+  if (!key) return null;
+  if (env === 'sandbox' || env === 'production') return env;
+  return key.startsWith('SB-') ? 'sandbox' : 'production';
 }
 
 export function validSignatureKey(key: string): boolean {

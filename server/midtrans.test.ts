@@ -38,8 +38,10 @@ describe('server key', () => {
     // A key from the newer dashboard's Server Keys list has no Mid-server- prefix.
     expect(validServerKey('G033527014xKq7Pz2LmN9vB4')).toBe(true);
     expect(validServerKey('short')).toBe(false);
-    expect(modeOf(SANDBOX_KEY)).toBe('sandbox');
-    expect(modeOf('Mid-server-abcdefghijklmnop')).toBe('production');
+    expect(modeOf(SANDBOX_KEY, '')).toBe('sandbox');
+    expect(modeOf('Mid-server-abcdefghijklmnop', '')).toBe('production');
+    expect(modeOf('Mid-server-abcdefghijklmnop', 'sandbox')).toBe('sandbox');
+    expect(modeOf(SANDBOX_KEY, 'production')).toBe('production');
   });
 
   it('flags a signature key saved as the server key', async () => {
