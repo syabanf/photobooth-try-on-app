@@ -19,7 +19,7 @@ import { renderPreset, type Placed } from '../presets';
 import { el, money, qrCanvas } from './kit';
 import { dueForReload } from './display-guard';
 import { qrClock, qrExact } from './pages/pos';
-import { faceBitmaps, fillTemplates, type Render } from './preset-render';
+import { faceBitmaps, fillTemplates, finishWithAi, type Render } from './preset-render';
 
 type Step = 'welcome' | 'ticket' | 'wall' | 'areas' | 'pay' | 'making' | 'done';
 
@@ -128,6 +128,8 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement, came
   let stopWatching: (() => void) | null = null;
   let printed = 0;
   let printing = 0;
+  /** True while OpenAI redraws the paid photos, before the first one prints. */
+  let redrawing = false;
   let softcopy: string | null = null;
 
   // The booths run without payments for now, so every print is free and the Bayar step never shows.
@@ -678,11 +680,15 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement, came
     const renders = chosen();
     printed = 0;
     printing = renders.length;
+    redrawing = true;
     go('making');
+    for (const render of renders) areas[areas.indexOf(render)] = await finishWithAi(render);
+    redrawing = false;
+    draw();
     const number = orderId ? ops.order(orderId).number : '';
     let problem = '';
     const files = [];
-    for (const render of renders) {
+    for (const render of chosen()) {
       const image = await canvasToBlob(render.canvas, 'image/jpeg', 0.92);
       files.push({ id: render.preset.id, kind: 'preset' as const, blob: image });
       // The device's gallery keeps a copy, so staff can reprint or share it later.
@@ -719,8 +725,8 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement, came
     const text = el('div', 'kiosk-done-text');
     if (!working) text.append(mascot('/we/mounty-backpack.png', 'kiosk-mascot--done'));
     text.append(
-      el('p', 'kiosk-kicker', working ? 'Sedang mencetak' : 'Selesai'),
-      el('h2', 'kiosk-big-title', working ? `Yeay! ${count} foto kalian lagi dicetak.` : `${count} foto kalian sudah jadi!`),
+      el('p', 'kiosk-kicker', redrawing ? 'AI sedang bekerja' : working ? 'Sedang mencetak' : 'Selesai'),
+      el('h2', 'kiosk-big-title', redrawing ? 'Sebentar ya, AI lagi menempatkan kalian di foto.' : working ? `Yeay! ${count} foto kalian lagi dicetak.` : `${count} foto kalian sudah jadi!`),
       meter,
     );
     const problem = banner();

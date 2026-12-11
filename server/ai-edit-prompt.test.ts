@@ -24,6 +24,14 @@ describe('editPrompt', () => {
     expect(prompt).not.toMatch('Take only the faces');
   });
 
+  it('redraws a Preset AI draft around its faces and leaves the design alone', () => {
+    const prompt = editPrompt({ mode: 'preset', background: '', note: 'golden hour', withReference: false });
+    expect(prompt).toMatch('faces of real people were cut out and pasted');
+    expect(prompt).toMatch('every word of text, logo');
+    expect(prompt).toMatch('standing naturally');
+    expect(prompt).toMatch('Extra request: golden hour.');
+  });
+
   it('keeps Makkah as its own face-only edit', () => {
     expect(editPrompt({ mode: 'makkah', background: '', note: '', withReference: false })).toMatch('ihram');
   });

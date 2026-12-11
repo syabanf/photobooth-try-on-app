@@ -51,8 +51,11 @@ export async function aiEditEnabled(): Promise<boolean> {
   }
 }
 
+/** Redraws a Preset AI template the booth filled with pasted faces, so the guests stand in it. */
+export const redrawPreset = (draft: HTMLCanvasElement, prompt: string): Promise<HTMLCanvasElement> => editShot(draft, 'preset', {}, prompt);
+
 /** Sends one shot to the booth server and returns the edit, drawn back at the shot's own size. */
-async function editShot(shot: HTMLCanvasElement, mode: Mode | 'makkah', place: Place, note: string): Promise<HTMLCanvasElement> {
+async function editShot(shot: HTMLCanvasElement, mode: Mode | 'makkah' | 'preset', place: Place, note: string): Promise<HTMLCanvasElement> {
   const response = await fetch('/api/ai/edit', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

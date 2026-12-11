@@ -1,6 +1,7 @@
 // Fills AI preset templates with chosen faces. The booth's preset panel and the self-service kiosk
 // both draw from here, so a template looks the same wherever the customer picks it.
 
+import { redrawPreset } from '../../ai-edit';
 import { canvasToBlob } from '../../render/overlay';
 import { blobUrl } from '../blobs';
 import type { FaceRecord, Preset } from '../model';
@@ -14,6 +15,20 @@ export interface Render {
 }
 
 const imageOf = (blobId: string) => blobUrl(blobId).then((url) => fetch(url)).then((response) => response.blob()).then((blob) => createImageBitmap(blob));
+
+/**
+ * The paid template, redrawn by OpenAI so the guests stand in it instead of being pasted on. Without a
+ * key, or when OpenAI fails, the guest keeps the pasted version: they already paid for a print.
+ */
+export async function finishWithAi(render: Render): Promise<Render> {
+  try {
+    const canvas = await redrawPreset(render.canvas, render.preset.prompt);
+    return { ...render, canvas, url: URL.createObjectURL(await canvasToBlob(canvas, 'image/jpeg', 0.92)) };
+  } catch (error) {
+    console.warn(`AI redraw of ${render.preset.name} skipped`, (error as Error).message);
+    return render;
+  }
+}
 
 /** Decoded faces, cached by id for as long as the screen lives. */
 export function faceBitmaps(): (face: FaceRecord) => Promise<ImageBitmap> {

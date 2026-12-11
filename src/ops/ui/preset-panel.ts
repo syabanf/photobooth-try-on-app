@@ -14,7 +14,8 @@ import { PRESET_SIZE, suggestPreset } from '../presets';
 import { act, actionButton, badge, el, money, notice, qrCanvas } from './kit';
 import { nameButton } from './face-tag';
 import { qrClock, qrExact } from './pages/pos';
-import { faceBitmaps, fillTemplates, presetTemplates, type Render } from './preset-render';
+import { waitScreen } from '../../dialogs';
+import { faceBitmaps, fillTemplates, finishWithAi, presetTemplates, type Render } from './preset-render';
 
 export interface PresetHooks {
   /** A 4:5 headshot of whoever faces the camera; throws when no face is found. */
@@ -331,22 +332,25 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
       orderId = created.id;
       return created;
     };
-    const settle = () => {
+    const settle = async () => {
+      if (paid) return;
       unsubscribe?.();
       unsubscribe = null;
       paid = true;
+      const wait = waitScreen('Silakan tunggu', 'AI sedang menempatkan kalian di foto. Sekitar 20 sampai 60 detik.', 40_000);
+      chosen = await finishWithAi(chosen!).finally(() => wait.close());
       go('result');
     };
     const next = total === 0
       ? act('Lanjut', 'btn btn-primary btn-block', async () => {
         await order();
-        settle();
+        await settle();
       })
       : !methodAllowed(ops.payments, 'qris', 'booth')
         ? el('p', 'callout', 'Bayar di kasir, lalu ketik kode dari struk di sini.')
         : act(qr ? 'Menunggu pembayaran…' : `Bayar ${money(total)} dengan QRIS`, 'btn btn-primary btn-block', async () => {
           if (qr) return;
-          if ((await order()).status === 'paid') return settle();
+          if ((await order()).status === 'paid') return void (await settle());
           const payment = await ops.chargeQris(orderId!);
           qr = payment.qrString ?? '';
           reference = payment.reference;
@@ -355,7 +359,7 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
           unsubscribe = ops.store.subscribe(() => {
             if (orderId && amountDue(ops.order(orderId)) === 0 && step === 'pay') {
               notice('Lunas. Siap dicetak.', 'ok');
-              settle();
+              void settle();
             }
           });
           draw();

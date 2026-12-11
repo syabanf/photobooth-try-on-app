@@ -39,9 +39,21 @@ const MAKKAH = [
   'Correct the exposure and white balance so faces are bright and skin tones look natural. Photorealistic, like a real photo taken during umrah.',
 ].join(' ');
 
+/**
+ * A Preset AI template: the booth already pasted each guest's face into the design, so the model gets
+ * a draft and draws the bodies, pose and light around those faces, leaving the design itself alone.
+ */
+const PRESET = [
+  'The first image is a rough draft of a designed photo: the faces of real people were cut out and pasted into it. Redraw it as one real photograph.',
+  'Keep every face: same identity, skin tone, facial features and hairstyle, and keep the same number of people in the same order from left to right. Throw away the pasted look: the hard cut edges, the floating heads and any body that does not fit.',
+  'Keep the design exactly as it is: the place or background, every word of text, logo, date, border and frame artwork, in the same position, size and colour. Change only the people.',
+].join(' ');
+
 /** The instruction sent to the model, built here so the browser only picks options. */
 export function editPrompt({ mode, background, note, withReference }) {
   if (mode === 'makkah') return note ? `${MAKKAH} Extra request: ${note}.` : MAKKAH;
+  if (mode === 'preset')
+    return [PRESET, STAND, RELIGHT, LIGHT, note && `Extra request: ${note}.`, 'Photorealistic, like a real photo taken in that place.'].filter(Boolean).join(' ');
   if (mode === 'retouch') return [LIGHT, RETOUCH, 'Leave the background as it is.', note && `Extra request: ${note}.`, KEEP].filter(Boolean).join(' ');
   const place = withReference
     ? 'The place is the one shown in the second image: use it as the whole scene, with its scenery, light and colours. Leave out any people in the second image.'
@@ -104,12 +116,12 @@ async function edit(req, res, { apiKey: key, model, quality }) {
   } catch {
     return reply(res, 400, { error: 'Foto terlalu besar atau rusak.' });
   }
-  const mode = ['background', 'retouch', 'both', 'makkah'].includes(input.mode) ? input.mode : 'both';
+  const mode = ['background', 'retouch', 'both', 'makkah', 'preset'].includes(input.mode) ? input.mode : 'both';
   const dataUrl = (value) => /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(value || ''));
   const match = dataUrl(input.image);
   if (!match) return reply(res, 400, { error: 'Kirim foto sebagai data URL JPEG, PNG atau WebP.' });
   // The venue photo the people go into, when staff picked one instead of describing a place.
-  const reference = mode !== 'retouch' && mode !== 'makkah' ? dataUrl(input.reference) : null;
+  const reference = mode === 'background' || mode === 'both' ? dataUrl(input.reference) : null;
   const file = ([, type, b64], name) => [new Blob([Buffer.from(b64, 'base64')], { type: `image/${type}` }), `${name}.${type === 'jpeg' ? 'jpg' : type}`];
   const text = (value, max) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -117,7 +129,7 @@ async function edit(req, res, { apiKey: key, model, quality }) {
   form.append('model', model);
   form.append('image[]', ...file(match, 'shot'));
   if (reference) form.append('image[]', ...file(reference, 'place'));
-  form.append('prompt', editPrompt({ mode, background: text(input.background, 300), note: text(input.note, 300), withReference: Boolean(reference) }));
+  form.append('prompt', editPrompt({ mode, background: text(input.background, 300), note: text(input.note, 600), withReference: Boolean(reference) }));
   form.append('size', sizeFor(Number(input.width) || 1, Number(input.height) || 1));
   form.append('quality', quality);
   form.append('output_format', 'jpeg');
