@@ -9274,15 +9274,6 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   border-radius: var(--radius-thumb);
 }
 
-#stageView[data-step='frame'] .stage-card,
-#stageView[data-step='output'] .stage-card {
-  background: var(--surface);
-}
-
-#stageView[data-step='output'] .stage-result {
-  background: var(--surface);
-}
-
 .booth-frames {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -9385,4 +9376,35 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 
 .booth-extra .btn {
   flex: 1 1 40%;
+}
+
+/* The mascot sheet on the kiosk: sky and trees behind whatever fills the camera side (QRIS, the
+   paid check, the shots, the frame preview, the result), the rainbow under the header and the
+   camera, and Mounty waving on the welcome panel. */
+.shell[data-view='photobooth'] :is(.booth-stage, #stageView[data-step='frame'] .sheet-float, #stageView[data-step='output'] .stage-result) {
+  background:
+    url('/we/sky.png') right calc(32 * var(--k)) top calc(24 * var(--k)) / min(40%, calc(420 * var(--k))) auto no-repeat,
+    url('/we/trees.png') left -40px bottom -10px / min(30%, calc(340 * var(--k))) auto no-repeat,
+    url('/we/trees.png') right -60px bottom -10px / min(26%, calc(300 * var(--k))) auto no-repeat,
+    #eaf6fc;
+}
+
+#stageView[data-step='frame'] .stage-card,
+#stageView[data-step='output'] .stage-card {
+  background: #eaf6fc;
+}
+
+.shell.booth-customer-mode .topbar {
+  border-bottom: 0;
+  background: var(--we-rainbow) left bottom / 100% 4px no-repeat, var(--card);
+}
+
+.booth-mascot {
+  width: min(calc(300 * var(--k)), 70%);
+  margin-top: auto;
+  padding-top: calc(16 * var(--k));
+}
+
+.booth-body [data-panel='welcome']:not([hidden]) {
+  flex: 1;
 }
