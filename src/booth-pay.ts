@@ -1,6 +1,6 @@
-// The photobooth's first step at the site root: the guest picks Cetak (a print from the booth
-// printer plus the download QR) or Digital saja (the QR alone) and pays by QRIS before picking a
-// layout. The page runs with no sign-in, so it sells the way the kiosk does: the booth server lets
+// Ringkasan and Bayar at the site root: the guest picks Cetak (a print from the booth printer plus
+// the download QR) or Digital saja (the QR alone), then pays by QRIS with the code shown large
+// where the camera was. The page runs with no sign-in, so it sells the way the kiosk does: the booth server lets
 // it create booth orders and checks every price against its own catalog.
 
 import type { AccountBackend } from './account/backend';
@@ -39,12 +39,19 @@ export function blockedPaywall(message: string): Paywall {
   return {
     mount(host) {
       host.replaceChildren(el('p', 'callout', message));
-      return () => {};
+      return { stop: () => {}, back: () => false, pending: () => false };
     },
   };
 }
 
-/** One photo strip session at this booth, paid by QRIS before the guest reaches the layouts. */
+/** The QRIS code where the camera was, with what to do under it. */
+function stageQr(code: string): HTMLElement {
+  const box = el('div', 'booth-stage-qr');
+  box.append(qrCanvas(code, 520), el('strong', '', 'Scan QRIS untuk membayar'), el('span', '', 'Selesaikan pembayaran di aplikasi m-banking atau e-wallet kamu.'));
+  return box;
+}
+
+/** One photo session at this booth, paid by QRIS before the guest reaches the layouts. */
 export function qrisPaywall(ops: Ops, boothId: string): Paywall {
   if (!ops.sites.points.some((point) => point.id === boothId && point.active)) return blockedPaywall('Booth perangkat ini tidak aktif. Aktifkan lagi di /admin, menu Booth.');
   const printPrice = () => ops.state.printPrices.find((entry) => entry.size === GUEST_PRINT)?.price ?? 0;
@@ -57,12 +64,15 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
   /** Why Cetak is shut, in words staff can act on. */
   const printBlocked = () => (printer() ? 'Printer belum tersambung ke komputer booth' : 'Printer sedang tidak siap');
   return {
-    mount(host, paid) {
+    mount(host, view) {
       let print = canPrint();
       let orderId: string | null = null;
       let reference = '';
       let qr = '';
+      /** The QR is open, but the guest stepped back to Ringkasan. */
+      let summary = true;
       let error = '';
+      let note = '';
       let stop: (() => void) | null = null;
 
       const order = async () => {
@@ -82,7 +92,7 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
       };
 
       const pay = async () => {
-        if (qr) return;
+        if (qr) return show(false);
         try {
           const payment = await ops.chargeQris((await order()).id);
           qr = payment.qrString ?? '';
@@ -91,14 +101,25 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
           stop = ops.store.subscribe(() => {
             if (orderId && amountDue(ops.order(orderId)) === 0) {
               stop?.();
-              paid({ print, orderId });
+              qr = '';
+              view.paid({ print, orderId }, true);
             }
           });
+          show(false);
         } catch (e) {
           error = (e as Error).message;
+          draw();
         }
-        draw();
       };
+
+      /** Ringkasan, or Bayar with the code on the camera side. */
+      function show(onSummary: boolean): void {
+        summary = onSummary;
+        note = '';
+        view.phase(summary ? 'summary' : 'pay');
+        view.stage(summary || !qr ? null : stageQr(qr));
+        draw();
+      }
 
       /** Cetak or Digital saja, with what each costs; fixed once the order exists. */
       function choices(session: number): HTMLElement {
@@ -118,7 +139,7 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
           return button;
         };
         row.append(
-          option(true, 'Cetak', canPrint() ? `Foto ${GUEST_PRINT} dari printer, plus QR unduh` : printBlocked(), session + printPrice()),
+          option(true, 'Cetak + digital', canPrint() ? `Foto ${GUEST_PRINT} dari printer, plus QR unduh` : printBlocked(), session + printPrice()),
           option(false, 'Digital saja', 'Scan QR untuk unduh foto', session),
         );
         return row;
@@ -128,63 +149,81 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
         if (print && !canPrint() && !orderId) print = false;
         const { price: session, event } = ops.modePrice(boothId, 'strip');
         const due = session + (print ? printPrice() : 0);
-        const parts: HTMLElement[] = [choices(session)];
-        if (due === 0) {
-          // A free event voucher, or no price set: the guest still passes through Bayar.
-          const go = el('button', 'btn btn-primary btn-block', 'Lanjut');
-          go.type = 'button';
-          go.append(icon('chevron'));
-          go.addEventListener('click', () => paid({ print, orderId: null }));
-          host.replaceChildren(...parts, iconLine('sparkles', event ? `Gratis · ${event.code}` : 'Gratis · harga belum diatur', 'strong'), go);
-          return;
-        }
+        const amount = orderId ? amountDue(ops.order(orderId)) : due;
         const total = el('p', 'booth-pay-total');
-        total.append(iconLine('aperture', print ? `Satu sesi + cetak ${GUEST_PRINT}` : 'Satu sesi, digital'), el('strong', '', money(orderId ? amountDue(ops.order(orderId)) : due)));
-        parts.push(total);
-        if (error) parts.push(el('p', 'callout', error));
-        if (!methodAllowed(ops.payments, 'qris', 'booth')) {
-          parts.push(el('p', 'callout', 'QRIS belum aktif di booth ini. Minta bantuan petugas.'));
-        } else if (!qr) {
-          const button = el('button', 'btn btn-primary btn-block');
-          button.type = 'button';
-          button.append(icon('qr'), document.createTextNode(`Bayar ${money(due)}`));
-          button.addEventListener('click', () => {
-            button.disabled = true;
-            void pay();
-          });
-          parts.push(button);
-        } else {
-          const box = el('div', 'booth-qr');
-          const text = el('div', 'booth-qr-text');
-          text.append(iconLine('qr', 'Scan untuk bayar', 'strong'), iconLine('phone', 'm-banking atau e-wallet'));
-          box.append(qrCanvas(qr, 168), text);
-          parts.push(box);
+        total.append(el('span', '', 'Total pembayaran'), el('strong', '', amount === 0 ? 'Gratis' : money(amount)));
+        if (!summary && qr) {
+          const parts: HTMLElement[] = [total];
           const payment = ops.order(orderId!).payments.find((entry) => entry.reference === reference);
           if (payment) {
-            const exact = qrExact(ops, payment, { bahasa: true });
-            if (exact) parts.push(exact);
             parts.push(qrClock(ops, orderId!, payment.id, (status) => {
               if (status === 'paid') return;
               stop?.();
               qr = '';
-              error = status === 'expired' ? 'QR habis. Ketuk Bayar lagi.' : 'QR batal. Ketuk Bayar lagi.';
-              draw();
-            }, (time) => `Berlaku ${time}`));
+              error = status === 'expired' ? 'QR habis. Ketuk Lanjut Pembayaran untuk QR baru.' : 'QR batal. Ketuk Lanjut Pembayaran untuk QR baru.';
+              show(true);
+            }, (time) => `Selesaikan dalam ${time}`));
+            const exact = qrExact(ops, payment, { bahasa: true });
+            if (exact) parts.push(exact);
           }
           const testUrl = ops.gateway.testUrl?.(reference);
-          if (testUrl) parts.push(el('p', 'card-desc booth-pay-test', `Sandbox: tempel ${testUrl} di simulator.sandbox.midtrans.com, menu QRIS.`));
+          if (testUrl) parts.push(el('p', 'booth-hint booth-pay-test', `Sandbox: tempel ${testUrl} di simulator.sandbox.midtrans.com, menu QRIS.`));
           if (ops.gateway.simulated) {
             const simulate = el('button', 'btn btn-ghost btn-block', 'Simulasi bayar (uji coba)');
             simulate.type = 'button';
             simulate.addEventListener('click', () => ops.gateway.simulatePaid!(reference));
             parts.push(simulate);
           }
+          host.replaceChildren(...parts);
+          return;
+        }
+        const service = el('p', 'booth-pay-service');
+        service.append(iconLine('camera', 'Photobooth Biasa', 'strong'), el('span', '', `${GUEST_PRINT}, 1 sesi`));
+        const parts: HTMLElement[] = [service, choices(session), total];
+        if (error) parts.push(el('p', 'callout', error));
+        if (note) parts.push(el('p', 'callout', note));
+        if (due === 0) {
+          // A free event voucher, or no price set: the guest still passes through Ringkasan.
+          parts.push(iconLine('sparkles', event ? `Gratis · ${event.code}` : 'Gratis · harga belum diatur', 'strong'));
+          parts.push(primary('Lanjut', () => view.paid({ print, orderId: null }, false)));
+        } else if (!methodAllowed(ops.payments, 'qris', 'booth')) {
+          parts.push(el('p', 'callout', 'QRIS belum aktif di booth ini. Minta bantuan petugas.'));
+        } else {
+          parts.push(primary(qr ? 'Lihat QR lagi' : 'Lanjut Pembayaran', (button) => {
+            button.disabled = true;
+            void pay();
+          }));
         }
         host.replaceChildren(...parts);
       }
 
+      function primary(label: string, run: (button: HTMLButtonElement) => void): HTMLButtonElement {
+        const button = el('button', 'btn btn-primary btn-block booth-primary');
+        button.type = 'button';
+        button.append(el('span', '', label), icon('chevron'));
+        button.addEventListener('click', () => run(button));
+        return button;
+      }
+
       draw();
-      return () => stop?.();
+      return {
+        stop: () => {
+          stop?.();
+          view.stage(null);
+        },
+        back() {
+          if (!summary) {
+            show(true);
+            return true;
+          }
+          if (!qr) return false;
+          // The guest may have scanned it already; leaving now could lose a paid session.
+          note = 'QR masih berlaku. Selesaikan pembayaran, atau tunggu sampai waktunya habis.';
+          draw();
+          return true;
+        },
+        pending: () => !!qr,
+      };
     },
   };
 }

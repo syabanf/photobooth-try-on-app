@@ -27,7 +27,7 @@ export interface PresetLook {
 
 type Face = HTMLCanvasElement | ImageBitmap | HTMLImageElement;
 
-const FONT = '"DM Sans", system-ui, sans-serif';
+const FONT = '"Poppins", system-ui, sans-serif';
 
 /** Draws a face so it covers the box, cropped from the middle. */
 function cover(ctx: CanvasRenderingContext2D, face: Face, x: number, y: number, width: number, height: number): void {
@@ -102,7 +102,7 @@ export interface Placed {
 export async function renderPreset(preset: Preset, faces: readonly Face[], look: PresetLook, people: readonly Placed[] = []): Promise<HTMLCanvasElement> {
   const standing = preset.layout === 'scene' ? people : [];
   if (faces.length === 0 && standing.length === 0) throw new Error('Pilih minimal satu wajah.');
-  await document.fonts.load(`800 40px "DM Sans"`).catch(() => undefined);
+  await document.fonts.load(`800 40px "Poppins"`).catch(() => undefined);
   const { width, height } = PRESET_SIZE;
   const canvas = document.createElement('canvas');
   canvas.width = width;

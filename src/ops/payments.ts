@@ -6,7 +6,7 @@ import { PAYMENT_METHODS, type Channel, type Order, type Payment, type PaymentMe
 export const GATEWAY_NAMES = { midtrans: 'Midtrans', xendit: 'Xendit', doku: 'DOKU', static: 'QRIS statis' } as const;
 
 export const DEFAULT_PAYMENTS: PaymentSettings = {
-  gateway: { provider: 'midtrans', mode: 'sandbox', merchantId: '', clientKey: '', qrExpiryMinutes: 15, staticQris: '', uniqueCode: 'collision', lockAmount: true },
+  gateway: { provider: 'midtrans', mode: 'sandbox', merchantId: '', clientKey: '', qrExpiryMinutes: 5, staticQris: '', uniqueCode: 'collision', lockAmount: true },
   methods: {
     cash: { enabled: true, cashier: true, booth: false, feePercent: 0 },
     qris: { enabled: true, cashier: true, booth: true, feePercent: 0.7 },

@@ -72,6 +72,8 @@ const state = {
   /** Nothing shows until sign-in or the photobooth device opens its first page. */
   view: 'dashboard' as View,
   previewBusy: false,
+  /** The frame screen's preview already shows the current frame and caption. */
+  previewFramed: false,
   booth: {
     running: false,
     cancelled: false,
@@ -172,6 +174,11 @@ async function offerDownload(blob: Blob, kind: 'photobooth' | 'ai', aiPlace = ''
 
 const booth = mountBoothPanel({
   onStart: () => void startPhotobooth(),
+  onFinish: finishRun,
+  onDone() {
+    paidPrint = null;
+    lastRun = null;
+  },
   onAiEdit() {
     const run = lastRun;
     if (!run) return;
@@ -327,18 +334,26 @@ function currentFrame(): HTMLCanvasElement {
   return captureFrame(video, overlay.canvas);
 }
 
-/** Redraws the sheet preview from the live camera: what Start would print right now. */
+/**
+ * Redraws the sheet preview: from the live camera while the guest picks a layout and the timer, and
+ * from the run's own shots while they pick a frame.
+ */
 async function refreshPreview(): Promise<void> {
   if (state.view !== 'photobooth' || state.booth.running || state.previewBusy) return;
-  if (!state.cameraLive || video.videoWidth === 0) {
+  const step = booth.step();
+  const framing = step === 'frame' && lastRun;
+  if (!framing && (step !== 'layout' && step !== 'ready' || !state.cameraLive || video.videoWidth === 0)) {
     booth.showPreview(null);
     return;
   }
+  // The frame screen redraws only when a setting changes, not on the live beat.
+  if (step === 'frame' && state.previewFramed) return;
   state.previewBusy = true;
   try {
     const settings = booth.settings();
-    const shot = currentFrame();
-    const shots = Array.from({ length: shotsFor(settings.layout) }, () => shot);
+    const shot = framing ? null : currentFrame();
+    const shots = framing ? lastRun!.shots : Array.from({ length: shotsFor(settings.layout) }, () => shot!);
+    state.previewFramed = !!framing;
     const sheet = await composeBooth(shots, settings.layout, settings.frame, settings.caption, new Date());
     if (state.view === 'photobooth' && !state.booth.running) booth.showPreview(sheet);
   } finally {
@@ -350,6 +365,7 @@ let previewTimer = 0;
 /** Redraws shortly after a setting changes, so typing a caption does not queue a redraw per key. */
 function schedulePreview(): void {
   clearTimeout(previewTimer);
+  state.previewFramed = false;
   previewTimer = window.setTimeout(() => void refreshPreview(), 120);
 }
 
@@ -359,15 +375,11 @@ async function startPhotobooth(): Promise<void> {
     setStatus('Nyalakan kamera dulu.', 'warn');
     return;
   }
-  if (!booth.ready()) {
-    setStatus('Bayar dulu dengan QRIS untuk memulai photobooth.', 'warn');
+  if (!booth.canStart()) {
+    setStatus('Bayar dulu dengan QRIS, lalu buka Siap Foto.', 'warn');
     return;
   }
   const settings = booth.settings();
-  // Read before the result screen, which spends the payment. A new run drops the last one's print.
-  const receipt = booth.receipt();
-  paidPrint = null;
-  booth.setPrint('hidden');
   const total = shotsFor(settings.layout);
   state.booth.running = true;
   state.booth.cancelled = false;
@@ -387,19 +399,9 @@ async function startPhotobooth(): Promise<void> {
       setStatus('Photobooth dibatalkan.', 'info');
       return;
     }
-    const date = new Date();
-    lastRun = { shots, settings, date, background: NO_BACKGROUND.id };
-    const sheet = await composeBooth(shots, settings.layout, settings.frame, settings.caption, date);
-    const blob = await canvasToBlob(sheet);
-    await saveShot(blob, 'photobooth', devicePoint(), settings.layout, null, { background: lastRun.background });
-    booth.setResult(blob);
-    void offerDownload(blob, 'photobooth');
-    await gallery.refresh();
-    setStatus('Lembar foto tersimpan di galeri.', 'ok');
-    if (receipt?.print) {
-      paidPrint = { receipt, layout: settings.layout };
-      booth.setPrint('ready');
-    }
+    lastRun = { shots, settings, date: new Date(), background: NO_BACKGROUND.id };
+    booth.setShots(shots);
+    setStatus('Fotomu sudah siap. Pilih frame atau ulangi.', 'ok');
   } catch (e) {
     console.error(e);
     setStatus('Photobooth gagal.', 'error');
@@ -408,6 +410,33 @@ async function startPhotobooth(): Promise<void> {
     state.booth.armed = false;
     booth.setRunning(false);
     booth.hideHud();
+  }
+}
+
+/**
+ * The guest picked a frame: compose the sheet from the run's shots, save it, show the download QR,
+ * and print it straight away when the receipt includes a print.
+ */
+async function finishRun(): Promise<void> {
+  const run = lastRun;
+  if (!run) return;
+  const { frame, caption } = booth.settings();
+  const receipt = booth.receipt();
+  try {
+    const sheet = await composeBooth(run.shots, run.settings.layout, frame, caption, run.date);
+    const blob = await canvasToBlob(sheet);
+    await saveShot(blob, 'photobooth', devicePoint(), run.settings.layout, null, { background: run.background });
+    booth.setPrint(receipt?.print ? 'printing' : 'hidden');
+    booth.setResult(blob);
+    void offerDownload(blob, 'photobooth');
+    void gallery.refresh();
+    if (receipt?.print) {
+      paidPrint = { receipt, layout: run.settings.layout };
+      await printForGuest(blob);
+    } else setStatus('Lembar foto tersimpan di galeri.', 'ok');
+  } catch (e) {
+    console.error(e);
+    setStatus('Lembar foto gagal disusun. Coba ketuk lagi.', 'error');
   }
 }
 

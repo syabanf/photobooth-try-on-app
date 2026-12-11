@@ -85,7 +85,7 @@ export interface BoothFrame {
 export const FRAMES: readonly BoothFrame[] = [
   { id: 'paper', label: 'Kertas', paper: '--card', ink: '--ink' },
   { id: 'ink', label: 'Gelap', paper: '--ink', ink: '--on-ink' },
-  { id: 'accent', label: 'Koral', paper: '--accent', ink: '--on-ink' },
+  { id: 'accent', label: 'Biru', paper: '--primary', ink: '--on-ink' },
   { id: 'canvas', label: 'Kanvas', paper: '--surface', ink: '--ink' },
 ];
 
@@ -120,7 +120,7 @@ export async function composeBooth(
     ctx.restore();
   }
 
-  await document.fonts.load('700 40px "DM Sans"').catch(() => undefined);
+  await document.fonts.load('700 40px "Poppins"').catch(() => undefined);
   const title = caption.trim() || 'Dusun Bambu';
   const day = date.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
   for (const slot of sheet.captions) drawCaption(ctx, slot, title, day, ink, frame.paper === '--accent' ? ink : token('--accent'));
@@ -134,10 +134,10 @@ function drawCaption(ctx: CanvasRenderingContext2D, slot: CaptionSlot, title: st
   let size = Math.min(72, slot.h / (lines === 2 ? 2.2 : 1.6));
   ctx.textBaseline = 'middle';
   if (slot.show !== 'date') {
-    ctx.font = `700 ${size}px "DM Sans", system-ui, sans-serif`;
+    ctx.font = `700 ${size}px "Poppins", system-ui, sans-serif`;
     while (size > 14 && ctx.measureText(`${title}.`).width > slot.w * 0.9) {
       size -= 2;
-      ctx.font = `700 ${size}px "DM Sans", system-ui, sans-serif`;
+      ctx.font = `700 ${size}px "Poppins", system-ui, sans-serif`;
     }
     const y = slot.show === 'both' ? slot.y + slot.h / 2 - size * 0.45 : slot.y + slot.h / 2;
     const titleWidth = ctx.measureText(title).width;
@@ -151,7 +151,7 @@ function drawCaption(ctx: CanvasRenderingContext2D, slot: CaptionSlot, title: st
   }
   if (slot.show !== 'title') {
     const small = Math.max(14, Math.round((slot.show === 'date' ? Math.min(48, slot.h / 2.4) : size * 0.5)));
-    ctx.font = `500 ${small}px "DM Sans", system-ui, sans-serif`;
+    ctx.font = `500 ${small}px "Poppins", system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.globalAlpha = 0.6;
     ctx.fillStyle = ink;

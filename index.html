@@ -9,7 +9,7 @@
     <link rel="icon" href="/we/icon.png" type="image/png" />
     <link rel="apple-touch-icon" href="/we/icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="preload" href="/src/assets/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/src/assets/fonts/poppins-600-latin.woff2" as="font" type="font/woff2" crossorigin />
     <meta name="mobile-web-app-capable" content="yes" />
   </head>
   <body>
@@ -148,12 +148,12 @@
                 <video id="cam" autoplay muted playsinline></video>
                 <canvas id="overlay"></canvas>
               </div>
-              <div id="boothHud" class="booth-hud" hidden>
-                <span id="boothShotLabel" class="hud-badge"></span>
-                <span id="boothDots" class="hud-dots"></span>
-              </div>
+              <!-- The counter over the camera: "1/4", white, top right. -->
+              <span id="boothCounter" class="booth-counter" hidden></span>
               <div id="boothCountdown" class="booth-countdown" hidden></div>
               <div id="boothFlash" class="booth-flash" aria-hidden="true"></div>
+              <!-- What takes the camera's place: the QRIS code, the payment check, or the shots to review. -->
+              <div id="boothStage" class="booth-stage" hidden></div>
               <p id="handHint" class="hand-hint" hidden>
                 <span>☝️ Gerakkan</span><span>🤏 Jepit untuk klik</span><span>✌️ Tahan untuk memotret</span>
               </p>
@@ -169,67 +169,67 @@
               <div id="gatePanel" class="panel-stack" hidden></div>
               <div id="boothPanel" class="panel-stack" hidden>
                 <section class="card booth-flow">
-                  <header class="card-head">
-                    <div>
-                      <p id="boothStepCount" class="kicker fun-step"></p>
-                      <h2 id="boothTitle" class="card-title fun-title">Photobooth</h2>
-                      <p id="boothStepHint" class="card-desc"></p>
-                    </div>
+                  <header class="booth-head">
+                    <span id="boothIcon" class="booth-icon" aria-hidden="true"></span>
+                    <h2 id="boothTitle" class="booth-title">Photobooth</h2>
+                    <p id="boothStepHint" class="booth-hint"></p>
                   </header>
-                  <div class="card-body">
-                    <nav id="boothSteps" class="stepper" aria-label="Langkah photobooth">
-                      <button type="button" class="step" data-step="0" hidden><span class="step-num"><i data-icon="qr"></i></span><span class="step-label">Bayar</span></button>
-                      <button type="button" class="step" data-step="1"><span class="step-num"><i data-icon="grid"></i></span><span class="step-label">Gaya</span></button>
-                      <button type="button" class="step" data-step="2"><span class="step-num"><i data-icon="printer"></i></span><span class="step-label">Cetak</span></button>
-                    </nav>
 
-                    <div class="step-panel" data-panel="0" hidden>
+                  <div class="booth-body">
+                    <div class="step-panel" data-panel="welcome" hidden>
+                      <div id="boothServices" class="booth-services"></div>
+                    </div>
+
+                    <div class="step-panel" data-panel="pay" hidden>
                       <div id="boothPay" class="booth-pay" aria-live="polite"></div>
                     </div>
 
-                    <div class="step-panel" data-panel="1">
+                    <div class="step-panel" data-panel="paid" hidden></div>
+
+                    <div class="step-panel" data-panel="layout" hidden>
                       <div id="boothLayouts" class="layout-groups"></div>
                     </div>
 
-                    <div class="step-panel" data-panel="2" hidden>
-                      <div class="field">
-                        <p class="kicker kicker-icon"><i data-icon="frame"></i>Bingkai · <span id="boothFrameName" class="kicker-value">Kertas</span></p>
-                        <div id="boothFrames" class="swatches"></div>
-                      </div>
+                    <div class="step-panel" data-panel="ready" hidden>
                       <div class="field">
                         <p class="kicker kicker-icon"><i data-icon="clock"></i>Timer</p>
                         <div id="boothTimers" class="pill-tabs pill-tabs--full">
-                          <button type="button" class="pill-tab is-active" data-seconds="3">3s</button>
-                          <button type="button" class="pill-tab" data-seconds="5">5s</button>
-                          <button type="button" class="pill-tab" data-seconds="10">10s</button>
+                          <button type="button" class="pill-tab" data-seconds="3">3 detik</button>
+                          <button type="button" class="pill-tab is-active" data-seconds="5">5 detik</button>
+                          <button type="button" class="pill-tab" data-seconds="10">10 detik</button>
                         </div>
                       </div>
+                      <p id="boothMeta" class="tip booth-meta"></p>
+                    </div>
+
+                    <div class="step-panel" data-panel="review" hidden>
+                      <button id="boothRetake" type="button" class="btn btn-outline btn-block"><i data-icon="repeat"></i><span>Ulangi foto</span></button>
+                    </div>
+
+                    <div class="step-panel" data-panel="frame" hidden>
+                      <div id="boothFrames" class="booth-frames"></div>
                       <label class="field">
                         <span class="kicker kicker-icon"><i data-icon="edit"></i>Tulisan</span>
                         <input id="boothCaption" class="input" type="text" maxlength="32" value="Dusun Bambu" />
                       </label>
                     </div>
+
+                    <div class="step-panel" data-panel="output" hidden>
+                      <ul id="boothOutputs" class="booth-outputs"></ul>
+                      <div id="boothQr" class="booth-qr" aria-live="polite"></div>
+                      <div id="boothResultActions" class="booth-extra">
+                        <button id="boothPrint" type="button" class="btn btn-outline" hidden><i data-icon="printer"></i><span>Cetak ulang</span></button>
+                        <button id="boothShare" type="button" class="btn btn-outline"><i data-icon="share"></i>Bagikan</button>
+                        <button id="boothAiEdit" type="button" class="btn btn-outline" hidden><i data-icon="sparkles"></i>Edit AI</button>
+                        <button id="boothOpenGallery" type="button" class="btn btn-ghost staff-only"><i data-icon="images"></i>Galeri</button>
+                      </div>
+                    </div>
                   </div>
 
-                  <footer id="boothNav" class="card-foot">
-                    <button id="boothBack" type="button" class="btn btn-outline"><i data-icon="undo"></i>Kembali</button>
-                    <button id="boothNext" type="button" class="btn btn-secondary">Lanjut<i data-icon="chevron"></i></button>
-                    <button id="boothStart" type="button" class="btn btn-primary" hidden>
-                      <i data-icon="aperture"></i><span>Mulai</span>
-                    </button>
+                  <footer id="boothNav" class="booth-nav">
+                    <button id="boothNext" type="button" class="btn btn-primary booth-primary"><span>Lanjut</span><i data-icon="chevron"></i></button>
+                    <button id="boothBack" type="button" class="btn btn-outline booth-back"><i data-icon="undo"></i><span>Kembali</span></button>
                   </footer>
-                  <div class="step-panel" data-panel="result" hidden>
-                    <div id="boothQr" class="booth-qr" aria-live="polite"></div>
-                  </div>
-
-                  <footer id="boothResultActions" class="card-foot" hidden>
-                    <button id="boothPrint" type="button" class="btn btn-primary booth-print-btn" hidden><i data-icon="printer"></i><span>Cetak foto ini</span></button>
-                    <button id="boothOpenGallery" type="button" class="btn btn-ghost"><i data-icon="images"></i>Galeri</button>
-                    <button id="boothAgain" type="button" class="btn btn-outline"><i data-icon="repeat"></i>Foto lagi</button>
-                    <button id="boothAiEdit" type="button" class="btn btn-secondary" hidden><i data-icon="sparkles"></i>Edit AI</button>
-                    <button id="boothShare" type="button" class="btn btn-primary"><i data-icon="share"></i>Bagikan</button>
-                  </footer>
-                  <p id="boothMeta" class="tip booth-meta"></p>
                 </section>
               </div>
             </div>

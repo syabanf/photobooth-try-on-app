@@ -1,35 +1,94 @@
 /* House style: soft grey canvas, borderless white cards, one ink surface, one accent. */
 
-/* DM Sans (SIL OFL 1.1, see assets/fonts/OFL.txt), served from the booth so text keeps its face
-   offline. One variable file per script covers weights 300 to 800 and the optical size axis. */
+/* Poppins (SIL OFL 1.1, see assets/fonts/OFL.txt), the WE Photobooth spec's face, served from the
+   booth so text keeps it offline. Four weights; 700 also stands in for heavier ones. */
+
 @font-face {
-  font-family: 'DM Sans';
+  font-family: 'Poppins';
   font-style: normal;
-  font-weight: 300 800;
+  font-weight: 300 400;
   font-display: swap;
-  src: url('./assets/fonts/dm-sans-latin.woff2') format('woff2');
+  src: url('./assets/fonts/poppins-400-latin.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @font-face {
-  font-family: 'DM Sans';
+  font-family: 'Poppins';
   font-style: normal;
-  font-weight: 300 800;
+  font-weight: 300 400;
   font-display: swap;
-  src: url('./assets/fonts/dm-sans-latin-ext.woff2') format('woff2');
+  src: url('./assets/fonts/poppins-400-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('./assets/fonts/poppins-500-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('./assets/fonts/poppins-500-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./assets/fonts/poppins-600-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./assets/fonts/poppins-600-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 700 900;
+  font-display: swap;
+  src: url('./assets/fonts/poppins-700-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 700 900;
+  font-display: swap;
+  src: url('./assets/fonts/poppins-700-latin-ext.woff2') format('woff2');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
 :root {
-  --font-sans: 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-sans: 'Poppins', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
 
   /* project supplies */
-  /* WE Family Playground (Logo & Color Palette): navy leads buttons and links, dark green carries
-     the menu, sunny yellow marks the one thing to press on a guest screen, and the logo's red,
-     orange, green and sky blue play the supporting parts. */
+  /* WE Photobooth UI/UX Specification v1.1: navy for headings, icons and the staff console's
+     buttons; light blue for the main button on guest screens; light grey for Back; yellow for
+     warnings. The logo's red, orange, green and sky blue play the supporting parts. */
   --accent: #194e76;
   --accent-strong: #123a59;
   --accent-soft: #e2edf5;
+  /* The guest kiosk's main button. White text on it reads only at kiosk sizes (28px semibold). */
+  --primary: #39a9f5;
+  --primary-strong: #1f93e0;
+  --back: #eef0f2;
   --cream: #fce47e;
   --cream-soft: #fef6d3;
   /* The logo's yellow, for the main button on guest screens; dark text on it reads at 10:1. */
@@ -47,15 +106,15 @@
   --we-rainbow: linear-gradient(90deg, var(--we-red) 0 20%, var(--we-orange) 20% 40%, var(--we-yellow) 40% 60%, var(--we-green) 60% 80%, var(--we-sky) 80% 100%);
 
   /* neutral ladder */
-  --ink: #314635;
-  --ink-2: #3b5540;
-  --ink-3: #46634b;
+  --ink: #194e76;
+  --ink-2: #1f5b89;
+  --ink-3: #27699b;
   --on-ink: #ffffff;
-  --on-ink-muted: #b9cbbb;
-  --surface: #eef6fa;
-  --surface-2: #f5fafc;
+  --on-ink-muted: #bcd4e6;
+  --surface: #f7f9fb;
+  --surface-2: #eef0f2;
   --card: #ffffff;
-  --border: #dbe7ee;
+  --border: #dfe5ea;
   --silver: #c0c0c0;
   --chart-muted: #d4d3d6;
   /* 4.6:1 on the sky canvas, so small secondary text reads on a bright venue tablet. */
@@ -70,8 +129,9 @@
   --danger: #c2332e;
   --danger-soft: #fbe5e4;
 
-  --radius-card: 24px;
-  --radius-hero: 28px;
+  --radius-thumb: 8px;
+  --radius-card: 12px;
+  --radius-hero: 16px;
   --radius-pill: 9999px;
   --shadow-card: 0 1px 2px rgb(16 17 18 / 0.03), 0 8px 24px -12px rgb(16 17 18 / 0.12);
   --shadow-float: 0 12px 40px -12px rgb(16 17 18 / 0.25);
@@ -759,7 +819,6 @@ p {
   color: var(--on-ink);
 }
 
-
 /* ---------- stage ---------- */
 
 .stage-layout {
@@ -797,42 +856,6 @@ p {
   width: 100%;
   height: 100%;
   object-fit: contain;
-}
-
-.booth-hud {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.hud-badge {
-  padding: 6px 12px;
-  border-radius: var(--radius-pill);
-  background: rgb(16 17 18 / 0.6);
-  backdrop-filter: blur(6px);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.hud-dots {
-  display: flex;
-  gap: 6px;
-}
-
-.hud-dots > span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: rgb(255 255 255 / 0.35);
-}
-
-.hud-dots > span.is-done {
-  background: var(--accent);
 }
 
 .booth-countdown {
@@ -926,12 +949,6 @@ p {
 
 .card-foot > .btn {
   flex: 1;
-}
-
-.card-foot > .booth-print-btn {
-  flex-basis: 100%;
-  min-height: 56px;
-  font-size: 18px;
 }
 
 .field {
@@ -1028,30 +1045,7 @@ p {
 
 /* ---------- photobooth ---------- */
 
-.swatches {
-  display: flex;
-  gap: 12px;
-}
-
 /* One round chip per frame colour; the chosen name sits in the label above. */
-.swatch {
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgb(16 17 18 / 0.12);
-  cursor: pointer;
-  transition: transform 120ms;
-}
-
-.swatch:active {
-  transform: scale(0.94);
-}
-
-.swatch.is-active {
-  box-shadow: inset 0 0 0 1px rgb(16 17 18 / 0.12), 0 0 0 3px var(--card), 0 0 0 5px var(--ink);
-}
 
 .kicker-value {
   color: var(--foreground);
@@ -1156,80 +1150,6 @@ p {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.stepper {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-}
-
-.step {
-  display: inline-flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  height: 34px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 120ms, color 120ms;
-}
-
-.step:hover {
-  color: var(--foreground);
-}
-
-.step-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--card);
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.step-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.step.is-done {
-  color: var(--body);
-}
-
-.step.is-done .step-num {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.step.is-active {
-  background: var(--ink);
-  color: var(--on-ink);
-}
-
-.step.is-active .step-num {
-  background: rgb(255 255 255 / 0.15);
-  color: #fff;
-}
-
-.step:disabled {
-  opacity: 0.5;
-  pointer-events: none;
 }
 
 .step-panel {
@@ -1366,9 +1286,6 @@ p {
 }
 
 /* Clear the phone bottom bar when a footer scrolls into view. */
-.booth-flow .card-foot {
-  scroll-margin-bottom: 96px;
-}
 
 @media (max-width: 767px) {
   .sheet-float {
@@ -1384,18 +1301,6 @@ p {
   .sheet-float canvas {
     max-width: 84px;
     max-height: 110px;
-  }
-}
-
-/* On narrow cards the active step keeps its label; the others show their number. */
-@media (max-width: 480px) {
-  .step:not(.is-active) .step-label {
-    display: none;
-  }
-
-  .step:not(.is-active) {
-    flex: 0 0 auto;
-    width: 40px;
   }
 }
 
@@ -1928,7 +1833,6 @@ p {
     width: 240px;
     padding: 16px 12px;
   }
-
 
   .rail.is-expanded .rail-brand {
     width: 128px;
@@ -2661,7 +2565,6 @@ p {
   padding: 24px;
 }
 
-
 .auth-title {
   font-size: 24px;
   font-weight: 700;
@@ -2672,8 +2575,6 @@ p {
 .auth-card .form-stack .btn-block {
   margin-top: 6px;
 }
-
-
 
 @media (min-width: 1024px) {
   .auth {
@@ -5355,12 +5256,6 @@ body.display-mode {
   gap: 16px;
 }
 
-
-
-
-
-
-
 .kiosk-reader-title {
   margin: 0;
   font-size: clamp(20px, 2vw, 26px);
@@ -5474,8 +5369,6 @@ body.display-mode {
   font-size: 20px;
   box-shadow: var(--shadow-glow);
 }
-
-
 
 /* ---------- faces ---------- */
 
@@ -6146,7 +6039,6 @@ body.display-mode {
   transform: scale(0.97);
 }
 
-
 .preset-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -6303,7 +6195,6 @@ body.display-mode {
   border-radius: 18px;
   background: var(--surface-2);
 }
-
 
 /* ---------- sign-in screen and team access ---------- */
 
@@ -6584,7 +6475,6 @@ body.display-mode {
   }
 }
 
-
 /* ---------- till: before the shift, and the change after a sale ---------- */
 
 .pos-start {
@@ -6662,8 +6552,7 @@ body.display-mode {
 @media (pointer: coarse) {
   .btn-sm,
   .btn-icon,
-  .pill-tab,
-  .step {
+  .pill-tab {
     min-height: 44px;
   }
 
@@ -7051,22 +6940,9 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 }
 
 /* The countdown sits in a gold ring, as in the reference. */
-.shell[data-view='photobooth'] .booth-countdown::before {
-  content: '';
-  position: absolute;
-  width: clamp(150px, 24vw, 260px);
-  aspect-ratio: 1;
-  border: 6px solid var(--gold);
-  border-radius: 50%;
-  background: rgb(25 78 118 / 0.78);
-}
 
 .shell[data-view='photobooth'] .booth-countdown {
   isolation: isolate;
-}
-
-.shell[data-view='photobooth'] .booth-countdown::before {
-  z-index: -1;
 }
 
 /* ---------- fun touches on the guest photo flows ---------- */
@@ -7079,16 +6955,6 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   pointer-events: none;
 }
 
-.fun-step {
-  color: var(--accent);
-}
-
-.fun-title {
-  font-size: 24px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-
 /* Under the countdown number, below the gold ring. */
 .booth-countdown {
   flex-direction: column;
@@ -7099,19 +6965,6 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   animation: count-pop 0.9s ease-out;
 }
 
-.booth-countdown-caption {
-  position: absolute;
-  top: calc(50% + clamp(90px, 14vw, 150px));
-  padding: 8px 18px;
-  border-radius: var(--radius-pill);
-  background: rgb(25 78 118 / 0.78);
-  color: #fff;
-  font-size: clamp(18px, 2.4vw, 28px);
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  text-shadow: none;
-}
-
 @keyframes count-pop {
   0% { transform: scale(1.35); opacity: 0; }
   35% { transform: scale(0.96); opacity: 1; }
@@ -7119,7 +6972,7 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 }
 
 /* Picking a layout, backdrop, photo or template gives a little bounce. */
-.shell:is([data-view='photobooth'], [data-view='presets']) :is(.layout-tile, .bg-tile, .preset-tile, .face-tile, .step) {
+.shell:is([data-view='photobooth'], [data-view='presets']) :is(.layout-tile, .bg-tile, .preset-tile, .face-tile) {
   transition: transform 0.15s ease;
 }
 
@@ -8083,11 +7936,10 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 }
 
 /* ---------- Photobooth: the WE Photo Studio tone ---------- */
-/* Bold rounded headings, white pills on the sky, a green main button with a pressed-in edge, and a
-   stepper whose finished steps turn green and whose current step wears a yellow number on navy. */
-.shell[data-view='photobooth'] :is(#viewTitle, .fun-title) {
-  font-weight: 800;
-  letter-spacing: -0.03em;
+/* Bold headings, white pills in the header, and the spec's light blue capsule for the main button. */
+.shell[data-view='photobooth'] #viewTitle {
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .shell[data-view='photobooth'] .topbar :is(.btn, .badge, .account-pill) {
@@ -8101,42 +7953,24 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   text-decoration: none;
 }
 
+/* Spec blue #39a9f5 gives white text only 2.6:1, so the filled button takes the next step down
+   (3.3:1, enough for 28 px semibold). The lighter blue stays on rings and hovers. */
 .shell[data-view='photobooth'] .booth-flow :is(.btn-primary, .btn-secondary) {
-  background: #47894c;
+  background: var(--primary-strong);
   color: #fff;
-  box-shadow: 0 4px 0 #2f6334;
-  font-weight: 800;
+  box-shadow: none;
+  font-weight: 600;
 }
 
 .shell[data-view='photobooth'] .booth-flow :is(.btn-primary, .btn-secondary):active {
-  transform: translateY(2px);
-  box-shadow: 0 2px 0 #2f6334;
+  background: #1683cc;
 }
 
 .shell[data-view='photobooth'] .booth-flow .btn-outline {
-  border-color: var(--border);
-  background: #fff;
-  font-weight: 700;
-}
-
-.shell[data-view='photobooth'] .stepper {
-  background: #fff;
-  box-shadow: 0 4px 14px -6px rgb(25 78 118 / 0.2);
-}
-
-.shell[data-view='photobooth'] .step.is-active {
-  background: var(--accent);
-  color: #fff;
-}
-
-.shell[data-view='photobooth'] .step.is-active .step-num {
-  background: var(--we-yellow);
-  color: var(--foreground);
-}
-
-.shell[data-view='photobooth'] .step.is-done .step-num {
-  background: var(--we-green);
-  color: #fff;
+  border-color: transparent;
+  background: var(--back);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .shell[data-view='photobooth'] .booth-flow {
@@ -8875,16 +8709,6 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 
 /* ---------- photobooth for guests: icons first, few words ---------- */
 
-.booth-flow .step-num {
-  width: 22px;
-  height: 22px;
-}
-
-.booth-flow .step-num svg {
-  width: 13px;
-  height: 13px;
-}
-
 .kicker-icon,
 .icon-line,
 .meta-chip {
@@ -8924,7 +8748,7 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 /* Guests tap this page with a finger on the booth monitor, often from a step back, so every
    control is at least 52 px tall and gives way under the finger. */
 
-.shell[data-view='photobooth'] :is(.btn, .step, .pill-tab, .swatch, .layout-tile, .bg-tile) {
+.shell[data-view='photobooth'] :is(.btn, .pill-tab, .layout-tile, .bg-tile, .booth-frame, .booth-service) {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
@@ -8942,7 +8766,7 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   font-size: 16px;
 }
 
-.shell[data-view='photobooth'] .booth-flow :is(#boothStart, #boothPay .btn-primary) {
+.shell[data-view='photobooth'] .booth-flow #boothPay .btn-primary {
   height: 64px;
   font-size: 18px;
 }
@@ -8952,37 +8776,9 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   height: 20px;
 }
 
-.shell[data-view='photobooth'] .booth-flow .card-foot {
-  gap: 12px;
-}
-
-.shell[data-view='photobooth'] .booth-flow .step {
-  height: 52px;
-  font-size: 14px;
-}
-
-.shell[data-view='photobooth'] .booth-flow .step-num {
-  width: 30px;
-  height: 30px;
-}
-
-.shell[data-view='photobooth'] .booth-flow .step-num svg {
-  width: 16px;
-  height: 16px;
-}
-
 .shell[data-view='photobooth'] #boothTimers .pill-tab {
   height: 52px;
   font-size: 16px;
-}
-
-.shell[data-view='photobooth'] #boothFrames {
-  gap: 14px;
-}
-
-.shell[data-view='photobooth'] #boothFrames .swatch {
-  width: 56px;
-  height: 56px;
 }
 
 .shell[data-view='photobooth'] #boothCaption {
@@ -8995,7 +8791,7 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   padding: 14px 8px 12px;
 }
 
-.shell[data-view='photobooth'] :is(.step, .layout-tile, .pill-tab):active:not(:disabled) {
+.shell[data-view='photobooth'] :is(.layout-tile, .pill-tab, .booth-frame, .booth-service):active:not(:disabled) {
   transform: scale(0.96);
 }
 
@@ -9005,30 +8801,6 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 }
 
 /* ---------- Photobooth: no camera while the guest pays ---------- */
-.shell[data-view='photobooth'] .stage-layout.is-paying {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  height: auto;
-}
-
-.shell[data-view='photobooth'] .stage-layout.is-paying .stage-card {
-  display: none;
-}
-
-.shell[data-view='photobooth'] .stage-layout.is-paying .inspector {
-  flex: none;
-  width: min(100%, 640px);
-  max-height: none;
-}
-
-.shell[data-view='photobooth'] .stage-layout.is-paying .booth-flow .card-title {
-  font-size: 34px;
-}
-
-.shell[data-view='photobooth'] .stage-layout.is-paying .booth-flow .card-desc {
-  font-size: 18px;
-}
 
 .webhook-url {
   display: block;
@@ -9037,4 +8809,580 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   background: var(--surface-2);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+
+/* ---------- WE Photobooth kiosk (UI/UX Specification v1.1) ---------- */
+/* Built for the 22-inch 1920x1080 touchscreen: capture on the left two thirds, the command panel
+   on the right third, Poppins at Title 48, Heading 40, Instruction 28, Button 28, Helper 20 and
+   Metadata 18. --k is one spec pixel, scaled down on smaller screens so the screen still fits. */
+.shell[data-view='photobooth'] {
+  --k: min(1px, calc(100vh / 1080), calc(100vw / 1920));
+}
+
+/* A monitor turned on its side measures against 1080x1920 instead. */
+@media (orientation: portrait) {
+  .shell[data-view='photobooth'] {
+    --k: min(1px, calc(100vw / 1080), calc(100vh / 1920));
+  }
+}
+
+@media (orientation: portrait) and (min-width: 700px) {
+  .shell.booth-customer-mode .stage-layout {
+    gap: 0;
+    height: calc(100dvh - 56 * var(--k));
+  }
+
+  .shell.booth-customer-mode .stage-card,
+  .shell.booth-customer-mode .booth-flow {
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .shell.booth-customer-mode .stage-layout .inspector,
+  .shell.booth-customer-mode #boothPanel,
+  .shell.booth-customer-mode .booth-flow {
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+.shell.booth-customer-mode :is(#studioLink, #cameraPick) {
+  display: none !important;
+}
+
+/* Full bleed on the kiosk: a 56 header, then capture 1280 and panel 640 under it at 1920x1080. */
+.shell.booth-customer-mode {
+  padding: 0 !important;
+}
+
+.shell.booth-customer-mode .workspace {
+  gap: 0;
+  padding: 0 !important;
+}
+
+.shell.booth-customer-mode .main {
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+.shell.booth-customer-mode .topbar {
+  align-items: center;
+  height: calc(56 * var(--k));
+  min-height: 0;
+  padding: 0 calc(24 * var(--k));
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+.shell.booth-customer-mode .topbar-title .kicker {
+  display: none;
+}
+
+.shell.booth-customer-mode .topbar h1 {
+  font-size: calc(24 * var(--k));
+}
+
+.shell.booth-customer-mode .staff-only {
+  display: none !important;
+}
+
+@media (min-width: 1024px) and (orientation: landscape) {
+  .shell[data-view='photobooth'] .stage-layout {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: stretch;
+    height: calc(100dvh - 150px);
+  }
+
+  .shell.booth-customer-mode .stage-layout {
+    gap: 0;
+    height: calc(100dvh - 56 * var(--k));
+  }
+
+  .shell.booth-customer-mode .stage-card,
+  .shell.booth-customer-mode .booth-flow {
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .shell[data-view='photobooth'] .stage-card {
+    display: grid;
+    place-items: center;
+    height: 100%;
+  }
+
+  .shell[data-view='photobooth'] .stage {
+    width: 100%;
+    max-height: 100%;
+  }
+
+  .shell[data-view='photobooth'] .stage-layout .inspector {
+    height: 100%;
+    max-height: none;
+    padding-bottom: 0;
+  }
+
+  .shell[data-view='photobooth'] #boothPanel,
+  .shell[data-view='photobooth'] .booth-flow {
+    height: 100%;
+  }
+}
+
+/* The command panel: pictogram, title and instruction on top, the step's choices, then the main
+   button and Kembali at the bottom. */
+.booth-flow {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: calc(32 * var(--k));
+  gap: calc(24 * var(--k));
+  border-radius: var(--radius-hero);
+}
+
+.booth-head {
+  display: grid;
+  justify-items: center;
+  gap: calc(8 * var(--k));
+  text-align: center;
+}
+
+.booth-icon svg {
+  width: calc(64 * var(--k));
+  height: calc(64 * var(--k));
+  color: var(--ink);
+  stroke-width: 1.6;
+}
+
+.booth-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: calc(40 * var(--k));
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.booth-hint {
+  margin: 0;
+  color: var(--body);
+  font-size: calc(28 * var(--k));
+  line-height: 1.3;
+}
+
+.booth-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(16 * var(--k));
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.booth-body .step-panel {
+  gap: calc(16 * var(--k));
+}
+
+.booth-nav {
+  display: grid;
+  gap: calc(12 * var(--k));
+}
+
+.shell[data-view='photobooth'] .booth-flow .btn.booth-primary,
+.shell[data-view='photobooth'] .booth-flow .btn.booth-back,
+.shell[data-view='photobooth'] .booth-flow #boothPay .btn-primary {
+  width: 100%;
+  border-radius: var(--radius-pill);
+  font-size: calc(28 * var(--k));
+  font-weight: 600;
+}
+
+.shell[data-view='photobooth'] .booth-flow .btn.booth-primary,
+.shell[data-view='photobooth'] .booth-flow #boothPay .btn-primary {
+  height: calc(88 * var(--k));
+}
+
+.shell[data-view='photobooth'] .booth-flow .btn.booth-back {
+  height: calc(80 * var(--k));
+}
+
+.shell[data-view='photobooth'] .booth-flow .btn svg {
+  width: calc(28 * var(--k));
+  height: calc(28 * var(--k));
+}
+
+.shell[data-view='photobooth'] .booth-flow .btn:not(.booth-primary, .booth-back) {
+  height: calc(72 * var(--k));
+  font-size: calc(22 * var(--k));
+}
+
+.shell[data-view='photobooth'] .booth-flow .kicker {
+  font-size: calc(18 * var(--k));
+}
+
+.shell[data-view='photobooth'] .booth-flow .input {
+  height: calc(72 * var(--k));
+  font-size: calc(22 * var(--k));
+}
+
+.stage-layout.is-running [data-panel='ready'] {
+  display: none !important;
+}
+
+/* Welcome: one big card per service. */
+.booth-services {
+  display: grid;
+  gap: calc(16 * var(--k));
+}
+
+.booth-service {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: calc(20 * var(--k));
+  min-height: calc(144 * var(--k));
+  padding: calc(24 * var(--k));
+  border: 2px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.booth-service:hover {
+  border-color: var(--primary);
+}
+
+.booth-service-icon {
+  display: grid;
+  place-items: center;
+  width: calc(80 * var(--k));
+  height: calc(80 * var(--k));
+  border-radius: 50%;
+  background: var(--accent-soft);
+}
+
+.booth-service-icon svg,
+.booth-service > svg {
+  width: calc(40 * var(--k));
+  height: calc(40 * var(--k));
+}
+
+.booth-service-text {
+  display: grid;
+  gap: calc(4 * var(--k));
+}
+
+.booth-service-text strong {
+  font-size: calc(32 * var(--k));
+  font-weight: 600;
+}
+
+.booth-service-text span {
+  color: var(--body);
+  font-size: calc(20 * var(--k));
+}
+
+/* Ringkasan and Bayar. */
+.booth-pay-service {
+  display: grid;
+  gap: calc(4 * var(--k));
+  margin: 0;
+  color: var(--ink);
+  font-size: calc(20 * var(--k));
+}
+
+.booth-pay-service .icon-line {
+  font-size: calc(28 * var(--k));
+}
+
+.shell[data-view='photobooth'] .booth-pay-total {
+  font-size: calc(20 * var(--k));
+}
+
+.shell[data-view='photobooth'] .booth-pay-total strong {
+  font-size: calc(40 * var(--k));
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.shell[data-view='photobooth'] .booth-choice-option {
+  min-height: calc(112 * var(--k));
+  padding: calc(20 * var(--k)) calc(24 * var(--k));
+  border-width: 2px;
+  border-radius: var(--radius-card);
+}
+
+.shell[data-view='photobooth'] .booth-choice-option[aria-checked='true'] {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 20%, transparent);
+}
+
+.shell[data-view='photobooth'] .booth-choice-option > .icon-line {
+  font-size: calc(28 * var(--k));
+}
+
+.shell[data-view='photobooth'] .booth-choice-detail {
+  font-size: calc(18 * var(--k));
+}
+
+.shell[data-view='photobooth'] .booth-choice-price {
+  font-size: calc(28 * var(--k));
+  font-weight: 700;
+}
+
+.shell[data-view='photobooth'] .booth-pay .qr-clock,
+.shell[data-view='photobooth'] .booth-pay .callout {
+  font-size: calc(20 * var(--k));
+}
+
+/* The camera side: QRIS, the payment check, or the shots to review, in place of the live view. */
+.booth-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  padding: calc(32 * var(--k));
+  background: var(--surface);
+}
+
+.booth-stage-qr {
+  display: grid;
+  justify-items: center;
+  gap: calc(12 * var(--k));
+  text-align: center;
+  color: var(--ink);
+}
+
+.booth-stage-qr canvas {
+  width: min(calc(560 * var(--k)), 70vh) !important;
+  height: auto !important;
+  padding: calc(16 * var(--k));
+  border-radius: var(--radius-card);
+  background: #fff;
+}
+
+.booth-stage-qr strong {
+  font-size: calc(28 * var(--k));
+  font-weight: 600;
+}
+
+.booth-stage-qr span {
+  color: var(--body);
+  font-size: calc(20 * var(--k));
+}
+
+.booth-stage-mark {
+  display: grid;
+  justify-items: center;
+  gap: calc(24 * var(--k));
+  color: var(--ink);
+}
+
+.booth-stage-check {
+  display: grid;
+  place-items: center;
+  width: calc(160 * var(--k));
+  height: calc(160 * var(--k));
+  border: calc(6 * var(--k)) solid var(--ink);
+  border-radius: 50%;
+}
+
+.booth-stage-check svg {
+  width: calc(80 * var(--k));
+  height: calc(80 * var(--k));
+}
+
+.booth-stage-mark strong {
+  font-size: calc(48 * var(--k));
+  font-weight: 700;
+}
+
+.booth-review {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(16 * var(--k));
+  width: 100%;
+  max-height: 100%;
+}
+
+.booth-review--1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.booth-review canvas {
+  width: 100%;
+  height: auto;
+  max-height: calc((100dvh - 260px) / 2);
+  object-fit: cover;
+  border-radius: var(--radius-thumb);
+  /* The shots are mirrored like the live view, so the guest sees what they saw. */
+  transform: scaleX(-1);
+}
+
+.camera-unmirrored .booth-review canvas {
+  transform: none;
+}
+
+/* Countdown: a white outline ring with a white 72 number, no fill. Counter: white "1/4" top right. */
+.shell[data-view='photobooth'] .booth-countdown {
+  font-size: calc(72 * var(--k));
+  font-weight: 700;
+  text-shadow: 0 2px 12px rgb(0 0 0 / 0.35);
+}
+
+.shell[data-view='photobooth'] .booth-countdown-number {
+  display: grid;
+  place-items: center;
+  width: calc(160 * var(--k));
+  height: calc(160 * var(--k));
+  border: calc(6 * var(--k)) solid #fff;
+  border-radius: 50%;
+  line-height: 1;
+}
+
+.booth-counter {
+  position: absolute;
+  top: calc(24 * var(--k));
+  right: calc(32 * var(--k));
+  z-index: 2;
+  color: #fff;
+  font-size: calc(40 * var(--k));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 12px rgb(0 0 0 / 0.4);
+}
+
+/* Pilih Frame: the sheet large where the camera was; the frames as thumbnails in the panel. */
+#stageView[data-step='frame'] .sheet-float {
+  inset: calc(24 * var(--k));
+  z-index: 4;
+  justify-content: center;
+  padding: 0;
+  background: var(--surface);
+  box-shadow: none;
+}
+
+#stageView[data-step='frame'] .sheet-float-label {
+  display: none;
+}
+
+#stageView[data-step='frame'] .sheet-float canvas {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--radius-thumb);
+}
+
+#stageView[data-step='frame'] .stage-card,
+#stageView[data-step='output'] .stage-card {
+  background: var(--surface);
+}
+
+#stageView[data-step='output'] .stage-result {
+  background: var(--surface);
+}
+
+.booth-frames {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(12 * var(--k));
+}
+
+.booth-frame {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--k));
+  min-height: calc(88 * var(--k));
+  padding: calc(12 * var(--k)) calc(16 * var(--k));
+  border: 2px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: calc(22 * var(--k));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.booth-frame.is-active {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 20%, transparent);
+}
+
+.booth-frame-chip {
+  flex: none;
+  width: calc(48 * var(--k));
+  height: calc(48 * var(--k));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-thumb);
+}
+
+/* Siap Foto: the timer choices at kiosk size. */
+.shell[data-view='photobooth'] #boothTimers .pill-tab {
+  height: calc(80 * var(--k));
+  font-size: calc(24 * var(--k));
+}
+
+.shell[data-view='photobooth'] #boothTimers .pill-tab.is-active {
+  background: var(--ink);
+  color: #fff;
+}
+
+.shell[data-view='photobooth'] .booth-meta .meta-chip {
+  font-size: calc(18 * var(--k));
+}
+
+.shell[data-view='photobooth'] #boothLayouts .layout-name {
+  font-size: calc(20 * var(--k));
+}
+
+.shell[data-view='photobooth'] #boothLayouts .layout-meta {
+  font-size: calc(18 * var(--k));
+}
+
+/* Selesai: what came out, the download QR, and the extras. */
+.booth-outputs {
+  display: grid;
+  gap: calc(8 * var(--k));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.booth-output {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--k));
+  color: var(--ink);
+  font-size: calc(22 * var(--k));
+  font-weight: 500;
+}
+
+.booth-output svg {
+  width: calc(32 * var(--k));
+  height: calc(32 * var(--k));
+  flex: none;
+}
+
+.booth-output[data-state='ready'] {
+  color: var(--danger);
+}
+
+.shell[data-view='photobooth'] .booth-qr {
+  justify-content: center;
+}
+
+.shell[data-view='photobooth'] .booth-qr-text {
+  font-size: calc(20 * var(--k));
+}
+
+.booth-extra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(8 * var(--k));
+}
+
+.booth-extra .btn {
+  flex: 1 1 40%;
 }

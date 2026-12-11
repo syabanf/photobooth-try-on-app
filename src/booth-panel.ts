@@ -1,5 +1,7 @@
-// Photobooth controls as a three-step flow (pay, layout, print), plus the countdown,
-// flash, progress and sheet preview drawn over the camera.
+// The photobooth's guest flow, as the WE Photobooth wireframes draw it: pick the service, see what
+// it costs, pay by QRIS, then layout, timer, four shots, review, frame, and print with a download
+// QR. Each screen is one step with a pictogram, a title, a short instruction and one main button.
+// The camera side shows the live view, the QRIS code, the shots to review, or the finished sheet.
 
 import { paintedBackdrop, type Background } from './backgrounds';
 import { icon, type IconName } from './icons';
@@ -17,26 +19,37 @@ export interface BoothSettings {
 }
 
 export interface BoothPanelHandlers {
+  /** Takes the shots: the first run, or a retake. */
   onStart(): void;
   onCancel(): void;
+  /** The guest settled on a frame: compose the sheet, save it, print it if paid for, and show the QR. */
+  onFinish(): Promise<void>;
+  /** The guest left the finished screen; the next guest starts over. */
+  onDone(): void;
   onOpenGallery(): void;
   /** Opens Edit AI for the finished run's shots. */
   onAiEdit(): void;
   /** Opens the share sheet for the finished sheet. */
   onShare(sheet: Blob): void;
-  /** Prints the sheet on screen: the original, or the Edit AI version. */
+  /** Prints the sheet on screen again, after a print that did not come out. */
   onPrint(sheet: Blob): void;
-  /** Any sheet setting changed, so the preview should redraw. */
+  /** A sheet setting changed, so the preview should redraw. */
   onSettingsChange(): void;
 }
 
+export type BoothStep = 'welcome' | 'summary' | 'pay' | 'paid' | 'layout' | 'ready' | 'review' | 'frame' | 'output';
+
 export interface BoothPanel {
   settings(): BoothSettings;
+  step(): BoothStep;
   setRunning(running: boolean): void;
+  /** The shots of a finished run, for the guest to review before picking a frame. */
+  setShots(shots: readonly HTMLCanvasElement[]): void;
+  /** The finished sheet: the flow moves to the last screen. */
   setResult(blob: Blob): void;
   /** The phone download link for the latest sheet: 'loading' while it uploads, null when there is none. */
   setDownload(link: string | null | 'loading'): void;
-  /** The sheet as it would print right now, shown on the camera; null hides it. */
+  /** The sheet as it would print right now; null hides it. */
   showPreview(sheet: HTMLCanvasElement | null): void;
   progress(done: number, total: number): void;
   countdown(seconds: number | null): void;
@@ -44,19 +57,17 @@ export interface BoothPanel {
   hideHud(): void;
   /** Shows only the layouts staff left on in Konten booth. */
   setContent(content: BoothContent): void;
-  /** Puts a payment before every run; null lets guests start for free. */
+  /** Puts a payment before every run; null lets staff start for free. */
   setPaywall(paywall: Paywall | null): void;
-  /** False while the guest still has to pay for this run. */
-  ready(): boolean;
+  /** True while the guest stands on Siap Foto with the run paid for. */
+  canStart(): boolean;
   /** What the guest paid for this run; null before paying or with no paywall. */
   receipt(): Receipt | null;
-  /** The result's Cetak button: hidden with no print paid, then ready, printing, or done. */
+  /** The print on the last screen: none paid, printing, printed, or failed and ready to try again. */
   setPrint(state: PrintState): void;
 }
 
 export type PrintState = 'hidden' | 'ready' | 'printing' | 'done';
-
-const PRINT_LABELS: Record<Exclude<PrintState, 'hidden'>, string> = { ready: 'Cetak foto ini', printing: 'Mencetak…', done: 'Sudah dicetak' };
 
 /** What a paid run includes: a print from the booth printer, or the download QR alone. */
 export interface Receipt {
@@ -64,18 +75,55 @@ export interface Receipt {
   orderId: string | null;
 }
 
-/** Charges the guest for one run. mount draws the bill into host, calls paid() once settled, and returns a cleanup. */
-export interface Paywall {
-  mount(host: HTMLElement, paid: (receipt: Receipt) => void): () => void;
+/** How a paywall talks back to the panel while it is on screen. */
+export interface PayView {
+  /** Ringkasan while the guest chooses, Bayar while the QR shows. */
+  phase(phase: 'summary' | 'pay'): void;
+  /** Puts the QR code where the camera was; null gives the camera back. */
+  stage(node: HTMLElement | null): void;
+  /** The run is settled: confirmed by the gateway, or free. */
+  paid(receipt: Receipt, confirmed: boolean): void;
 }
 
-type Step = 0 | 1 | 2 | 'result';
+export interface PayHandle {
+  stop(): void;
+  /** Kembali while paying: true when the paywall handled it, false to leave for the welcome screen. */
+  back(): boolean;
+  /** True while a QR the guest may already have scanned is still open. */
+  pending(): boolean;
+}
 
-const STEPS = [
-  { title: 'Bayar dulu, yuk!', hint: 'Scan QRIS, lalu mulai berfoto.' },
-  { title: 'Mau gaya apa?', hint: '' },
-  { title: 'Siap bergaya!', hint: '' },
-] as const;
+/** Charges the guest for one run. */
+export interface Paywall {
+  mount(host: HTMLElement, view: PayView): PayHandle;
+}
+
+interface Screen {
+  icon: IconName;
+  title: string;
+  hint: string;
+  /** The main button's label; none hides it. */
+  next?: string;
+  /** Where Kembali goes; none hides it. */
+  back?: BoothStep;
+}
+
+const SCREENS: Record<BoothStep, Screen> = {
+  welcome: { icon: 'aperture', title: 'Pilih jenis photobooth', hint: 'Ketuk salah satu untuk mulai.' },
+  summary: { icon: 'receipt', title: 'Ringkasan', hint: 'Pilih cetak atau digital, lalu bayar.', back: 'welcome' },
+  pay: { icon: 'qr', title: 'Bayar sekarang', hint: 'Scan QR di samping untuk melanjutkan.', back: 'summary' },
+  paid: { icon: 'check', title: 'Pembayaran berhasil!', hint: 'Siapkan dirimu, yuk.', next: 'Lanjut' },
+  layout: { icon: 'grid', title: 'Pilih layout', hint: 'Mau berapa pose di lembar fotomu?', next: 'Lanjut' },
+  ready: { icon: 'camera', title: 'Siap foto!', hint: 'Tekan tombol di bawah untuk mulai foto.', next: 'Mulai Foto', back: 'layout' },
+  review: { icon: 'images', title: 'Fotomu sudah siap!', hint: 'Ulangi kalau belum suka, atau lanjut pilih frame.', next: 'Pilih Frame' },
+  frame: { icon: 'frame', title: 'Pilih frame', hint: 'Pilih bingkai untuk fotomu.', next: 'Cetak & Download', back: 'review' },
+  output: { icon: 'check', title: 'Selesai!', hint: 'Scan QR untuk download softcopy fotomu.', next: 'Selesai' },
+};
+
+/** Retakes a paid run allows, so one guest does not hold the booth. */
+export const MAX_RETAKES = 2;
+/** Untouched this long, an unpaid summary or the finished screen gives way to the next guest. */
+const IDLE_MS: Partial<Record<BoothStep, number>> = { summary: 60_000, output: 120_000 };
 
 /** A pose to try on each shot, from around Dusun Bambu. */
 const POSES = [
@@ -88,203 +136,264 @@ const POSES = [
   'Love sign pakai jari',
   'Gaya model sampul majalah',
 ];
-const LAST_STEP = 2;
+
+const PRINT_LINES: Record<Exclude<PrintState, 'hidden'>, string> = {
+  printing: 'Mencetak foto 4R…',
+  done: 'Foto sudah dicetak (4R)',
+  ready: 'Foto belum tercetak. Ketuk Cetak ulang.',
+};
 
 export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
-  const start = $<HTMLButtonElement>('#boothStart');
-  const back = $<HTMLButtonElement>('#boothBack');
   const next = $<HTMLButtonElement>('#boothNext');
-  const nav = $<HTMLElement>('#boothNav');
-  const resultActions = $<HTMLElement>('#boothResultActions');
+  const back = $<HTMLButtonElement>('#boothBack');
   const result = $<HTMLImageElement>('#boothResult');
   const qr = $<HTMLElement>('#boothQr');
-  const hint = $<HTMLElement>('#boothStepHint');
+  const outputs = $<HTMLElement>('#boothOutputs');
+  const pictogram = $<HTMLElement>('#boothIcon');
   const title = $<HTMLElement>('#boothTitle');
-  const count = $<HTMLElement>('#boothStepCount');
+  const hint = $<HTMLElement>('#boothStepHint');
   const meta = $<HTMLElement>('#boothMeta');
-  const stepper = $<HTMLElement>('#boothSteps');
-  const steps = [...stepper.querySelectorAll<HTMLButtonElement>('.step')];
   const panels = [...document.querySelectorAll<HTMLElement>('.booth-flow .step-panel')];
-  const hud = $<HTMLElement>('#boothHud');
-  const shotLabel = $<HTMLElement>('#boothShotLabel');
-  const dots = $<HTMLElement>('#boothDots');
+  const counter = $<HTMLElement>('#boothCounter');
   const countdownEl = $<HTMLElement>('#boothCountdown');
   const flashEl = $<HTMLElement>('#boothFlash');
+  const stageEl = $<HTMLElement>('#boothStage');
   const frames = $<HTMLElement>('#boothFrames');
   const preview = $<HTMLElement>('#boothPreview');
   const stageView = $<HTMLElement>('#stageView');
+  const retake = $<HTMLButtonElement>('#boothRetake');
+  const printButton = $<HTMLButtonElement>('#boothPrint');
   const previewCanvas = document.createElement('canvas');
   preview.append(previewCanvas);
 
-  const settings: BoothSettings = {
-    layout: 'C',
-    frame: FRAMES[0],
-    seconds: 3,
-    caption: 'Dusun Bambu',
-  };
-  let step: Step = 1;
+  const settings: BoothSettings = { layout: 'C', frame: FRAMES[0], seconds: 5, caption: 'Dusun Bambu' };
+  let step: BoothStep = 'layout';
   let running = false;
   let latest: { blob: Blob; url: string } | null = null;
   let paywall: Paywall | null = null;
+  let payment: PayHandle | null = null;
   let paid = false;
   let receipt: Receipt | null = null;
-  let unmountPay: (() => void) | null = null;
+  let retakes = 0;
+  let print: PrintState = 'hidden';
+  let idle = 0;
 
-  const payable = () => !!paywall;
-  const locked = () => payable() && !paid;
-  /** The step Back stops at: payment until it is settled, then the layouts. */
-  const first = () => (locked() ? 0 : 1);
+  /** Staff run the booth with no paywall, so their flow starts at the layouts. */
+  const start = (): BoothStep => (paywall ? 'welcome' : 'layout');
 
-  function lockSteps(): void {
-    steps[0].hidden = !payable();
-    steps.forEach((button, i) => {
-      button.disabled = running || (i === 0 ? !locked() : locked());
-    });
+  function goTo(target: BoothStep): void {
+    step = target;
+    const screen = SCREENS[target];
+    for (const panel of panels) panel.hidden = panel.dataset.panel !== (target === 'summary' ? 'pay' : target);
+    pictogram.replaceChildren(icon(screen.icon));
+    title.textContent = screen.title;
+    hint.textContent = screen.hint;
+    if (target === 'frame') next.querySelector('span')!.textContent = receipt?.print ? 'Cetak & Download' : 'Download';
+    else if (screen.next) next.querySelector('span')!.textContent = screen.next;
+    next.hidden = !screen.next;
+    next.disabled = false;
+    back.hidden = !screen.back;
+    stageView.dataset.step = target;
+    // The sheet takes the camera's place on the last two screens; the live view comes back after.
+    result.hidden = target !== 'output';
+    if (target !== 'frame' && target !== 'layout' && target !== 'ready') preview.hidden = true;
+    if (!['pay', 'paid', 'review'].includes(target)) showStage(null);
+    if (target === 'paid') showStage(paidMark());
+    if (target === 'review') retake.hidden = retakes >= MAX_RETAKES;
+    // The live preview redraws on its own beat; the frame screen draws the run's shots once.
+    if (target === 'frame') handlers.onSettingsChange();
+    describeRun();
+    armIdle();
   }
 
-  function goTo(wanted: Step): void {
-    const target: Step = wanted === 'result' ? wanted : locked() ? 0 : Math.max(wanted, 1) as Step;
-    step = target;
-    unmountPay?.();
-    unmountPay = null;
-    if (target === 0 && paywall) {
-      unmountPay = paywall.mount($<HTMLElement>('#boothPay'), (bought) => {
+  function showStage(node: HTMLElement | null): void {
+    stageEl.hidden = !node;
+    stageEl.replaceChildren(...(node ? [node] : []));
+  }
+
+  /** The first screen with a paywall: open the bill, which reports when it is settled. */
+  function openPayment(): void {
+    payment?.stop();
+    if (!paywall) return;
+    payment = paywall.mount($<HTMLElement>('#boothPay'), {
+      phase: (phase) => step !== phase && (step === 'summary' || step === 'pay') && goTo(phase),
+      stage: (node) => (step === 'summary' || step === 'pay') && showStage(node),
+      paid(bought, confirmed) {
+        payment?.stop();
+        payment = null;
         paid = true;
         receipt = bought;
-        goTo(1);
-      });
-      // The QR may have been paid while the bill was drawn.
-      if (step !== 0) return;
-    }
-    const index = target === 'result' ? LAST_STEP + 1 : target;
-    for (const panel of panels) panel.hidden = panel.dataset.panel !== String(target);
-    steps.forEach((button, i) => {
-      button.classList.toggle('is-active', i === index);
-      button.classList.toggle('is-done', i < index);
+        retakes = 0;
+        goTo(confirmed ? 'paid' : 'layout');
+      },
     });
-    title.textContent = target === 'result' ? 'Fotomu siap!' : STEPS[target].title;
-    hint.textContent = target === 'result' ? '' : STEPS[target].hint;
-    hint.hidden = !hint.textContent;
-    const offset = payable() ? 0 : 1;
-    count.textContent = target === 'result' ? 'Selesai' : `Langkah ${target + 1 - offset} dari ${STEPS.length - offset}`;
-    nav.hidden = target === 'result';
-    stepper.hidden = target === 'result';
-    resultActions.hidden = target !== 'result';
-    // The finished sheet takes the camera's place until the guest starts a new one.
-    result.hidden = target !== 'result';
-    if (target === 'result') preview.hidden = true;
-    // The camera waits until the guest has paid: the bill gets the whole screen.
-    stageView.classList.toggle('is-paying', target === 0);
-    back.disabled = target === 'result' || target <= first();
-    // The first step has nowhere to go back to, so its button stays out of the way.
-    back.hidden = back.disabled;
-    next.hidden = target === 'result' || target === 0 || target === LAST_STEP;
-    start.hidden = target !== LAST_STEP;
-    lockSteps();
   }
 
-  /** Shot count and roughly how long the run takes, so there are no surprises after Start. */
+  /** Puts the booth back for the next guest. A run still being paid for is never dropped. */
+  function reset(): void {
+    paid = false;
+    receipt = null;
+    retakes = 0;
+    print = 'hidden';
+    if (latest) URL.revokeObjectURL(latest.url);
+    latest = null;
+    result.removeAttribute('src');
+    if (paywall) openPayment();
+    goTo(paywall ? 'welcome' : 'layout');
+  }
+
+  function armIdle(): void {
+    clearTimeout(idle);
+    const limit = IDLE_MS[step];
+    if (!limit || running) return;
+    idle = window.setTimeout(() => {
+      if (step === 'output') return finish();
+      // A QR the guest may have scanned stays up until it expires.
+      if (step === 'summary' && !payment?.pending()) reset();
+    }, limit);
+  }
+
+  function finish(): void {
+    handlers.onDone();
+    reset();
+  }
+
+  /** Shot count and roughly how long the run takes, so there are no surprises after Mulai Foto. */
   function describeRun(): void {
     const shots = shotsFor(settings.layout);
     const seconds = Math.round(shots * (settings.seconds + 0.7));
-    meta.replaceChildren(metaChip('camera', `${shots} foto`), metaChip('clock', `±${seconds} dtk`), metaChip('hand', '✌️ mulai'));
+    meta.replaceChildren(metaChip('camera', `${shots} foto`), metaChip('clock', `±${seconds} detik`), metaChip('hand', '✌️ juga bisa mulai'));
   }
 
-  function changed(): void {
-    describeRun();
-    handlers.onSettingsChange();
+  function drawOutputs(): void {
+    const lines: HTMLElement[] = [];
+    if (print !== 'hidden') lines.push(outputLine(print === 'done' ? 'check' : 'printer', PRINT_LINES[print], print));
+    lines.push(outputLine('download', 'Download softcopy lewat QR', 'done'));
+    outputs.replaceChildren(...lines);
+    printButton.hidden = print !== 'ready';
   }
 
   frames.replaceChildren(
     ...FRAMES.map((frame, i) => {
-      const button = document.createElement('button');
+      const button = el('button', `booth-frame${i === 0 ? ' is-active' : ''}`);
       button.type = 'button';
-      button.className = 'swatch';
-      button.classList.toggle('is-active', i === 0);
       button.dataset.frame = frame.id;
-      button.style.background = `var(${frame.paper})`;
-      button.setAttribute('aria-label', `Bingkai ${frame.label}`);
-      button.title = frame.label;
+      const chip = el('span', 'booth-frame-chip');
+      chip.style.background = `var(${frame.paper})`;
+      button.append(chip, el('span', 'booth-frame-name', frame.label));
       return button;
     }),
   );
 
   let hiddenLayouts = new Set<string>();
   drawLayouts($('#boothLayouts'), settings.layout, hiddenLayouts);
+  drawServices($('#boothServices'), () => goTo('summary'));
 
   segmented($('#boothLayouts'), (b) => {
     settings.layout = b.dataset.layout as BoothLayout;
-    changed();
+    describeRun();
+    handlers.onSettingsChange();
   });
   segmented($('#boothTimers'), (b) => {
     settings.seconds = Number(b.dataset.seconds);
-    changed();
+    describeRun();
   });
   segmented(frames, (b) => {
     settings.frame = FRAMES.find((f) => f.id === b.dataset.frame) ?? FRAMES[0];
-    $<HTMLElement>('#boothFrameName').textContent = settings.frame.label;
-    changed();
+    handlers.onSettingsChange();
   });
   $<HTMLInputElement>('#boothCaption').addEventListener('input', (event) => {
     settings.caption = (event.target as HTMLInputElement).value;
-    changed();
+    handlers.onSettingsChange();
   });
 
-  steps.forEach((button, i) => button.addEventListener('click', () => goTo(i as Step)));
-  back.addEventListener('click', () => {
-    if (typeof step === 'number' && step > 0) goTo((step - 1) as Step);
-  });
   next.addEventListener('click', () => {
-    if (typeof step === 'number' && step < LAST_STEP) goTo((step + 1) as Step);
+    if (step === 'paid') goTo('layout');
+    else if (step === 'layout') goTo('ready');
+    else if (step === 'ready') running ? handlers.onCancel() : handlers.onStart();
+    else if (step === 'review') goTo('frame');
+    else if (step === 'frame') {
+      next.disabled = true;
+      // A sheet that failed to compose leaves the button free to try again.
+      void handlers.onFinish().finally(() => (next.disabled = false));
+    } else if (step === 'output') finish();
   });
-  start.addEventListener('click', () => (running ? handlers.onCancel() : handlers.onStart()));
-  $<HTMLButtonElement>('#boothAgain').addEventListener('click', () => goTo(1));
+  back.addEventListener('click', () => {
+    if ((step === 'summary' || step === 'pay') && payment?.back()) return;
+    const target = SCREENS[step].back;
+    if (!target) return;
+    if (target === 'welcome') reset();
+    else goTo(target);
+  });
+  retake.addEventListener('click', () => {
+    if (retakes >= MAX_RETAKES) return;
+    retakes += 1;
+    goTo('ready');
+    handlers.onStart();
+  });
   $<HTMLButtonElement>('#boothOpenGallery').addEventListener('click', handlers.onOpenGallery);
   $<HTMLButtonElement>('#boothAiEdit').addEventListener('click', handlers.onAiEdit);
   $<HTMLButtonElement>('#boothShare').addEventListener('click', () => {
     if (latest) handlers.onShare(latest.blob);
   });
-  const printButton = $<HTMLButtonElement>('#boothPrint');
   printButton.addEventListener('click', () => {
     if (latest) handlers.onPrint(latest.blob);
   });
+  // Any touch on the booth restarts the idle clock.
+  document.addEventListener('pointerdown', armIdle, { passive: true });
 
   describeRun();
-  goTo(1);
+  goTo(start());
 
   return {
     settings: () => ({ ...settings }),
+    step: () => step,
     setRunning(isRunning) {
       running = isRunning;
-      // A run can start from the rail or a ✌️ on any step; show the Print step so Cancel is at hand.
-      if (isRunning) goTo(LAST_STEP);
-      const label = document.createElement('span');
-      label.textContent = isRunning ? 'Batal' : 'Mulai';
-      start.replaceChildren(icon(isRunning ? 'close' : 'aperture'), label);
-      start.classList.toggle('btn-primary', !isRunning);
-      start.classList.toggle('btn-secondary', isRunning);
-      back.disabled = isRunning || step === first();
-      back.hidden = step === first();
-      lockSteps();
+      if (isRunning && step !== 'ready') goTo('ready');
+      const label = next.querySelector('span')!;
+      label.textContent = isRunning ? 'Batal' : SCREENS.ready.next!;
+      next.classList.toggle('btn-primary', !isRunning);
+      next.classList.toggle('btn-outline', isRunning);
+      back.hidden = isRunning || !SCREENS[step].back;
+      stageView.classList.toggle('is-running', isRunning);
       if (isRunning) preview.hidden = true;
+      else {
+        title.textContent = SCREENS[step].title;
+        hint.textContent = SCREENS[step].hint;
+      }
+      armIdle();
+    },
+    setShots(shots) {
+      const grid = el('div', `booth-review booth-review--${Math.min(shots.length, 4)}`);
+      for (const shot of shots) {
+        const copy = document.createElement('canvas');
+        const scale = Math.min(1, 640 / shot.width);
+        copy.width = Math.round(shot.width * scale);
+        copy.height = Math.round(shot.height * scale);
+        copy.getContext('2d')!.drawImage(shot, 0, 0, copy.width, copy.height);
+        grid.append(copy);
+      }
+      goTo('review');
+      showStage(grid);
     },
     setResult(blob) {
-      // A paid run is spent: the next guest pays again.
-      paid = false;
       if (latest) URL.revokeObjectURL(latest.url);
       latest = { blob, url: URL.createObjectURL(blob) };
       result.src = latest.url;
-      goTo('result');
+      // The paid run is spent; the receipt stays for the print on this screen.
+      paid = false;
+      goTo('output');
+      drawOutputs();
       celebrate($<HTMLElement>('.stage-card'));
-      resultActions.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     },
     setDownload(link) {
-      if (link === 'loading') return qr.replaceChildren(el('p', 'card-desc', 'Menyiapkan QR…'));
-      if (!link) return qr.replaceChildren(el('p', 'card-desc', 'QR belum siap. Ketuk Bagikan.'));
+      if (link === 'loading') return qr.replaceChildren(el('p', 'booth-hint', 'Menyiapkan QR…'));
+      if (!link) return qr.replaceChildren(el('p', 'booth-hint', 'QR belum siap. Ketuk Bagikan.'));
       const text = el('div', 'booth-qr-text');
-      text.append(iconLine('download', 'Scan untuk download', 'strong'), iconLine('wifi', 'Ponsel di Wi-Fi yang sama'));
-      qr.replaceChildren(qrCanvas(link, 168), text);
+      text.append(iconLine('download', 'Scan untuk download', 'strong'), iconLine('wifi', 'Buka dari ponselmu'));
+      qr.replaceChildren(qrCanvas(link, 240), text);
     },
     showPreview(sheet) {
       preview.hidden = !sheet;
@@ -294,26 +403,15 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       previewCanvas.getContext('2d')!.drawImage(sheet, 0, 0);
     },
     progress(done, total) {
-      hud.hidden = false;
-      shotLabel.textContent = done >= total ? 'Menyusun lembar fotomu…' : `Jepretan ${done + 1} dari ${total} · ${POSES[Math.floor(Math.random() * POSES.length)]}`;
-      dots.replaceChildren(
-        ...Array.from({ length: total }, (_, i) => {
-          const dot = document.createElement('span');
-          dot.classList.toggle('is-done', i < done);
-          return dot;
-        }),
-      );
+      counter.hidden = false;
+      counter.textContent = `${Math.min(done + 1, total)}/${total}`;
+      title.textContent = done >= total ? 'Menyusun fotomu…' : `Foto ${done + 1} dari ${total}`;
+      hint.textContent = done >= total ? 'Sebentar, ya.' : POSES[Math.floor(Math.random() * POSES.length)];
     },
     countdown(seconds) {
       countdownEl.hidden = seconds === null;
       if (seconds === null) return countdownEl.replaceChildren();
-      const number = document.createElement('span');
-      number.className = 'booth-countdown-number';
-      number.textContent = String(seconds);
-      const caption = document.createElement('span');
-      caption.className = 'booth-countdown-caption';
-      caption.textContent = seconds === 1 ? 'Senyum… cekrek!' : 'Siap-siap…';
-      countdownEl.replaceChildren(number, caption);
+      countdownEl.replaceChildren(el('span', 'booth-countdown-number', String(seconds)));
     },
     flash() {
       flashEl.classList.remove('is-flashing');
@@ -321,32 +419,64 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       flashEl.classList.add('is-flashing');
     },
     hideHud() {
-      hud.hidden = true;
+      counter.hidden = true;
       countdownEl.hidden = true;
     },
-    setPaywall(next) {
-      paywall = next;
+    setPaywall(wall) {
+      paywall = wall;
+      // A run already paid for keeps its place; anyone else starts over with the new bill.
+      if (paid || running || step === 'review' || step === 'frame' || step === 'output') return;
       paid = false;
-      if (!running && step !== 'result') goTo(step);
+      if (paywall) openPayment();
+      else payment?.stop();
+      goTo(start());
     },
-    ready: () => !locked(),
-    receipt: () => (paid ? receipt : null),
+    canStart: () => step === 'ready' && !running && (!paywall || paid),
+    receipt: () => (paywall ? receipt : null),
     setPrint(state) {
-      printButton.hidden = state === 'hidden';
-      if (state === 'hidden') return;
-      printButton.disabled = state !== 'ready';
-      printButton.querySelector('span')!.textContent = PRINT_LABELS[state];
+      print = state;
+      drawOutputs();
     },
     setContent(content) {
       hiddenLayouts = new Set(content.hiddenLayouts);
       // A layout switched off while picked gives way to the first one still on.
       if (hiddenLayouts.has(settings.layout)) {
         settings.layout = LAYOUTS.find((def) => !hiddenLayouts.has(def.id))?.id ?? settings.layout;
-        changed();
+        describeRun();
       }
       drawLayouts($('#boothLayouts'), settings.layout, hiddenLayouts);
     },
   };
+}
+
+/** The services on the welcome screen. */
+function drawServices(host: HTMLElement, pick: () => void): void {
+  const card = el('button', 'booth-service');
+  card.type = 'button';
+  const tile = el('span', 'booth-service-icon');
+  tile.append(icon('camera'));
+  const text = el('span', 'booth-service-text');
+  text.append(el('strong', '', 'Photobooth Biasa'), el('span', '', 'Foto langsung di booth'));
+  card.append(tile, text, icon('chevron'));
+  card.addEventListener('click', pick);
+  host.replaceChildren(card);
+}
+
+/** The big check on the camera side once the gateway confirms the payment. */
+function paidMark(): HTMLElement {
+  const mark = el('div', 'booth-stage-mark');
+  const ring = el('span', 'booth-stage-check');
+  ring.append(icon('check'));
+  mark.append(ring, el('strong', '', 'Pembayaran Berhasil!'));
+  return mark;
+}
+
+/** One line on the finished screen: what the guest gets and where it stands. */
+function outputLine(name: IconName, text: string, state: string): HTMLElement {
+  const line = el('li', 'booth-output');
+  line.dataset.state = state;
+  line.append(icon(name), el('span', '', text));
+  return line;
 }
 
 /** A short fact under the steps: an icon and a few words. */
