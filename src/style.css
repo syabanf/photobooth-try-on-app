@@ -9399,10 +9399,69 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   background: var(--we-rainbow) left bottom / 100% 4px no-repeat, var(--card);
 }
 
-.booth-mascot {
-  width: min(calc(300 * var(--k)), 70%);
+/* Welcome: Mounty says hello from the bottom of the panel, standing in front of the trees. */
+.booth-hello {
+  display: grid;
+  justify-items: center;
+  gap: calc(12 * var(--k));
   margin-top: auto;
-  padding-top: calc(16 * var(--k));
+  padding-top: calc(24 * var(--k));
+  background:
+    url('/we/trees.png') left -40px bottom / auto calc(120 * var(--k)) no-repeat,
+    url('/we/trees.png') right -70px bottom / auto calc(100 * var(--k)) no-repeat;
+}
+
+.booth-hello-bubble {
+  position: relative;
+  margin: 0;
+  padding: calc(14 * var(--k)) calc(24 * var(--k));
+  border-radius: var(--radius-pill);
+  background: #eaf6fc;
+  color: var(--ink);
+  font-size: calc(22 * var(--k));
+  font-weight: 600;
+}
+
+.booth-hello-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(-10 * var(--k));
+  border: calc(10 * var(--k)) solid transparent;
+  border-bottom: 0;
+  border-top-color: #eaf6fc;
+  transform: translateX(-50%);
+}
+
+.booth-mascot {
+  width: min(calc(280 * var(--k)), 60%);
+}
+
+/* The WE mark before the page name in the kiosk header. */
+.shell.booth-customer-mode .topbar-title {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--k));
+}
+
+.shell.booth-customer-mode .topbar-title::before {
+  content: '';
+  width: calc(40 * var(--k));
+  height: calc(40 * var(--k));
+  background: url('/we/we-logo-mark.png') center / contain no-repeat;
+}
+
+/* The camera fills the capture area edge to edge; the sheet crops each shot to its slot anyway. */
+@media (min-width: 1024px) and (orientation: landscape) {
+  .shell.booth-customer-mode .stage {
+    height: 100%;
+    aspect-ratio: auto !important;
+  }
+
+  .shell.booth-customer-mode .stage > video,
+  .shell.booth-customer-mode .stage > canvas {
+    object-fit: cover;
+  }
 }
 
 .booth-body [data-panel='welcome']:not([hidden]) {
