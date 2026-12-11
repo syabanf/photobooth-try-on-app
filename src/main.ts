@@ -13,7 +13,9 @@ import { NO_HAND, getGestureRecognizer, readHand } from './tracking/gesture';
 import { HandCursor } from './hand-cursor';
 import { nextTimestamp } from './tracking/vision';
 import { CAMERA_VIEWS, isOpsView, mountUi, readStored, writeStored, type StatusKind, type View } from './ui';
-import { mountBoothPanel, type Receipt } from './booth-panel';
+import { mountBoothPanel, screenTitle, type Receipt } from './booth-panel';
+import { mountBoothHelp } from './booth-help';
+import { HELP_CATEGORIES } from './ops/help';
 import { blockedPaywall, GUEST_PRINT, openGuestSales, qrisPaywall } from './booth-pay';
 import { waitScreen } from './dialogs';
 import { boothPrinters } from './ops/adapters';
@@ -158,6 +160,7 @@ async function printForGuest(blob: Blob): Promise<void> {
     booth.setPrint('ready');
     const order = receipt.orderId ? ` Tunjukkan pesanan ${ops.order(receipt.orderId).number} ke petugas.` : '';
     setStatus(`Foto belum tercetak: ${(error as Error).message}.${order}`, 'error');
+    help.ask('print', `Foto belum tercetak: ${(error as Error).message}`);
   } finally {
     wait.close();
   }
@@ -197,6 +200,15 @@ const booth = mountBoothPanel({
   onShare: (sheet) => void shareDialog.open(sheet, `photobooth-${Date.now()}`),
   onPrint: (sheet) => void printForGuest(sheet),
   onSettingsChange: schedulePreview,
+});
+
+/** The last problem the guest page showed, sent along with a help request. */
+let lastProblem = '';
+const help = mountBoothHelp(document.querySelector<HTMLButtonElement>('#boothHelp')!, {
+  sales: () => guestSales,
+  screen: () => (state.booth.running ? 'Sedang foto' : screenTitle(booth.step())),
+  orderId: () => booth.receipt()?.orderId ?? null,
+  detail: () => [state.cameraLive ? '' : 'Kamera mati', lastProblem].filter(Boolean).join(' · '),
 });
 
 /** What staff left on in Konten booth; everything until the server answers. */
@@ -443,6 +455,7 @@ async function finishRun(): Promise<void> {
 function setStatus(text: string, kind: StatusKind = 'info', retry = false): void {
   if (state.status === text) return;
   state.status = text;
+  if (kind === 'error') lastProblem = text;
   ui.setStatus(text, kind, retry);
 }
 
@@ -547,7 +560,9 @@ async function boot(): Promise<void> {
   } catch (e) {
     // IP camera failures carry their own explanation; browser errors map to a known message.
     const own = e instanceof Error && e.name === 'Error';
-    setStatus(own ? (e as Error).message : CAMERA_MESSAGES[classifyCameraError(e)], 'error', true);
+    const message = own ? (e as Error).message : CAMERA_MESSAGES[classifyCameraError(e)];
+    setStatus(message, 'error', true);
+    if (customerMode) help.ask('photo', message);
     console.error(e);
     return;
   }
@@ -800,6 +815,15 @@ async function start(): Promise<void> {
   });
   ops.store.subscribe(() => {
     if (state.view === 'dashboard') void dashboard?.refresh();
+  });
+  // A guest asking for staff shows up on every staff screen at once, not only on Bantuan.
+  const heard = new Set(ops.state.helps.map((help) => help.id));
+  ops.store.subscribe(() => {
+    for (const help of ops.state.helps) {
+      if (heard.has(help.id)) continue;
+      heard.add(help.id);
+      if (help.status === 'waiting' && mayOpen(ops, 'help')) notice(`${ops.boothName(help.boothId)} minta bantuan: ${HELP_CATEGORIES[help.category]}.`, 'warn');
+    }
   });
   // Staff land on the dashboard when they may see it, on the photobooth otherwise.
   const landing: View = mayOpen(ops, 'dashboard') ? 'dashboard' : 'photobooth';

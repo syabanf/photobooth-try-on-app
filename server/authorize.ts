@@ -16,7 +16,7 @@ export type ParsedKey =
   | { type: 'chunk'; field: string; chunk: number }
   | { type: 'record'; field: string; id: string };
 
-export const RECORD_FIELDS = new Set(['orders', 'tickets', 'vouchers', 'sessions', 'refunds', 'shifts', 'alerts', 'notifications', 'faces', 'activity']);
+export const RECORD_FIELDS = new Set(['orders', 'tickets', 'vouchers', 'sessions', 'refunds', 'shifts', 'alerts', 'notifications', 'helps', 'faces', 'activity']);
 
 export function parseKey(prefix: string, key: string): ParsedKey | null {
   if (key === prefix) return { type: 'doc' };
@@ -129,6 +129,9 @@ const KINDS: Record<string, Permission | Permission[] | 'free' | 'approval'> = {
   'face.delete': 'free',
   'retention.purge': 'free',
   'retention.faces': 'free',
+  'help.request': 'free',
+  'help.accept': 'booth.run',
+  'help.finish': 'booth.run',
 };
 
 /** Fields of the small document, and who may change them. Others need settings.manage. */
@@ -209,11 +212,17 @@ export function authorize({ prefix, writes, before, actor, approval, voucher = (
 
   for (const { field, old, now } of records) {
     if (!now) {
+      if (field === 'helps') return 'Permintaan bantuan tidak bisa dihapus.';
       if (KEPT.has(field)) return 'Pesanan, refund dan shift tidak bisa dihapus.';
       if (field === 'vouchers' && !may('vouchers.manage')) return 'Hanya pengelola voucher yang bisa menghapus voucher.';
       continue;
     }
     if (field === 'activity' && old) return 'Riwayat aktivitas tidak bisa diubah.';
+    if (field === 'helps') {
+      // A booth only opens a waiting request; staff on duty take it and close it.
+      if (!old && (now.status !== 'waiting' || !kindIs('help.request'))) return 'Permintaan bantuan baru harus menunggu petugas.';
+      if (old && (!may('booth.run') || !kindIs('help.accept', 'help.finish'))) return 'Hanya petugas booth yang bisa menangani permintaan bantuan.';
+    }
     if (field === 'orders' && !old && now.channel === 'cashier' && !may('pos.sell')) return 'Anda tidak punya izin berjualan di kasir.';
     if (field === 'refunds') {
       if (old) return 'Refund yang tercatat tidak bisa diubah.';

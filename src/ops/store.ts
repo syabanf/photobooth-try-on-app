@@ -80,6 +80,7 @@ function starter(business: string, ownerId: string): OpsState {
     alerts: [],
     rules: [],
     notifications: [],
+    helps: [],
     staff: [{ id: ownerId, name: 'Owner', role: 'owner', branchIds: [], pinHash: '', pinSalt: '', email: '', phone: '', onDuty: true, active: true }],
     frames: [],
     faces: [],
@@ -99,7 +100,7 @@ export const ACTIVITY_LIMIT = 2000;
 export type Listener = (state: OpsState) => void;
 
 /** The lists that grow with use. Each record is saved under its own key. */
-const RECORD_FIELDS = ['orders', 'tickets', 'vouchers', 'sessions', 'refunds', 'shifts', 'alerts', 'notifications', 'faces', 'activity'] as const;
+const RECORD_FIELDS = ['orders', 'tickets', 'vouchers', 'sessions', 'refunds', 'shifts', 'alerts', 'notifications', 'helps', 'faces', 'activity'] as const;
 type RecordField = (typeof RECORD_FIELDS)[number];
 type Stored = { id: string };
 /** Ids per saved chunk of a list. */

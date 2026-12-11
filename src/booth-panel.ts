@@ -120,6 +120,9 @@ const SCREENS: Record<BoothStep, Screen> = {
   output: { icon: 'check', title: 'Selesai!', hint: 'Scan QR untuk download softcopy fotomu.', next: 'Selesai' },
 };
 
+/** A step's title, as the guest reads it on screen. */
+export const screenTitle = (step: BoothStep): string => SCREENS[step].title;
+
 /** Retakes a paid run allows, so one guest does not hold the booth. */
 export const MAX_RETAKES = 2;
 /** Untouched this long, an unpaid summary or the finished screen gives way to the next guest. */

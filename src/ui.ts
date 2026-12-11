@@ -1,14 +1,14 @@
 import { openDialog } from './dialogs';
 import { hydrateIcons, icon, type IconName } from './icons';
 
-export type OpsView = 'setup' | 'usage' | 'layouts' | 'backdrops' | 'ai' | 'aiAccount' | 'account' | 'cameras' | 'faces' | 'roles' | 'signins' | 'history' | 'pos' | 'queue' | 'sales' | 'payments' | 'reports' | 'vouchers' | 'frames' | 'branding' | 'devices' | 'staff' | 'settings';
+export type OpsView = 'setup' | 'usage' | 'layouts' | 'backdrops' | 'ai' | 'aiAccount' | 'account' | 'cameras' | 'faces' | 'roles' | 'signins' | 'history' | 'pos' | 'queue' | 'sales' | 'payments' | 'reports' | 'vouchers' | 'frames' | 'branding' | 'devices' | 'help' | 'staff' | 'settings';
 export type View = 'dashboard' | 'photobooth' | 'gallery' | 'sites' | 'session' | 'presets' | 'gate' | OpsView;
 
 /** Views that show the camera stage. */
 export const CAMERA_VIEWS: readonly View[] = ['photobooth', 'session', 'gate'];
 
 /** Business pages, drawn by src/ops/ui into one container. */
-export const OPS_VIEWS: readonly OpsView[] = ['setup', 'usage', 'layouts', 'backdrops', 'ai', 'aiAccount', 'account', 'cameras', 'faces', 'roles', 'signins', 'history', 'pos', 'queue', 'sales', 'payments', 'reports', 'vouchers', 'frames', 'branding', 'devices', 'staff', 'settings'];
+export const OPS_VIEWS: readonly OpsView[] = ['setup', 'usage', 'layouts', 'backdrops', 'ai', 'aiAccount', 'account', 'cameras', 'faces', 'roles', 'signins', 'history', 'pos', 'queue', 'sales', 'payments', 'reports', 'vouchers', 'frames', 'branding', 'devices', 'help', 'staff', 'settings'];
 export const isOpsView = (view: View): view is OpsView => (OPS_VIEWS as readonly string[]).includes(view);
 export type StatusKind = 'info' | 'warn' | 'error' | 'ok';
 
@@ -65,6 +65,7 @@ const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = 
   frames: { kicker: 'Template cetak', title: 'Bingkai', capture: 'Buka kamera' },
   branding: { kicker: 'Layar booth dan galeri', title: 'Merek', capture: 'Buka kamera' },
   devices: { kicker: 'Kamera, printer dan peringatan', title: 'Perangkat', capture: 'Buka kamera' },
+  help: { kicker: 'Tamu yang minta petugas', title: 'Bantuan', capture: 'Buka kamera' },
   staff: { kicker: 'Akses · siapa yang bisa masuk', title: 'Pengguna', capture: 'Buka kamera' },
   roles: { kicker: 'Akses · apa yang boleh tiap peran', title: 'Peran', capture: 'Buka kamera' },
   signins: { kicker: 'Akses · siapa yang masuk dan kapan', title: 'Log masuk', capture: 'Buka kamera' },
@@ -89,6 +90,8 @@ const MENU: { group: string; items: [View, string, IconName][] }[] = [
   {
     group: 'Booth',
     items: [
+      // Guests at a booth asking for staff.
+      ['help', 'Bantuan petugas', 'headset'],
       // The booths and the locations they stand in, each set up in the booth wizard.
       ['sites', 'Booth', 'booth'],
       // The cameras that take the photos, and the CCTV that watches the booths.

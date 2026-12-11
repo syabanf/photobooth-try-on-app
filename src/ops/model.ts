@@ -443,6 +443,29 @@ export interface Notification {
   at: number;
 }
 
+// ---------- staff assistance ----------
+
+export type HelpCategory = 'screen' | 'payment' | 'photo' | 'print';
+export type HelpStatus = 'waiting' | 'handling' | 'done';
+
+/** A guest at a booth asked for a staff member, or the booth asked for them after an error. */
+export interface HelpRequest {
+  id: string;
+  at: number;
+  boothId: string | null;
+  branchId: string | null;
+  category: HelpCategory;
+  /** The guest screen the request came from, in words. */
+  screen: string;
+  orderId: string | null;
+  /** What the booth knew: payment, printer, camera, the last error. */
+  detail: string;
+  status: HelpStatus;
+  /** Who took it. */
+  staffId: string | null;
+  history: { at: number; staffId: string | null; status: HelpStatus }[];
+}
+
 // ---------- people ----------
 
 export type Role = 'owner' | 'admin' | 'supervisor' | 'cashier' | 'operator';
@@ -625,6 +648,7 @@ export interface OpsState {
   alerts: Alert[];
   rules: RoutingRule[];
   notifications: Notification[];
+  helps: HelpRequest[];
   staff: Staff[];
   frames: Frame[];
   faces: FaceRecord[];

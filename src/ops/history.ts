@@ -32,6 +32,7 @@ const PREFIXES: Record<string, Area> = {
   queue: 'queue',
   display: 'queue',
   session: 'booths',
+  help: 'booths',
   print: 'booths',
   face: 'faces',
   retention: 'faces',

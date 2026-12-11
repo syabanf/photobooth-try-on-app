@@ -18,6 +18,7 @@ import type {
   CameraProfile,
   FaceRecord,
   Channel,
+  HelpRequest,
   Order,
   OrderLine,
   OpsState,
@@ -35,6 +36,7 @@ import type {
 } from './model';
 import { PAYMENT_LABELS, PAYMENT_STATUS_LABELS, SESSION_MODES } from './model';
 import { cleanName } from './face-tags';
+import { advanceHelp, HELP_CATEGORIES, openHelp, requestHelp, type NewHelp } from './help';
 import { feeFor, gatewayLabel, isExpired, methodAllowed } from './payments';
 import { afterPrint, findPrinter, noPrinterReason, pickPrinter, tally } from './printing';
 import { callNext, checkIn, completeTicket, findTicket, issueTicket, moveTicket, reRegister, recallTicket, skipTicket, ticketNumber } from './queue';
@@ -1196,6 +1198,32 @@ export class Ops {
       const popup = routeAlert(alert, this.state.rules, this.state.staff).some((delivery) => delivery.channel === 'popup');
       if (popup && (!alert.boothId || alert.boothId === device || !device)) this.hooks.toast(alert.message, 'warn');
     }
+  }
+
+  // ---------- staff assistance ----------
+
+  /** A guest or the booth asks for staff. A request of the same kind still open is returned as is. */
+  askForHelp(input: NewHelp): HelpRequest {
+    const open = openHelp(this.state.helps, input.boothId, input.category);
+    if (open) return open;
+    const id = this.store.id();
+    this.commit('help.request', `${this.boothName(input.boothId)} minta bantuan: ${HELP_CATEGORIES[input.category]}.`, (draft) => {
+      draft.helps = requestHelp(draft.helps, input, id, this.now()).helps;
+    }, { branchId: input.branchId });
+    return this.state.helps.find((help) => help.id === id)!;
+  }
+
+  /** Staff take a waiting request, or close the one they are handling. */
+  advanceHelp(id: string): void {
+    this.require('booth.run');
+    const help = this.state.helps.find((entry) => entry.id === id);
+    const actor = this.actor();
+    if (!help || !actor) throw new Error('Permintaan bantuan tidak ditemukan.');
+    const taking = help.status === 'waiting';
+    const what = `${HELP_CATEGORIES[help.category]} di ${this.boothName(help.boothId)}`;
+    this.commit(taking ? 'help.accept' : 'help.finish', `${actor.name} ${taking ? 'menangani' : 'menyelesaikan'} permintaan bantuan: ${what}.`, (draft) => {
+      draft.helps = advanceHelp(draft.helps, id, actor.id, this.now());
+    }, { branchId: help.branchId });
   }
 
   // ---------- devices ----------

@@ -89,6 +89,8 @@ export async function menuAttention(ops: Ops, nav: (view: View) => void): Promis
   if (!content.aiEnabled) items.push({ icon: 'sparkles', text: 'Edit AI dimatikan, jadi tombolnya tidak muncul setelah foto.', action: go('Nyalakan', 'ai') });
   else if (!content.aiPlaces.some((place) => place.active)) items.push({ icon: 'sparkles', text: 'Edit AI menyala tapi tidak ada tempat yang aktif.', action: go('Atur', 'ai') });
   else if (!(await aiKeyReady(ops))) items.push({ icon: 'key', text: 'Edit AI belum punya key OpenAI.', action: go('Pasang key', 'aiAccount') });
+  const waiting = state.helps.filter((help) => help.status === 'waiting');
+  if (waiting.length) items.push({ icon: 'headset', text: `${waiting.length} tamu menunggu bantuan petugas.`, action: go('Buka', 'help') });
   const offline = ops.visibleBooths().filter((point) => {
     const signal = state.health.find((entry) => entry.boothId === point.id);
     return signal && !isOnline(signal, Date.now());

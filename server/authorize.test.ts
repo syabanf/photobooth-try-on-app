@@ -61,6 +61,19 @@ describe('authorize', () => {
     expect(check([printers('error'), activity('printer.status', null)], 'operator', kiosk, before)).toMatch('tidak punya izin');
   });
 
+  it('lets a kiosk ask for help and only booth staff take or close the request', () => {
+    const kiosk = { actor: { id: null as unknown as string, permissions: new Set<Permission>() } };
+    const help = (over: Record<string, unknown> = {}) => ({ id: 'h1', at: 1, boothId: 'b1', branchId: null, category: 'print', screen: 'Selesai', orderId: null, detail: '', status: 'waiting', staffId: null, history: [], ...over });
+    const write = (value: unknown): KeyWrite => [`${P}:rec:helps:h1`, value === null ? null : JSON.stringify(value)] as KeyWrite;
+    const waiting = { [`${P}:rec:helps:h1`]: JSON.stringify(help()) };
+    expect(check([write(help()), activity('help.request', null)], 'operator', kiosk)).toBeNull();
+    expect(check([write(help({ status: 'done' })), activity('help.request', null)], 'operator', kiosk)).toMatch('menunggu petugas');
+    expect(check([write(help({ status: 'handling' })), activity('help.accept', null)], 'operator', kiosk, waiting)).toMatch('tidak punya izin');
+    expect(check([write(help({ status: 'handling', staffId: 'operator' })), activity('help.accept', 'operator')], 'operator', {}, waiting)).toBeNull();
+    expect(check([write(help({ status: 'handling' })), activity('help.accept', 'cashier')], 'cashier', {}, waiting)).toMatch('tidak punya izin');
+    expect(check([write(null)], 'owner', {}, waiting)).toMatch('tidak bisa dihapus');
+  });
+
   it('lets only content managers change what the photobooth offers', () => {
     const hide = (by: Role): KeyWrite[] => [[P, doc({ boothContent: { hiddenLayouts: ['A'], hiddenBackgrounds: [], aiEnabled: true, aiPlaces: [] } })], activity('booth.content', by)];
     expect(check(hide('admin'), 'admin')).toBeNull();

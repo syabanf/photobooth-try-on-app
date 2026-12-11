@@ -18,6 +18,7 @@ import { renderFrames } from './pages/frames';
 import { renderPayments } from './pages/payments';
 import { renderPos } from './pages/pos';
 import { renderQueue } from './pages/queue';
+import { renderHelp } from './pages/help';
 import { renderReports } from './pages/reports';
 import { renderSales } from './pages/sales';
 import { renderSettings } from './pages/settings';
@@ -59,6 +60,7 @@ const PAGES: Record<OpsView, { render: Render; permission: Permission | null }> 
   frames: { render: renderFrames, permission: 'frames.manage' },
   branding: { render: renderBranding, permission: 'branding.manage' },
   devices: { render: renderDevices, permission: 'devices.manage' },
+  help: { render: renderHelp, permission: 'booth.run' },
   staff: { render: renderStaff, permission: 'staff.manage' },
   settings: { render: renderSettings, permission: 'settings.manage' },
 };
