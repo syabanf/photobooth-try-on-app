@@ -9186,32 +9186,6 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   font-size: calc(20 * var(--k));
 }
 
-.booth-stage-mark {
-  display: grid;
-  justify-items: center;
-  gap: calc(24 * var(--k));
-  color: var(--ink);
-}
-
-.booth-stage-check {
-  display: grid;
-  place-items: center;
-  width: calc(160 * var(--k));
-  height: calc(160 * var(--k));
-  border: calc(6 * var(--k)) solid var(--ink);
-  border-radius: 50%;
-}
-
-.booth-stage-check svg {
-  width: calc(80 * var(--k));
-  height: calc(80 * var(--k));
-}
-
-.booth-stage-mark strong {
-  font-size: calc(48 * var(--k));
-  font-weight: 700;
-}
-
 .booth-review {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -9392,7 +9366,7 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 }
 
 /* The mascot sheet on the kiosk: sky and trees behind whatever fills the camera side (QRIS, the
-   paid check, the shots, the frame preview, the result), the rainbow under the header and the
+   shots, the frame preview, the result), the rainbow under the header and the
    camera, and Mounty waving on the welcome panel. */
 .shell[data-view='photobooth'] :is(.booth-stage, #stageView[data-step='frame'] .sheet-float, #stageView[data-step='output'] .stage-result) {
   background:
@@ -9581,6 +9555,45 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   text-align: center;
 }
 
+.booth-help-options,
+.booth-help-faq {
+  width: 100%;
+}
+
+.booth-help-faq {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  text-align: left;
+}
+
+.booth-help-faq-title {
+  color: var(--ink);
+  font-size: 20px;
+}
+
+.booth-help-faq-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  font-size: 18px;
+}
+
+.booth-help-faq-item summary {
+  min-height: 56px;
+  padding: 14px 18px;
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.booth-help-faq-item p {
+  margin: 0;
+  padding: 0 18px 16px;
+  color: var(--body);
+  line-height: 1.5;
+}
+
 .booth-help-mark {
   display: grid;
   place-items: center;
@@ -9606,6 +9619,15 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   margin: 0;
   color: var(--body);
   font-size: 20px;
+}
+
+/* The questions make the dialog scroll on a short screen; Tutup stays in reach. */
+.booth-help-dialog .dialog-foot {
+  position: sticky;
+  bottom: -24px;
+  margin: 0 -24px -24px;
+  padding: 12px 24px 24px;
+  background: var(--card);
 }
 
 .booth-help-dialog .dialog-foot .btn {

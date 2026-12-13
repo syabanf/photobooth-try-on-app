@@ -165,7 +165,7 @@ export function renderAiPresets(context: PageContext): HTMLElement {
     }, 'sparkles'),
     act('Tambah tempat', 'btn btn-secondary', () => editPlace(ops, redraw), 'plus'),
   );
-  if (!content.aiEnabled) part.body.append(el('p', 'callout', 'Edit AI mati: tombolnya tidak muncul di layar hasil photobooth.'));
+  if (!content.aiEnabled) part.body.append(el('p', 'callout', 'Edit AI mati: tombolnya tidak muncul di layar Pilih frame.'));
   part.body.append(
     table(
       [

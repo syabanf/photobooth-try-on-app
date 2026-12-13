@@ -51,6 +51,15 @@ export function faceBox(landmarks: readonly LandmarkLike[], width: number, heigh
   return { x, y, width: boxWidth, height: boxHeight };
 }
 
+/** How tall the biggest face may be, as a share of the picture, before Edit AI copies it too big. */
+const FACE_SHARE = 0.18;
+
+/** How much to shrink a shot so its biggest face, forehead to chin, reads as seen from a distance. */
+export function stepBackScale(faces: readonly (readonly LandmarkLike[])[]): number {
+  const biggest = Math.max(0, ...faces.map((face) => face[152].y - face[10].y));
+  return biggest > FACE_SHARE ? Math.max(0.3, FACE_SHARE / biggest) : 1;
+}
+
 /** Cuts the headshot out of the camera picture at `size` pixels tall, mirrored like the screen. */
 export function cropFace(video: HTMLVideoElement, landmarks: readonly LandmarkLike[], size = 640): HTMLCanvasElement {
   const width = video.videoWidth;

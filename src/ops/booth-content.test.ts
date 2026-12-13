@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { SCENERY } from '../backgrounds';
+import { LAYOUTS } from '../photobooth';
 import { DEFAULT_AI_PLACES, withBoothDefaults } from './booth-content';
 
 describe('booth content', () => {
-  it('shows everything when nothing was saved', () => {
+  it('offers the one-photo layout and every backdrop when nothing was saved', () => {
     const content = withBoothDefaults(null);
-    expect(content.hiddenLayouts).toEqual([]);
+    expect(LAYOUTS.filter((layout) => !content.hiddenLayouts.includes(layout.id)).map((layout) => layout.id)).toEqual(['L']);
     expect(content.hiddenBackgrounds).toEqual([]);
     expect(content.aiEnabled).toBe(true);
     expect(content.aiPlaces.length).toBe(DEFAULT_AI_PLACES.length);

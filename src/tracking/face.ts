@@ -30,10 +30,10 @@ export function detectFace(
 let group: Promise<FaceLandmarker> | null = null;
 
 /**
- * Up to six faces in the current frame: the whole party at the entrance camera, left to right.
+ * Up to six faces in the current frame or in a finished shot: the whole party, left to right.
  * A video-mode landmarker of its own, since the try-on tracker follows one face only.
  */
-export async function detectFaces(video: HTMLVideoElement): Promise<NormalizedLandmark[][]> {
+export async function detectFaces(picture: HTMLVideoElement | HTMLCanvasElement): Promise<NormalizedLandmark[][]> {
   group ??= createWithFallback(async (delegate) =>
     FaceLandmarker.createFromOptions(await getVisionFileset(), {
       baseOptions: { modelAssetPath: await modelUrl('face'), delegate },
@@ -46,6 +46,6 @@ export async function detectFaces(video: HTMLVideoElement): Promise<NormalizedLa
     group = null;
     throw e;
   });
-  const faces = (await group).detectForVideo(video, nextTimestamp()).faceLandmarks;
+  const faces = (await group).detectForVideo(picture, nextTimestamp()).faceLandmarks;
   return [...faces].sort((a, b) => a[1].x - b[1].x);
 }

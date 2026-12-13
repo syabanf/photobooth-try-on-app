@@ -2,6 +2,7 @@
 // backdrops show, whether Edit AI is on, and the places Edit AI can put people in. Saved in the
 // business document; the photobooth reads it without sign-in from /api/public/booth-content.
 
+import { LAYOUTS } from '../photobooth';
 import type { AiPlace, BoothContent, BoothSetup } from './model';
 
 /** Sent on window when Konten booth saves, so the photobooth in the same window updates at once. */
@@ -21,8 +22,11 @@ export const DEFAULT_AI_PLACES: readonly AiPlace[] = [
   place('we', 'WE Playground', 'dusun-we'),
 ];
 
+/** New booths offer the one-photo sheet alone; staff switch the others on in Konten booth. */
+const START_HIDDEN = LAYOUTS.filter((layout) => layout.cells.length > 1).map((layout) => layout.id);
+
 export function defaultBoothContent(): BoothContent {
-  return { hiddenLayouts: [], hiddenBackgrounds: [], aiEnabled: true, aiPlaces: DEFAULT_AI_PLACES.map((entry) => ({ ...entry })), booths: {} };
+  return { hiddenLayouts: [...START_HIDDEN], hiddenBackgrounds: [], aiEnabled: true, aiPlaces: DEFAULT_AI_PLACES.map((entry) => ({ ...entry })), booths: {} };
 }
 
 /** A saved value with the fields a newer app added filled in. */
@@ -56,7 +60,7 @@ export async function fetchBoothContent(): Promise<BoothContent> {
     const response = await fetch('/api/public/booth-content', { cache: 'no-store' });
     if (response.ok) return withBoothDefaults(await response.json());
   } catch {
-    // Offline or no booth server: the booth shows everything.
+    // Offline or no booth server: the booth shows what a new one does.
   }
   return defaultBoothContent();
 }

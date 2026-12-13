@@ -1,11 +1,14 @@
-// Edit AI after a photobooth run: the staff pick a new background, a retouch, or both, the booth
+// Edit AI on Pilih frame, before the sheet prints: the guest or staff pick a new background, a retouch, or both, the booth
 // server sends each shot to OpenAI (scripts/ai-edit.mjs), and the edited shots go back into the
 // same sheet layout. The OpenAI key stays on the booth server. The places come from Konten booth;
 // a place with a Dusun Bambu photo sends it along as a second image, so the people land in the real place.
 
 import { SCENERY, loadBackground, type Background } from './backgrounds';
 import { openDialog, waitScreen } from './dialogs';
+import { stepBackScale } from './faces';
+import { coverCrop } from './fit';
 import type { AiPlace } from './ops/model';
+import { detectFaces } from './tracking/face';
 
 type Mode = 'background' | 'retouch' | 'both';
 
@@ -16,9 +19,9 @@ type Mode = 'background' | 'retouch' | 'both';
 const MAKKAH: AiPlace = { id: 'makkah', label: 'Foto di Makkah', backgroundId: null, prompt: '', active: true };
 
 const MODES: readonly [Mode, string, string][] = [
-  ['both', 'Tempat + retouch', 'Berdiri di tempat itu, wajah dihaluskan'],
-  ['background', 'Pindah tempat', 'Wajah tetap, pose disesuaikan dengan tempatnya'],
-  ['retouch', 'Retouch', 'Latar tetap, wajah dirapikan'],
+  ['both', 'Tempat + retouch', 'Wajahmu dipakai, badan dan baju digambar baru, kulit dihaluskan'],
+  ['background', 'Pindah tempat', 'Wajahmu dipakai, badan, baju dan pose digambar baru'],
+  ['retouch', 'Retouch', 'Latar, badan dan baju tetap, wajah dirapikan'],
 ];
 
 /** The backdrop photo a place sends along, if it has one. */
@@ -30,15 +33,19 @@ interface Place {
   text?: string;
 }
 
-/** A venue photo as a JPEG data URL, at most 1536 px on its long side. */
-async function referenceOf(background: Background): Promise<string> {
-  const image = (await loadBackground(background)).image!;
-  const scale = Math.min(1, 1536 / Math.max(image.naturalWidth, image.naturalHeight));
+/** Fills the canvas with a picture, cutting what does not fit its shape. */
+function drawCover(canvas: HTMLCanvasElement, picture: HTMLImageElement | ImageBitmap): void {
+  const crop = coverCrop(picture.width, picture.height, canvas.height / canvas.width);
+  canvas.getContext('2d')!.drawImage(picture, crop.x, crop.y, crop.w, crop.h, 0, 0, canvas.width, canvas.height);
+}
+
+/** A venue photo as a JPEG data URL, cut to the shot's shape: the model adds the people to it as it is. */
+async function referenceOf(background: Background, shot: HTMLCanvasElement): Promise<string> {
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(image.naturalWidth * scale);
-  canvas.height = Math.round(image.naturalHeight * scale);
-  canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', 0.88);
+  canvas.width = 1536;
+  canvas.height = Math.round((1536 * shot.height) / shot.width);
+  drawCover(canvas, (await loadBackground(background)).image!);
+  return canvas.toDataURL('image/jpeg', 0.9);
 }
 
 /** True when the booth server has an OpenAI key; false on any other device or without one. */
@@ -54,23 +61,46 @@ export async function aiEditEnabled(): Promise<boolean> {
 /** Redraws a Preset AI template the booth filled with pasted faces, so the guests stand in it. */
 export const redrawPreset = (draft: HTMLCanvasElement, prompt: string): Promise<HTMLCanvasElement> => editShot(draft, 'preset', {}, prompt);
 
-/** Sends one shot to the booth server and returns the edit, drawn back at the shot's own size. */
+/**
+ * The shot as if the camera stood further back: shrunk on a grey margin until its biggest face is
+ * small. The model copies head size from what it sees, so a close face would come back too big.
+ */
+async function stepBack(shot: HTMLCanvasElement): Promise<HTMLCanvasElement> {
+  const scale = await detectFaces(shot).then(stepBackScale, (error) => {
+    console.warn('Edit AI: no face size, sending the shot as it is', error);
+    return 1;
+  });
+  if (scale === 1) return shot;
+  const out = document.createElement('canvas');
+  // At least 1536 wide, so the shrunken faces keep their detail.
+  out.width = Math.max(shot.width, 1536);
+  out.height = Math.round((out.width * shot.height) / shot.width);
+  const ctx = out.getContext('2d')!;
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, out.width, out.height);
+  const w = out.width * scale;
+  const h = out.height * scale;
+  ctx.drawImage(shot, (out.width - w) / 2, (out.height - h) / 2, w, h);
+  return out;
+}
+
+/** Sends one shot to the booth server and returns the edit in the shot's own shape. */
 async function editShot(shot: HTMLCanvasElement, mode: Mode | 'makkah' | 'preset', place: Place, note: string): Promise<HTMLCanvasElement> {
+  // A retouch keeps the picture, and a template already has its people placed.
+  const sent = mode === 'retouch' || mode === 'preset' ? shot : await stepBack(shot);
   const response = await fetch('/api/ai/edit', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ image: shot.toDataURL('image/jpeg', 0.9), width: shot.width, height: shot.height, mode, reference: place.reference, background: place.text, note }),
+    body: JSON.stringify({ image: sent.toDataURL('image/jpeg', 0.9), width: shot.width, height: shot.height, mode, reference: place.reference, background: place.text, note }),
   });
   if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? `Edit AI gagal (${response.status}).`);
   const picture = await createImageBitmap(await response.blob());
-  // The model answers at a fixed size; cover-fit it back so the sheet layout stays the same.
   const out = document.createElement('canvas');
-  out.width = shot.width;
-  out.height = shot.height;
-  const scale = Math.max(out.width / picture.width, out.height / picture.height);
-  const w = picture.width * scale;
-  const h = picture.height * scale;
-  out.getContext('2d')!.drawImage(picture, (out.width - w) / 2, (out.height - h) / 2, w, h);
+  // Keep the model's extra pixels, since the people are small. A template prints at its own size.
+  const grow = mode === 'preset' ? 1 : Math.max(1, picture.width / shot.width);
+  out.width = Math.round(shot.width * grow);
+  out.height = Math.round(shot.height * grow);
+  drawCover(out, picture);
   picture.close();
   return out;
 }
@@ -143,10 +173,10 @@ function textInput(placeholder: string): HTMLInputElement {
 }
 
 /**
- * Opens the Edit AI dialog for a run's shots. `apply` gets the edited shots when staff keep them, and
+ * Opens the Edit AI dialog for a run's shots. `apply` gets the edited shots when the guest keeps them, and
  * what the reports count: the place id, 'custom' for a typed place, or 'retouch' for a retouch alone.
  */
-export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly AiPlace[], apply: (edited: HTMLCanvasElement[], aiPlace: string) => Promise<void>): void {
+export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly AiPlace[], apply: (edited: HTMLCanvasElement[], aiPlace: string) => void): void {
   let mode: Mode = 'both';
   let chosen: AiPlace | undefined = places[0];
   let edited: HTMLCanvasElement[] | null = null;
@@ -191,22 +221,15 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
 
   const dialog = openDialog({
     title: 'Edit AI',
-    description: 'Ganti latar atau rapikan wajah di semua foto lembar ini. Hasilnya tersimpan sebagai lembar baru di galeri.',
+    description: 'Ganti latar atau rapikan wajah di semua foto lembar ini. Hasilnya dipakai di lembar yang akan dicetak.',
     body: [modeField, backgroundField, field('Catatan tambahan', note), strip, status],
     footer: [cancel, run],
   });
 
   run.addEventListener('click', async () => {
     if (edited) {
-      run.disabled = true;
-      status.textContent = 'Menyimpan lembar baru…';
-      try {
-        await apply(edited, used);
-        dialog.close();
-      } catch (error) {
-        status.textContent = (error as Error).message;
-        run.disabled = false;
-      }
+      apply(edited, used);
+      dialog.close();
       return;
     }
     run.disabled = true;
@@ -218,7 +241,7 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
       if (mode !== 'retouch' && !typed && !chosen) throw new Error('Pilih latar atau tulis tempatnya.');
       // Makkah keeps only the faces, so it runs as its own edit whatever the mode says.
       const makkah = mode !== 'retouch' && !typed && chosen === MAKKAH;
-      const place: Place = mode === 'retouch' || makkah ? {} : typed ? { text: typed } : photo ? { reference: await referenceOf(photo) } : { text: chosen!.prompt };
+      const place: Place = mode === 'retouch' || makkah ? {} : typed ? { text: typed } : photo ? { reference: await referenceOf(photo, shots[0]) } : { text: chosen!.prompt };
       used = mode === 'retouch' ? 'retouch' : typed ? 'custom' : chosen!.id;
       // Each shot takes OpenAI 20 to 60 seconds.
       wait = waitScreen('Silakan tunggu', 'AI sedang mengedit fotomu. Jangan tutup halaman ini.', 40_000);
@@ -230,7 +253,7 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
         showShots([...results, ...shots.slice(results.length)]);
       }
       edited = results;
-      status.textContent = 'Selesai. Cek hasilnya, lalu pakai untuk membuat lembar baru.';
+      status.textContent = 'Selesai. Cek hasilnya, lalu pakai di lembar fotomu.';
       run.textContent = 'Pakai hasil ini';
     } catch (error) {
       status.textContent = (error as Error).message;

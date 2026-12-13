@@ -107,8 +107,22 @@ const ui = mountUi(document.body, {
 
 const shareDialog = mountShareDialog();
 
-/** The last finished run, kept so Edit AI can rebuild its sheet from the raw shots. */
-let lastRun: { shots: HTMLCanvasElement[]; settings: ReturnType<typeof booth.settings>; date: Date; background: string } | null = null;
+/** The last finished run: the camera's shots, and Edit AI's version of them when the guest keeps one. */
+let lastRun: {
+  shots: HTMLCanvasElement[];
+  ai: { shots: HTMLCanvasElement[]; place: string } | null;
+  settings: ReturnType<typeof booth.settings>;
+  date: Date;
+  background: string;
+} | null = null;
+
+/** Puts Edit AI's shots on the run's sheet, or the camera's own with null, and redraws the preview. */
+function useAiShots(ai: { shots: HTMLCanvasElement[]; place: string } | null): void {
+  if (!lastRun) return;
+  lastRun.ai = ai;
+  booth.setAiEdited(ai !== null);
+  schedulePreview();
+}
 
 /** The business records the guest page sells with, and the booth this device belongs to. */
 let guestSales: { ops: Ops; boothId: string } | null = null;
@@ -185,15 +199,15 @@ const booth = mountBoothPanel({
   onAiEdit() {
     const run = lastRun;
     if (!run) return;
-    openAiEdit(run.shots, content.aiPlaces.filter((place) => place.active), async (edited, aiPlace) => {
-      const sheet = await composeBooth(edited, run.settings.layout, run.settings.frame, run.settings.caption, run.date);
-      const blob = await canvasToBlob(sheet);
-      await saveShot(blob, 'ai', devicePoint(), run.settings.layout, null, { background: run.background, aiPlace });
-      booth.setResult(blob);
-      void offerDownload(blob, 'ai', aiPlace);
-      await gallery.refresh();
-      setStatus('Lembar hasil Edit AI tersimpan di galeri.', 'ok');
+    // Every edit starts from the camera's shots, so a second try does not edit an edit.
+    openAiEdit(run.shots, content.aiPlaces.filter((place) => place.active), (shots, place) => {
+      useAiShots({ shots, place });
+      setStatus('Hasil Edit AI terpasang. Pilih frame, lalu lanjut.', 'ok');
     });
+  },
+  onAiUndo() {
+    useAiShots(null);
+    setStatus('Foto asli terpasang lagi.', 'ok');
   },
   onCancel: () => (state.booth.cancelled = true),
   onOpenGallery: () => showView('gallery'),
@@ -364,7 +378,7 @@ async function refreshPreview(): Promise<void> {
   try {
     const settings = booth.settings();
     const shot = framing ? null : currentFrame();
-    const shots = framing ? lastRun!.shots : Array.from({ length: shotsFor(settings.layout) }, () => shot!);
+    const shots = framing ? (lastRun!.ai ?? lastRun!).shots : Array.from({ length: shotsFor(settings.layout) }, () => shot!);
     state.previewFramed = !!framing;
     const sheet = await composeBooth(shots, settings.layout, settings.frame, settings.caption, new Date());
     if (state.view === 'photobooth' && !state.booth.running) booth.showPreview(sheet);
@@ -411,7 +425,8 @@ async function startPhotobooth(): Promise<void> {
       setStatus('Photobooth dibatalkan.', 'info');
       return;
     }
-    lastRun = { shots, settings, date: new Date(), background: NO_BACKGROUND.id };
+    lastRun = { shots, ai: null, settings, date: new Date(), background: NO_BACKGROUND.id };
+    booth.setAiEdited(false);
     booth.setShots(shots);
     setStatus('Fotomu sudah siap. Pilih frame atau ulangi.', 'ok');
   } catch (e) {
@@ -434,13 +449,14 @@ async function finishRun(): Promise<void> {
   if (!run) return;
   const { frame, caption } = booth.settings();
   const receipt = booth.receipt();
+  const kind = run.ai ? 'ai' : 'photobooth';
   try {
-    const sheet = await composeBooth(run.shots, run.settings.layout, frame, caption, run.date);
+    const sheet = await composeBooth((run.ai ?? run).shots, run.settings.layout, frame, caption, run.date);
     const blob = await canvasToBlob(sheet);
-    await saveShot(blob, 'photobooth', devicePoint(), run.settings.layout, null, { background: run.background });
+    await saveShot(blob, kind, devicePoint(), run.settings.layout, null, { background: run.background, aiPlace: run.ai?.place });
     booth.setPrint(receipt?.print ? 'printing' : 'hidden');
     booth.setResult(blob);
-    void offerDownload(blob, 'photobooth');
+    void offerDownload(blob, kind, run.ai?.place);
     void gallery.refresh();
     if (receipt?.print) {
       paidPrint = { receipt, layout: run.settings.layout };

@@ -1,8 +1,10 @@
-// Bantuan Petugas on the guest screens. The guest picks what went wrong; the booth saves a help
+// Bantuan Petugas on the guest screens. Below the problems sits a short FAQ, for guests who only
+// need an answer. The guest picks what went wrong; the booth saves a help
 // request that staff see on /admin, and the dialog follows it from waiting to handled. Nothing
 // here touches the run: the photos, the payment and the step stay where they were. The booth also
 // asks on its own when the printer or the camera fails.
 
+import { MAX_RETAKES } from './booth-panel';
 import { openDialog, type DialogHandle } from './dialogs';
 import { el } from './dom';
 import { HELP_CATEGORIES } from './ops/help';
@@ -22,6 +24,15 @@ export interface HelpSource {
 
 const CATEGORY_ICONS: Record<HelpCategory, IconName> = { screen: 'hand', payment: 'qr', photo: 'camera', print: 'printer' };
 const CALL_NEAREST = 'Panggil petugas terdekat, ya.';
+
+/** What guests ask most, answered without calling anyone. */
+const faq = (retentionDays: number): [question: string, answer: string][] => [
+  ['Sudah bayar, tapi layar belum lanjut?', 'Tunggu sebentar, booth mengecek pembayaran setiap beberapa detik. Kalau masih belum lanjut, jangan bayar lagi. Pilih Masalah pembayaran di atas dan tunjukkan bukti bayarmu ke petugas.'],
+  ['Bisa ulangi foto?', `Bisa, sampai ${MAX_RETAKES} kali tanpa bayar lagi. Ketuk Ulangi foto setelah sesi selesai, sebelum fotomu dicetak.`],
+  ['Bagaimana cara download fotonya?', `Scan QR di layar Selesai dengan kamera ponsel. Link-nya berlaku ${retentionDays} hari.`],
+  ['Fotonya tidak keluar dari printer?', 'Cetak satu lembar butuh sekitar 15 detik. Kalau layar menulis foto belum tercetak, ketuk Cetak ulang atau pilih Foto tidak tercetak di atas.'],
+  ['Bisa ganti latar dengan AI?', 'Ketuk Edit AI di layar Pilih frame, kalau tombolnya ada. AI memakai wajahmu dan menggambar badan serta bajunya baru. Tiap foto butuh 20 sampai 60 detik.'],
+];
 
 /** Saves a request and resolves once the server holds it. Throws when it could not be sent. */
 async function send(source: HelpSource, category: HelpCategory, detail = ''): Promise<HelpRequest> {
@@ -91,11 +102,20 @@ export function mountBoothHelp(button: HTMLButtonElement, source: HelpSource): {
       });
       options.append(option);
     }
-    body.append(options);
+    const questions = el('div', 'booth-help-faq');
+    questions.append(el('strong', 'booth-help-faq-title', 'Pertanyaan yang sering ditanya'));
+    for (const [question, answer] of faq(source.sales()?.ops.state.settings.retentionDays ?? 30)) {
+      const item = el('details', 'booth-help-faq-item');
+      // One shared name, so opening an answer closes the last one.
+      item.name = 'booth-faq';
+      item.append(el('summary', '', question), el('p', '', answer));
+      questions.append(item);
+    }
+    body.append(options, questions);
     const done = el('button', 'btn btn-outline booth-back', 'Tutup');
     done.type = 'button';
     done.addEventListener('click', close);
-    dialog = openDialog({ title: 'Butuh bantuan?', description: 'Pilih kendalanya. Petugas akan datang ke booth ini.', body: [body], footer: [done] });
+    dialog = openDialog({ title: 'Butuh bantuan?', description: 'Pilih kendalanya dan petugas akan datang, atau baca jawaban di bawah.', body: [body], footer: [done] });
     dialog.root.classList.add('booth-help-dialog');
     // The dialog's own close button and backdrop end the follow-up too.
     for (const closer of dialog.root.querySelectorAll('[data-close]')) closer.addEventListener('click', () => stop());

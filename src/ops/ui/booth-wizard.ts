@@ -176,7 +176,7 @@ export function openBoothWizard({ ops, backend, sites, point, locationId, onDone
   function stepAi(): HTMLElement[] {
     const grid = el('div', 'choice-grid');
     for (const [value, title, meta] of [
-      [true, 'Ya, pakai Edit AI', 'Tombol Edit AI muncul setelah foto'],
+      [true, 'Ya, pakai Edit AI', 'Tombol Edit AI muncul di layar Pilih frame'],
       [false, 'Tidak', 'Booth ini hanya mencetak foto apa adanya'],
     ] as const) {
       const button = el('button', `choice${setup.aiEnabled === value ? ' is-active' : ''}`);

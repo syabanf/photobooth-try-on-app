@@ -188,8 +188,6 @@
                       <div id="boothPay" class="booth-pay" aria-live="polite"></div>
                     </div>
 
-                    <div class="step-panel" data-panel="paid" hidden></div>
-
                     <div class="step-panel" data-panel="layout" hidden>
                       <div id="boothLayouts" class="layout-groups"></div>
                     </div>
@@ -198,8 +196,8 @@
                       <div class="field">
                         <p class="kicker kicker-icon"><i data-icon="clock"></i>Timer</p>
                         <div id="boothTimers" class="pill-tabs pill-tabs--full">
-                          <button type="button" class="pill-tab" data-seconds="3">3 detik</button>
-                          <button type="button" class="pill-tab is-active" data-seconds="5">5 detik</button>
+                          <button type="button" class="pill-tab is-active" data-seconds="3">3 detik</button>
+                          <button type="button" class="pill-tab" data-seconds="5">5 detik</button>
                           <button type="button" class="pill-tab" data-seconds="10">10 detik</button>
                         </div>
                       </div>
@@ -216,6 +214,10 @@
                         <span class="kicker kicker-icon"><i data-icon="edit"></i>Tulisan</span>
                         <input id="boothCaption" class="input" type="text" maxlength="32" value="Dusun Bambu" />
                       </label>
+                      <div class="booth-extra">
+                        <button id="boothAiEdit" type="button" class="btn btn-outline" hidden><i data-icon="sparkles"></i>Edit AI</button>
+                        <button id="boothAiUndo" type="button" class="btn btn-outline" hidden><i data-icon="undo"></i>Pakai foto asli</button>
+                      </div>
                     </div>
 
                     <div class="step-panel" data-panel="output" hidden>
@@ -224,7 +226,6 @@
                       <div id="boothResultActions" class="booth-extra">
                         <button id="boothPrint" type="button" class="btn btn-outline" hidden><i data-icon="printer"></i><span>Cetak ulang</span></button>
                         <button id="boothShare" type="button" class="btn btn-outline"><i data-icon="share"></i>Bagikan</button>
-                        <button id="boothAiEdit" type="button" class="btn btn-outline" hidden><i data-icon="sparkles"></i>Edit AI</button>
                         <button id="boothOpenGallery" type="button" class="btn btn-ghost staff-only"><i data-icon="images"></i>Galeri</button>
                       </div>
                     </div>

@@ -1,6 +1,6 @@
 // The photobooth's guest flow, as the WE Photobooth wireframes draw it: pick the service, see what
-// it costs, pay by QRIS, then layout, timer, four shots, review, frame, and print with a download
-// QR. Each screen is one step with a pictogram, a title, a short instruction and one main button.
+// it costs, pay by QRIS, then layout (when staff offer more than one), timer, the shots, review,
+// frame, and print with a download QR. Each screen is one step with a pictogram, a title, a short instruction and one main button.
 // The camera side shows the live view, the QRIS code, the shots to review, or the finished sheet.
 
 import { paintedBackdrop, type Background } from './backgrounds';
@@ -27,8 +27,10 @@ export interface BoothPanelHandlers {
   /** The guest left the finished screen; the next guest starts over. */
   onDone(): void;
   onOpenGallery(): void;
-  /** Opens Edit AI for the finished run's shots. */
+  /** Opens Edit AI for the run's shots, before the sheet is printed. */
   onAiEdit(): void;
+  /** Puts the camera's own shots back on the sheet. */
+  onAiUndo(): void;
   /** Opens the share sheet for the finished sheet. */
   onShare(sheet: Blob): void;
   /** Prints the sheet on screen again, after a print that did not come out. */
@@ -37,7 +39,7 @@ export interface BoothPanelHandlers {
   onSettingsChange(): void;
 }
 
-export type BoothStep = 'welcome' | 'summary' | 'pay' | 'paid' | 'layout' | 'ready' | 'review' | 'frame' | 'output';
+export type BoothStep = 'welcome' | 'summary' | 'pay' | 'layout' | 'ready' | 'review' | 'frame' | 'output';
 
 export interface BoothPanel {
   settings(): BoothSettings;
@@ -45,6 +47,8 @@ export interface BoothPanel {
   setRunning(running: boolean): void;
   /** The shots of a finished run, for the guest to review before picking a frame. */
   setShots(shots: readonly HTMLCanvasElement[]): void;
+  /** Whether the sheet holds Edit AI's shots, so the guest can go back to the camera's own. */
+  setAiEdited(edited: boolean): void;
   /** The finished sheet: the flow moves to the last screen. */
   setResult(blob: Blob): void;
   /** The phone download link for the latest sheet: 'loading' while it uploads, null when there is none. */
@@ -112,7 +116,6 @@ const SCREENS: Record<BoothStep, Screen> = {
   welcome: { icon: 'aperture', title: 'Pilih jenis photobooth', hint: 'Ketuk salah satu untuk mulai.' },
   summary: { icon: 'receipt', title: 'Ringkasan', hint: 'Pilih cetak atau digital, lalu bayar.', back: 'welcome' },
   pay: { icon: 'qr', title: 'Bayar sekarang', hint: 'Scan QR di samping untuk melanjutkan.', back: 'summary' },
-  paid: { icon: 'check', title: 'Pembayaran berhasil!', hint: 'Siapkan dirimu, yuk.', next: 'Lanjut' },
   layout: { icon: 'grid', title: 'Pilih layout', hint: 'Mau berapa pose di lembar fotomu?', next: 'Lanjut' },
   ready: { icon: 'camera', title: 'Siap foto!', hint: 'Tekan tombol di bawah untuk mulai foto.', next: 'Mulai Foto', back: 'layout' },
   review: { icon: 'images', title: 'Fotomu sudah siap!', hint: 'Ulangi kalau belum suka, atau lanjut pilih frame.', next: 'Pilih Frame' },
@@ -167,10 +170,11 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   const stageView = $<HTMLElement>('#stageView');
   const retake = $<HTMLButtonElement>('#boothRetake');
   const printButton = $<HTMLButtonElement>('#boothPrint');
+  const aiUndo = $<HTMLButtonElement>('#boothAiUndo');
   const previewCanvas = document.createElement('canvas');
   preview.append(previewCanvas);
 
-  const settings: BoothSettings = { layout: 'C', frame: FRAMES[0], seconds: 5, caption: 'Dusun Bambu' };
+  const settings: BoothSettings = { layout: 'L', frame: FRAMES[0], seconds: 3, caption: 'Dusun Bambu' };
   let step: BoothStep = 'layout';
   let running = false;
   let latest: { blob: Blob; url: string } | null = null;
@@ -181,9 +185,14 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   let retakes = 0;
   let print: PrintState = 'hidden';
   let idle = 0;
+  let hiddenLayouts = new Set<string>();
 
-  /** Staff run the booth with no paywall, so their flow starts at the layouts. */
-  const start = (): BoothStep => (paywall ? 'welcome' : 'layout');
+  /** With one layout on there is nothing to pick, so the run opens on the live preview. */
+  const oneLayout = () => LAYOUTS.length - hiddenLayouts.size === 1;
+  const runStart = (): BoothStep => (oneLayout() ? 'ready' : 'layout');
+  /** Staff run the booth with no paywall, so their flow starts at the run. */
+  const start = (): BoothStep => (paywall ? 'welcome' : runStart());
+  const backOf = (from: BoothStep): BoothStep | undefined => (from === 'ready' && oneLayout() ? undefined : SCREENS[from].back);
 
   function goTo(target: BoothStep): void {
     step = target;
@@ -196,13 +205,12 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     else if (screen.next) next.querySelector('span')!.textContent = screen.next;
     next.hidden = !screen.next;
     next.disabled = false;
-    back.hidden = !screen.back;
+    back.hidden = !backOf(target);
     stageView.dataset.step = target;
     // The sheet takes the camera's place on the last two screens; the live view comes back after.
     result.hidden = target !== 'output';
     if (target !== 'frame' && target !== 'layout' && target !== 'ready') preview.hidden = true;
-    if (!['pay', 'paid', 'review'].includes(target)) showStage(null);
-    if (target === 'paid') showStage(paidMark());
+    if (!['pay', 'review'].includes(target)) showStage(null);
     if (target === 'review') retake.hidden = retakes >= MAX_RETAKES;
     // The live preview redraws on its own beat; the frame screen draws the run's shots once.
     if (target === 'frame') handlers.onSettingsChange();
@@ -228,7 +236,8 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
         paid = true;
         receipt = bought;
         retakes = 0;
-        goTo(confirmed ? 'paid' : 'layout');
+        goTo(runStart());
+        if (confirmed) title.textContent = 'Pembayaran berhasil!';
       },
     });
   }
@@ -243,7 +252,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     latest = null;
     result.removeAttribute('src');
     if (paywall) openPayment();
-    goTo(paywall ? 'welcome' : 'layout');
+    goTo(start());
   }
 
   function armIdle(): void {
@@ -289,7 +298,6 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     }),
   );
 
-  let hiddenLayouts = new Set<string>();
   drawLayouts($('#boothLayouts'), settings.layout, hiddenLayouts);
   drawServices($('#boothServices'), () => goTo('summary'));
 
@@ -312,8 +320,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   });
 
   next.addEventListener('click', () => {
-    if (step === 'paid') goTo('layout');
-    else if (step === 'layout') goTo('ready');
+    if (step === 'layout') goTo('ready');
     else if (step === 'ready') running ? handlers.onCancel() : handlers.onStart();
     else if (step === 'review') goTo('frame');
     else if (step === 'frame') {
@@ -324,7 +331,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   });
   back.addEventListener('click', () => {
     if ((step === 'summary' || step === 'pay') && payment?.back()) return;
-    const target = SCREENS[step].back;
+    const target = backOf(step);
     if (!target) return;
     if (target === 'welcome') reset();
     else goTo(target);
@@ -337,6 +344,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   });
   $<HTMLButtonElement>('#boothOpenGallery').addEventListener('click', handlers.onOpenGallery);
   $<HTMLButtonElement>('#boothAiEdit').addEventListener('click', handlers.onAiEdit);
+  aiUndo.addEventListener('click', handlers.onAiUndo);
   $<HTMLButtonElement>('#boothShare').addEventListener('click', () => {
     if (latest) handlers.onShare(latest.blob);
   });
@@ -359,7 +367,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       label.textContent = isRunning ? 'Batal' : SCREENS.ready.next!;
       next.classList.toggle('btn-primary', !isRunning);
       next.classList.toggle('btn-outline', isRunning);
-      back.hidden = isRunning || !SCREENS[step].back;
+      back.hidden = isRunning || !backOf(step);
       stageView.classList.toggle('is-running', isRunning);
       if (isRunning) preview.hidden = true;
       else {
@@ -380,6 +388,9 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       }
       goTo('review');
       showStage(grid);
+    },
+    setAiEdited(edited) {
+      aiUndo.hidden = !edited;
     },
     setResult(blob) {
       if (latest) URL.revokeObjectURL(latest.url);
@@ -448,6 +459,8 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
         describeRun();
       }
       drawLayouts($('#boothLayouts'), settings.layout, hiddenLayouts);
+      if (step === 'layout' && oneLayout()) goTo('ready');
+      else if (step === 'ready' && !running) back.hidden = !backOf(step);
     },
   };
 }
@@ -463,15 +476,6 @@ function drawServices(host: HTMLElement, pick: () => void): void {
   card.append(tile, text, icon('chevron'));
   card.addEventListener('click', pick);
   host.replaceChildren(card);
-}
-
-/** The big check on the camera side once the gateway confirms the payment. */
-function paidMark(): HTMLElement {
-  const mark = el('div', 'booth-stage-mark');
-  const ring = el('span', 'booth-stage-check');
-  ring.append(icon('check'));
-  mark.append(ring, el('strong', '', 'Pembayaran Berhasil!'));
-  return mark;
 }
 
 /** One line on the finished screen: what the guest gets and where it stands. */
