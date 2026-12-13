@@ -16,7 +16,10 @@ umask 077
   echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
   echo "# The address guests' phones open. Change it when this computer's address changes."
   echo "PHOTO_PUBLIC_ORIGIN=http://$ip:4180"
-  if [ "$(uname -s)" = Linux ] && [ -d /dev/bus/usb ]; then
+  if [ "$(uname -s)" = Darwin ]; then
+    echo "# The second file prints through this Mac's own printers."
+    echo "COMPOSE_FILE=docker-compose.yml:docker-compose.mac.yml"
+  elif [ -d /dev/bus/usb ]; then
     echo "# The second file adds the USB printer and DSLR."
     echo "COMPOSE_FILE=docker-compose.yml:docker-compose.usb.yml"
   fi

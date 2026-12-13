@@ -1,0 +1,10 @@
+# Printing on a Mac booth computer, on top of docker-compose.yml. Docker on macOS does not see USB,
+# so the booth prints through the Mac's own CUPS, where the printer is already set up. setup.sh
+# turns this on through COMPOSE_FILE in deploy/.env.
+services:
+  booth:
+    command: ['node', '--import', '/mac-cups.mjs', 'scripts/serve.mjs']
+    environment:
+      CUPS_SERVER: localhost:631
+    volumes:
+      - ./mac-cups.mjs:/mac-cups.mjs:ro

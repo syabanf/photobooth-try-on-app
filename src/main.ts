@@ -238,12 +238,14 @@ function applyContent(next: BoothContent): void {
   document.querySelector<HTMLElement>('#boothAiEdit')!.hidden = !(aiKey && content.aiEnabled && content.aiPlaces.some((place) => place.active));
 }
 
-const reloadContent = () => void fetchBoothContent().then(applyContent);
-void aiEditEnabled().then((enabled) => {
+async function reloadContent(): Promise<void> {
+  const [enabled, next] = await Promise.all([aiEditEnabled(), fetchBoothContent()]);
   aiKey = enabled;
-  reloadContent();
-});
-// A guest booth has no live connection, so it checks again on focus and every minute.
+  applyContent(next);
+}
+void reloadContent();
+// A guest booth has no live connection, so it checks again on focus and every minute. That also
+// brings Edit AI back when the page opened while the booth server was starting.
 window.addEventListener('focus', reloadContent);
 setInterval(reloadContent, 60_000);
 // Saving on Konten booth in this window applies at once.
@@ -427,7 +429,7 @@ async function startPhotobooth(): Promise<void> {
     }
     lastRun = { shots, ai: null, settings, date: new Date(), background: NO_BACKGROUND.id };
     booth.setAiEdited(false);
-    booth.setShots(shots);
+    booth.pickFrame();
     setStatus('Fotomu sudah siap. Pilih frame atau ulangi.', 'ok');
   } catch (e) {
     console.error(e);

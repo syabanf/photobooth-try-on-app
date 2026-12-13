@@ -152,7 +152,7 @@
               <span id="boothCounter" class="booth-counter" hidden></span>
               <div id="boothCountdown" class="booth-countdown" hidden></div>
               <div id="boothFlash" class="booth-flash" aria-hidden="true"></div>
-              <!-- What takes the camera's place: the QRIS code, the payment check, or the shots to review. -->
+              <!-- What takes the camera's place: the QRIS code or the payment check. -->
               <div id="boothStage" class="booth-stage" hidden></div>
               <p id="handHint" class="hand-hint" hidden>
                 <span>☝️ Gerakkan</span><span>🤏 Jepit untuk klik</span><span>✌️ Tahan untuk memotret</span>
@@ -204,20 +204,17 @@
                       <p id="boothMeta" class="tip booth-meta"></p>
                     </div>
 
-                    <div class="step-panel" data-panel="review" hidden>
-                      <button id="boothRetake" type="button" class="btn btn-outline btn-block"><i data-icon="repeat"></i><span>Ulangi foto</span></button>
-                    </div>
-
                     <div class="step-panel" data-panel="frame" hidden>
+                      <div class="booth-extra">
+                        <button id="boothAiEdit" type="button" class="btn btn-outline" hidden><i data-icon="sparkles"></i>Edit AI</button>
+                        <button id="boothAiUndo" type="button" class="btn btn-outline" hidden><i data-icon="undo"></i>Pakai foto asli</button>
+                        <button id="boothRetake" type="button" class="btn btn-outline"><i data-icon="repeat"></i>Ulangi foto</button>
+                      </div>
                       <div id="boothFrames" class="booth-frames"></div>
                       <label class="field">
                         <span class="kicker kicker-icon"><i data-icon="edit"></i>Tulisan</span>
                         <input id="boothCaption" class="input" type="text" maxlength="32" value="Dusun Bambu" />
                       </label>
-                      <div class="booth-extra">
-                        <button id="boothAiEdit" type="button" class="btn btn-outline" hidden><i data-icon="sparkles"></i>Edit AI</button>
-                        <button id="boothAiUndo" type="button" class="btn btn-outline" hidden><i data-icon="undo"></i>Pakai foto asli</button>
-                      </div>
                     </div>
 
                     <div class="step-panel" data-panel="output" hidden>

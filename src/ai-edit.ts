@@ -182,16 +182,15 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
   let edited: HTMLCanvasElement[] | null = null;
   let used = '';
 
-  const custom = textInput('Atau tulis tempat lain, mis. "kebun teh berkabut"');
-  const note = textInput('Opsional, mis. "tambahkan cahaya matahari sore"');
+  const custom = textInput('Atau tulis tempat lain');
+  const note = textInput('Catatan tambahan');
   const backgroundField = field('Latar Dusun Bambu', placeGrid(places, chosen, (picked) => {
     chosen = picked;
     custom.value = '';
   }));
-  backgroundField.append(custom);
   const modeField = field('Mau diapakan?', choiceGrid(MODES, mode, (value) => {
     mode = value;
-    backgroundField.hidden = value === 'retouch';
+    backgroundField.hidden = custom.hidden = value === 'retouch';
   }));
 
   const strip = document.createElement('div');
@@ -219,12 +218,24 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
   run.className = 'btn btn-primary';
   run.textContent = 'Proses dengan AI';
 
+  // The photo on one side and the choices on the other, so a booth screen shows it all at once.
+  const view = document.createElement('div');
+  view.className = 'ai-view';
+  view.append(strip, status);
+  const texts = document.createElement('div');
+  texts.className = 'ai-texts';
+  texts.append(custom, note);
+  const controls = document.createElement('div');
+  controls.className = 'ai-controls';
+  controls.append(modeField, backgroundField, texts);
+
   const dialog = openDialog({
     title: 'Edit AI',
     description: 'Ganti latar atau rapikan wajah di semua foto lembar ini. Hasilnya dipakai di lembar yang akan dicetak.',
-    body: [modeField, backgroundField, field('Catatan tambahan', note), strip, status],
+    body: [view, controls],
     footer: [cancel, run],
   });
+  dialog.root.querySelector('.dialog')!.classList.add('ai-dialog');
 
   run.addEventListener('click', async () => {
     if (edited) {

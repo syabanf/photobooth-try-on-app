@@ -8033,6 +8033,19 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   object-fit: cover;
 }
 
+.ai-view,
+.ai-controls {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ai-texts {
+  display: grid;
+  gap: 8px;
+}
+
 .ai-venues {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -8073,6 +8086,65 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   border-radius: 10px;
   background: var(--card);
   font-size: 22px;
+}
+
+/* On a booth screen the whole dialog fits without scrolling, down to about 600 px high. */
+@media (min-width: 768px) {
+  .dialog.ai-dialog {
+    width: min(1400px, 100%);
+    gap: 12px;
+    padding: 20px 24px;
+  }
+
+  .ai-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(40%, 1fr));
+  }
+
+  .ai-strip:has(> :nth-child(5)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ai-strip img {
+    width: 100%;
+    height: auto;
+    max-height: 62dvh;
+    object-fit: contain;
+  }
+
+  .ai-controls .choice-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ai-controls .choice {
+    text-align: left;
+  }
+
+  .ai-venues {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .ai-texts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) and (orientation: landscape) {
+  .dialog.ai-dialog .dialog-body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* A short window: smaller tiles and one line less text on each choice. */
+@media (min-width: 768px) and (max-height: 700px) {
+  .ai-controls .choice-meta {
+    display: none;
+  }
+
+  .ai-venue {
+    padding: 3px 1px 5px;
+    font-size: 11px;
+  }
 }
 
 /* Konten booth: tiles that switch a layout or backdrop on or off. */
@@ -9149,7 +9221,7 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   font-size: calc(20 * var(--k));
 }
 
-/* The camera side: QRIS, the payment check, or the shots to review, in place of the live view. */
+/* The camera side: QRIS or the payment check, in place of the live view. */
 .booth-stage {
   position: absolute;
   inset: 0;
@@ -9184,32 +9256,6 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 .booth-stage-qr span {
   color: var(--body);
   font-size: calc(20 * var(--k));
-}
-
-.booth-review {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: calc(16 * var(--k));
-  width: 100%;
-  max-height: 100%;
-}
-
-.booth-review--1 {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.booth-review canvas {
-  width: 100%;
-  height: auto;
-  max-height: calc((100dvh - 260px) / 2);
-  object-fit: cover;
-  border-radius: var(--radius-thumb);
-  /* The shots are mirrored like the live view, so the guest sees what they saw. */
-  transform: scaleX(-1);
-}
-
-.camera-unmirrored .booth-review canvas {
-  transform: none;
 }
 
 /* Countdown: a white outline ring with a white 72 number, no fill. Counter: white "1/4" top right. */

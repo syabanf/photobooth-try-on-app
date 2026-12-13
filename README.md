@@ -246,14 +246,16 @@ Two addresses lead to the same server:
 
 What each system can reach:
 
-| | Linux | macOS and Windows |
-|---|---|---|
-| Webcam, and a DSLR that shows up as a webcam | yes, through Chrome | yes, through Chrome |
-| RTSP and network cameras | yes | yes |
-| DSLR on USB through gphoto2 | yes | no, run `pnpm serve` |
-| Printer on USB through the booth server | yes | no, run `pnpm serve`, or print from Chrome |
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Webcam, and a DSLR that shows up as a webcam | yes, through Chrome | yes, through Chrome | yes, through Chrome |
+| RTSP and network cameras | yes | yes | yes |
+| DSLR on USB through gphoto2 | yes | no, run `pnpm serve` | no |
+| Printer on USB through the booth server | yes | yes, through the Mac's own CUPS | no, run `pnpm serve`, or print from Chrome |
 
-Docker on macOS and Windows runs inside a virtual machine that does not see the USB ports. On Linux, `setup.sh` adds `docker-compose.usb.yml`, which passes USB through and starts CUPS with Gutenprint. Stop the computer's own CUPS first (`sudo systemctl disable --now cups cups-browsed`), since one program at a time can hold the printer. Then add the printer once:
+Docker on macOS and Windows runs inside a virtual machine that does not see the USB ports. On a Mac, `setup.sh` adds `docker-compose.mac.yml`, and the booth prints to the printers already set up in System Settings. On every system, link the printer to its booth in Printer dan peringatan, or guests cannot pick a print.
+
+On Linux, `setup.sh` adds `docker-compose.usb.yml`, which passes USB through and starts CUPS with Gutenprint. Stop the computer's own CUPS first (`sudo systemctl disable --now cups cups-browsed`), since one program at a time can hold the printer. Then add the printer once:
 
 ```bash
 docker compose exec cups lpinfo -v

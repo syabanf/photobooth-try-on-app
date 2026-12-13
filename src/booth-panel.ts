@@ -1,7 +1,7 @@
 // The photobooth's guest flow, as the WE Photobooth wireframes draw it: pick the service, see what
-// it costs, pay by QRIS, then layout (when staff offer more than one), timer, the shots, review,
-// frame, and print with a download QR. Each screen is one step with a pictogram, a title, a short instruction and one main button.
-// The camera side shows the live view, the QRIS code, the shots to review, or the finished sheet.
+// it costs, pay by QRIS, then layout (when staff offer more than one), the shots, frame,
+// and print with a download QR. Each screen is one step with a pictogram, a title, a short instruction and one main button.
+// The camera side shows the live view, the QRIS code, or the finished sheet.
 
 import { paintedBackdrop, type Background } from './backgrounds';
 import { icon, type IconName } from './icons';
@@ -39,14 +39,14 @@ export interface BoothPanelHandlers {
   onSettingsChange(): void;
 }
 
-export type BoothStep = 'welcome' | 'summary' | 'pay' | 'layout' | 'ready' | 'review' | 'frame' | 'output';
+export type BoothStep = 'welcome' | 'summary' | 'pay' | 'layout' | 'ready' | 'frame' | 'output';
 
 export interface BoothPanel {
   settings(): BoothSettings;
   step(): BoothStep;
   setRunning(running: boolean): void;
-  /** The shots of a finished run, for the guest to review before picking a frame. */
-  setShots(shots: readonly HTMLCanvasElement[]): void;
+  /** The shots are taken: the guest picks a frame, or takes them again. */
+  pickFrame(): void;
   /** Whether the sheet holds Edit AI's shots, so the guest can go back to the camera's own. */
   setAiEdited(edited: boolean): void;
   /** The finished sheet: the flow moves to the last screen. */
@@ -118,8 +118,7 @@ const SCREENS: Record<BoothStep, Screen> = {
   pay: { icon: 'qr', title: 'Bayar sekarang', hint: 'Scan QR di samping untuk melanjutkan.', back: 'summary' },
   layout: { icon: 'grid', title: 'Pilih layout', hint: 'Mau berapa pose di lembar fotomu?', next: 'Lanjut' },
   ready: { icon: 'camera', title: 'Siap foto!', hint: 'Tekan tombol di bawah untuk mulai foto.', next: 'Mulai Foto', back: 'layout' },
-  review: { icon: 'images', title: 'Fotomu sudah siap!', hint: 'Ulangi kalau belum suka, atau lanjut pilih frame.', next: 'Pilih Frame' },
-  frame: { icon: 'frame', title: 'Pilih frame', hint: 'Pilih bingkai untuk fotomu.', next: 'Cetak & Download', back: 'review' },
+  frame: { icon: 'frame', title: 'Pilih frame', hint: 'Pilih bingkai untuk fotomu.', next: 'Download' },
   output: { icon: 'check', title: 'Selesai!', hint: 'Scan QR untuk download softcopy fotomu.', next: 'Selesai' },
 };
 
@@ -201,8 +200,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     pictogram.replaceChildren(icon(screen.icon));
     title.textContent = screen.title;
     hint.textContent = screen.hint;
-    if (target === 'frame') next.querySelector('span')!.textContent = receipt?.print ? 'Cetak & Download' : 'Download';
-    else if (screen.next) next.querySelector('span')!.textContent = screen.next;
+    labelNext();
     next.hidden = !screen.next;
     next.disabled = false;
     back.hidden = !backOf(target);
@@ -210,12 +208,17 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     // The sheet takes the camera's place on the last two screens; the live view comes back after.
     result.hidden = target !== 'output';
     if (target !== 'frame' && target !== 'layout' && target !== 'ready') preview.hidden = true;
-    if (!['pay', 'review'].includes(target)) showStage(null);
-    if (target === 'review') retake.hidden = retakes >= MAX_RETAKES;
+    if (target !== 'pay') showStage(null);
+    if (target === 'frame') retake.hidden = retakes >= MAX_RETAKES;
     // The live preview redraws on its own beat; the frame screen draws the run's shots once.
     if (target === 'frame') handlers.onSettingsChange();
     describeRun();
     armIdle();
+  }
+
+  function labelNext(): void {
+    const label = running ? 'Batal' : step === 'frame' && receipt?.print ? 'Cetak & Download' : SCREENS[step].next;
+    next.querySelector('span')!.textContent = label ?? '';
   }
 
   function showStage(node: HTMLElement | null): void {
@@ -236,10 +239,17 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
         paid = true;
         receipt = bought;
         retakes = 0;
-        goTo(runStart());
-        if (confirmed) title.textContent = 'Pembayaran berhasil!';
+        if (oneLayout()) startRun();
+        else goTo('layout');
+        if (confirmed) hint.textContent = 'Pembayaran berhasil!';
       },
     });
+  }
+
+  /** The countdown starts on its own; Siap Foto waits only after Batal or with no camera. */
+  function startRun(): void {
+    goTo('ready');
+    handlers.onStart();
   }
 
   /** Puts the booth back for the next guest. A run still being paid for is never dropped. */
@@ -320,9 +330,8 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   });
 
   next.addEventListener('click', () => {
-    if (step === 'layout') goTo('ready');
+    if (step === 'layout') startRun();
     else if (step === 'ready') running ? handlers.onCancel() : handlers.onStart();
-    else if (step === 'review') goTo('frame');
     else if (step === 'frame') {
       next.disabled = true;
       // A sheet that failed to compose leaves the button free to try again.
@@ -339,8 +348,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   retake.addEventListener('click', () => {
     if (retakes >= MAX_RETAKES) return;
     retakes += 1;
-    goTo('ready');
-    handlers.onStart();
+    startRun();
   });
   $<HTMLButtonElement>('#boothOpenGallery').addEventListener('click', handlers.onOpenGallery);
   $<HTMLButtonElement>('#boothAiEdit').addEventListener('click', handlers.onAiEdit);
@@ -363,8 +371,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     setRunning(isRunning) {
       running = isRunning;
       if (isRunning && step !== 'ready') goTo('ready');
-      const label = next.querySelector('span')!;
-      label.textContent = isRunning ? 'Batal' : SCREENS.ready.next!;
+      labelNext();
       next.classList.toggle('btn-primary', !isRunning);
       next.classList.toggle('btn-outline', isRunning);
       back.hidden = isRunning || !backOf(step);
@@ -376,19 +383,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       }
       armIdle();
     },
-    setShots(shots) {
-      const grid = el('div', `booth-review booth-review--${Math.min(shots.length, 4)}`);
-      for (const shot of shots) {
-        const copy = document.createElement('canvas');
-        const scale = Math.min(1, 640 / shot.width);
-        copy.width = Math.round(shot.width * scale);
-        copy.height = Math.round(shot.height * scale);
-        copy.getContext('2d')!.drawImage(shot, 0, 0, copy.width, copy.height);
-        grid.append(copy);
-      }
-      goTo('review');
-      showStage(grid);
-    },
+    pickFrame: () => goTo('frame'),
     setAiEdited(edited) {
       aiUndo.hidden = !edited;
     },
@@ -439,7 +434,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     setPaywall(wall) {
       paywall = wall;
       // A run already paid for keeps its place; anyone else starts over with the new bill.
-      if (paid || running || step === 'review' || step === 'frame' || step === 'output') return;
+      if (paid || running || step === 'frame' || step === 'output') return;
       paid = false;
       if (paywall) openPayment();
       else payment?.stop();
