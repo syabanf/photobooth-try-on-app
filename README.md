@@ -227,28 +227,53 @@ The rail on tablets and desktops holds every page: Dashboard, then each group un
 3. Open `http://127.0.0.1:4173` on the booth and sign in. Open the kiosk and the TV from **Queue** so they start locked.
 4. Run the kiosk and TV browsers full screen, for example `chrome --kiosk --kiosk-printing http://127.0.0.1:4173/#display=queue&lock=1`. Turn off the OS screen sleep: the Wake Lock API that keeps screens on needs HTTPS or localhost.
 
-**Linux booth computer with Docker**
+**Booth computer with Docker**
 
-`Dockerfile` builds the app and the server with the camera models inside it. `deploy/docker-compose.yml` runs it next to PostgreSQL 16, with the database on the `pg-data` volume, the photo and QRIS data on `booth-data`, and a restart after every reboot. The database listens on 127.0.0.1 only. Building needs internet once, to download the models.
+Docker holds everything the booth needs: the app with its camera models, PostgreSQL 16, ffmpeg, gphoto2, the print system and a daily database backup. The computer needs Docker Engine 28 or newer with Compose (Docker Desktop or Colima on macOS, Docker Desktop on Windows) and Chrome. Building needs internet once.
 
 ```bash
 cd deploy
-POSTGRES_PASSWORD=<a long random password> PHOTO_PUBLIC_ORIGIN=http://<booth-IP>:4173 docker compose up -d --build
+sh setup.sh
+docker compose up -d --build
 ```
 
-Put both variables in `deploy/.env` so a restart finds them. The first visit asks for the owner; do not run the seed on the booth computer.
+`setup.sh` writes `deploy/.env` with a random database password and this computer's network address. On Windows, run it in Git Bash or WSL and check that `PHOTO_PUBLIC_ORIGIN` names the Windows computer's address. OpenAI and Midtrans keys come from `.env` in the project folder or from `deploy/.env`; `.env.example` lists them. The containers start again after a reboot once Docker itself starts. The first visit asks for the owner.
 
-The container uses the host network, which works on Linux only. Photo uploads, the DSLR proxy and QRIS management answer only the booth computer itself, and with a published port every request, guests' phones included, would arrive from Docker's gateway address. On Windows or macOS keep `pnpm serve` under the OS's service manager.
+Two addresses lead to the same server:
 
-For HTTPS, put `booth.crt` and `booth.key` in `deploy/certs` (see below; that folder stays out of git) and start the nginx service too:
+- `http://localhost:4173` on the booth computer. Docker publishes it on that computer alone, and the server treats whoever comes in there as the booth: uploads, printing, DSLR and QRIS setup work.
+- `http://<booth-IP>:4180` for guests' phones and other devices. Give the booth computer a fixed address in the router, since the photo QR codes carry it.
+
+What each system can reach:
+
+| | Linux | macOS and Windows |
+|---|---|---|
+| Webcam, and a DSLR that shows up as a webcam | yes, through Chrome | yes, through Chrome |
+| RTSP and network cameras | yes | yes |
+| DSLR on USB through gphoto2 | yes | no, run `pnpm serve` |
+| Printer on USB through the booth server | yes | no, run `pnpm serve`, or print from Chrome |
+
+Docker on macOS and Windows runs inside a virtual machine that does not see the USB ports. On Linux, `setup.sh` adds `docker-compose.usb.yml`, which passes USB through and starts CUPS with Gutenprint. Stop the computer's own CUPS first (`sudo systemctl disable --now cups cups-browsed`), since one program at a time can hold the printer. Then add the printer once:
 
 ```bash
-PHOTO_PUBLIC_ORIGIN=http://<booth-IP> BOOTH_HOST=127.0.0.1 docker compose --profile https up -d --build
+docker compose exec cups lpinfo -v
+docker compose exec cups lpinfo -m | grep -i dnp
+docker compose exec cups lpadmin -p Booth -E -v '<the gutenprint or usb address>' -m '<the model>'
 ```
 
-Back up both volumes. `deploy/backup.sh` saves a `pg_dump` of the database to `deploy/backups` and keeps the newest 14; run it daily from cron and copy the folder off the computer. Its header shows the `pg_restore` command. `booth-data` holds the customers' photos, the uploaded media and the QRIS token.
+To try the booth with sample accounts and sales, seed an empty database. Never do this on a real booth: the passwords are public, in `server/seed/accounts.md`.
 
-**Other devices over HTTPS (nginx)**
+```bash
+docker compose --profile demo run --rm --build seed
+```
+
+Tablets that need the camera open `https://<booth-IP>` after `docker compose --profile https up -d`. The container makes its own certificate in `deploy/certs`, and each tablet shows a warning once; put a mkcert `booth.crt` and `booth.key` there to avoid it.
+
+The `backup` service saves one `pg_dump` a day to `deploy/backups` and keeps the newest 14. Copy that folder off the computer. `deploy/backup.sh` shows the restore command. Customer photos, uploaded media and the QRIS token are on the `booth-data` volume. `docker compose down` keeps all data; `docker compose down -v` deletes it.
+
+The cloud payment service runs on its own server with `deploy/payment-compose.yml`.
+
+**Other devices over HTTPS (nginx), without Docker**
 
 A tablet or a second kiosk on the venue network needs HTTPS before its browser hands over the camera. `deploy/nginx.conf` puts nginx in front of `pnpm serve` for that and changes nothing else: Node still serves the app, the photos and every `/api/` route.
 

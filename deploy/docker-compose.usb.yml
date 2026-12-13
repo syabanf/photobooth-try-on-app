@@ -1,0 +1,31 @@
+# USB printer and DSLR on a Linux booth computer, on top of docker-compose.yml. setup.sh turns it on
+# there through COMPOSE_FILE in deploy/.env. Docker on macOS and Windows runs in a virtual machine
+# that does not see the computer's USB ports, so it stays off on those.
+
+# /dev/bus/usb as a bind mount plus this rule (189 is the USB device class) keeps working when
+# someone unplugs the cable and plugs it back in.
+x-usb: &usb
+  device_cgroup_rules: ['c 189:* rmw']
+
+services:
+  booth:
+    <<: *usb
+    # root's group owns USB devices on most distributions, plugdev (46) owns cameras on Debian and Ubuntu.
+    group_add: ['0', '46']
+    environment:
+      CUPS_SERVER: cups:631
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+
+  cups:
+    <<: *usb
+    build: ./cups
+    image: dusun-bambu-cups
+    restart: unless-stopped
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+      # The printer queues staff added.
+      - cups-config:/etc/cups
+
+volumes:
+  cups-config:

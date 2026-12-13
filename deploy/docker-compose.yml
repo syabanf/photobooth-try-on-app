@@ -1,34 +1,33 @@
-# The booth server on a Linux booth computer.
+# The whole booth in Docker, on Linux, macOS or Windows: the app, PostgreSQL 16 and a daily backup.
 #
 #   cd deploy
-#   POSTGRES_PASSWORD=<a long random password> PHOTO_PUBLIC_ORIGIN=http://<booth-IP>:4173 docker compose up -d --build
+#   sh setup.sh                    writes deploy/.env: the database password and this computer's address
+#   docker compose up -d --build
 #
-# Put both variables in deploy/.env so a restart finds them. The database listens on 127.0.0.1
-# only: the booth server reaches it, the venue network does not.
+# The booth opens http://localhost:4173 and guests' phones open http://<booth-IP>:4180. They are two
+# doors into the same server: 4173 is published on this computer alone, so whoever comes in there is
+# the booth computer and may upload photos, print and use the cameras (scripts/booth-only.mjs).
 #
-# With HTTPS for tablets and kiosks (deploy/nginx.conf, certificates in deploy/certs):
-#
-#   PHOTO_PUBLIC_ORIGIN=http://<booth-IP> BOOTH_HOST=127.0.0.1 docker compose --profile https up -d --build
-#
-# Both services use the host network on purpose. The booth-only routes answer only 127.0.0.1, and
-# Docker's port publishing would make every request, the guests' phones included, arrive from the
-# same gateway address. Host networking works on Linux only.
+# More, each described in README.md:
+#   docker-compose.usb.yml         USB printer and DSLR on a Linux booth computer
+#   --profile https                https://<booth-IP> for tablets that need the camera
+#   --profile demo run --rm seed   sample accounts and 30 days of sales, for trying it out
+
+name: dusun-bambu-booth
 
 services:
   db:
     image: postgres:16-bookworm
-    network_mode: host
     restart: unless-stopped
-    command: ['postgres', '-c', 'listen_addresses=127.0.0.1', '-c', 'port=${DB_PORT:-5432}']
     environment:
       POSTGRES_USER: booth
       POSTGRES_DB: dusunbambu
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD to a long random password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run sh setup.sh first, or set POSTGRES_PASSWORD in deploy/.env}
     volumes:
-      # Every sale, refund, shift and account. Back this volume up (deploy/backup.sh).
+      # Every sale, refund, shift and account. The backup service copies it to deploy/backups.
       - pg-data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -p ${DB_PORT:-5432} -U booth -d dusunbambu']
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U booth -d dusunbambu']
       interval: 5s
       timeout: 5s
       retries: 20
@@ -36,34 +35,82 @@ services:
   booth:
     build: ..
     image: dusun-bambu-booth
-    network_mode: host
     restart: unless-stopped
+    # Reaps ffmpeg and gphoto2 processes a closed camera page leaves behind.
+    init: true
     depends_on:
       db:
         condition: service_healthy
+    # The OpenAI and Midtrans keys and the other settings in .env.example, from either file.
+    env_file:
+      - path: ../.env
+        required: false
+      - path: .env
+        required: false
     environment:
-      DATABASE_URL: postgres://booth:${POSTGRES_PASSWORD}@127.0.0.1:${DB_PORT:-5432}/dusunbambu
-      PORT: ${BOOTH_PORT:-4173}
-      # 127.0.0.1 when nginx sits in front, so nothing reaches Node without it.
-      HOST: ${BOOTH_HOST:-0.0.0.0}
-      # The address customers' phones open for their photos and the QRIS forwarding phone posts to.
-      # Optional: AI background and retouch edits after a photobooth run. Leave empty to hide them.
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      PHOTO_PUBLIC_ORIGIN: ${PHOTO_PUBLIC_ORIGIN:?Set PHOTO_PUBLIC_ORIGIN to http://<booth-IP>:4173, or http://<booth-IP> behind nginx}
+      DATABASE_URL: postgres://booth:${POSTGRES_PASSWORD}@db:5432/dusunbambu
+      PORT: 4180
+      BOOTH_ONLY_PORT: 4173
+      # The address guests' phones open for their photos.
+      PHOTO_PUBLIC_ORIGIN: ${PHOTO_PUBLIC_ORIGIN:?Run sh setup.sh first, or set PHOTO_PUBLIC_ORIGIN=http://<booth-IP>:4180 in deploy/.env}
+    ports:
+      # Keep 127.0.0.1 here: without it every device on the network counts as the booth computer.
+      - 127.0.0.1:${BOOTH_PORT:-4173}:4173
+      - ${LAN_PORT:-4180}:4180
     volumes:
-      # Customer photos and the QRIS state. Back this volume up.
+      # Customer photos, uploaded media and the QRIS state.
       - booth-data:/data
+
+  backup:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    init: true
+    # After the booth, which creates the tables: an earlier copy would be empty.
+    depends_on:
+      booth:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: booth
+      PGDATABASE: dusunbambu
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      TZ: ${TZ:-Asia/Jakarta}
+    command: ['sh', '/backup.sh']
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./backups:/backups
 
   https:
     image: nginx:1.27-bookworm
     profiles: [https]
-    network_mode: host
     restart: unless-stopped
     depends_on: [booth]
+    environment:
+      PHOTO_PUBLIC_ORIGIN: ${PHOTO_PUBLIC_ORIGIN}
+    command: ['sh', '-c', 'sh /https-cert.sh && exec nginx -g "daemon off;"']
+    ports:
+      - ${HTTPS_PORT:-443}:443
     volumes:
-      # Replaces nginx's own default site, which would otherwise answer requests by IP address.
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./certs:/etc/nginx/certs:ro
+      - ./https-nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./https-cert.sh:/https-cert.sh:ro
+      - ./certs:/etc/nginx/certs
+
+  seed:
+    build:
+      context: ..
+      target: build
+    profiles: [demo]
+    user: node
+    depends_on:
+      booth:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://booth:${POSTGRES_PASSWORD}@db:5432/dusunbambu
+      PHOTO_DATA_DIR: /data
+    command: ['node', 'dist-server/seed.js']
+    volumes:
+      - booth-data:/data
 
 volumes:
   booth-data:

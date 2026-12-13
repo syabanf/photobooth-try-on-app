@@ -1,0 +1,23 @@
+# The cloud payment service (payment.Dockerfile) on its own server, never on the booth computer.
+# payment.env holds PAYMENT_SERVICE_TOKENS, MIDTRANS_SERVER_KEY and MIDTRANS_SIGNATURE_KEY.
+#
+#   docker compose -f deploy/payment-compose.yml up -d --build
+#
+# It answers on 127.0.0.1 only: the server's nginx adds HTTPS (payment-nginx.conf).
+name: photobooth-payment
+
+services:
+  payment:
+    build:
+      context: ..
+      dockerfile: deploy/payment.Dockerfile
+    image: photobooth-payment
+    restart: unless-stopped
+    env_file: payment.env
+    ports:
+      - 127.0.0.1:${PAYMENT_PORT:-8080}:8080
+    volumes:
+      - payment-data:/data
+
+volumes:
+  payment-data:

@@ -125,9 +125,10 @@ async function sendStatic(req, res, file) {
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 
-http.createServer((req, res) => {
-  void serve(req, res).catch((error) => send(res, 500, { error: error.message }));
-}).listen(port, host, () => {
+const answer = (req, res) => void serve(req, res).catch((error) => send(res, 500, { error: error.message }));
+// The booth computer's own port in Docker (see booth-only.mjs).
+if (process.env.BOOTH_ONLY_PORT) http.createServer(answer).listen(Number(process.env.BOOTH_ONLY_PORT), host);
+http.createServer(answer).listen(port, host, () => {
   console.log(`Booth: http://127.0.0.1:${port}`);
   console.log(`Customer photo links: ${publicOrigin}`);
   // Compress the big files now, so the first booth to load the camera does not wait for it.

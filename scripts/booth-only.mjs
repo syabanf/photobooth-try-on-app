@@ -7,6 +7,11 @@
 // A web page open in the booth computer's browser also sends from 127.0.0.1. Two checks keep other
 // sites out: the Host header must name this computer, which stops a hostile domain that resolves
 // to 127.0.0.1 (DNS rebinding), and the browser must say the request came from this app's own pages.
+//
+// In Docker every request reaches Node from the gateway's address, so the server opens a second
+// port, BOOTH_ONLY_PORT, which docker-compose.yml publishes on the host's 127.0.0.1 alone. A request
+// on that port counts as the booth computer's. The Host and page checks still apply.
+const boothDoor = (req) => Boolean(process.env.BOOTH_ONLY_PORT) && req.socket.localPort === Number(process.env.BOOTH_ONLY_PORT);
 const loopback = (address = '') => address === '::1' || address === '127.0.0.1' || address.startsWith('::ffff:127.');
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
@@ -29,8 +34,9 @@ export function sameSite(req) {
   }
 }
 
-/** The caller's address: nginx's X-Real-IP when the request came through it, the socket otherwise. */
+/** The caller's address: this computer for the booth's own port, nginx's X-Real-IP when the request came through it, the socket otherwise. */
 export function clientAddress(req) {
+  if (boothDoor(req)) return '127.0.0.1';
   const socket = req.socket.remoteAddress || '';
   const forwarded = req.headers['x-real-ip'];
   return loopback(socket) && forwarded !== undefined ? String(forwarded) : socket;
@@ -45,7 +51,7 @@ export function privateIPv4(address = '') {
 }
 
 export function fromBoothComputer(req) {
-  return loopback(req.socket.remoteAddress) && loopback(clientAddress(req)) && LOCAL_HOST.test(hostOf(req)) && sameSite(req);
+  return (boothDoor(req) || loopback(req.socket.remoteAddress)) && loopback(clientAddress(req)) && LOCAL_HOST.test(hostOf(req)) && sameSite(req);
 }
 
 /**

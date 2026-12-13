@@ -32,6 +32,29 @@ describe('fromBoothComputer', () => {
   });
 });
 
+describe('the booth computer\'s own port in Docker', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const onPort = (localPort: number, headers: Record<string, string> = {}) => {
+    const req = request('172.18.0.1', { host: 'localhost:4173', ...headers });
+    return { ...req, socket: { ...req.socket, localPort } };
+  };
+
+  it('counts only that port as the booth computer', () => {
+    expect(fromBoothComputer(onPort(4173))).toBe(false);
+    vi.stubEnv('BOOTH_ONLY_PORT', '4173');
+    expect(fromBoothComputer(onPort(4173))).toBe(true);
+    expect(clientAddress(onPort(4173))).toBe('127.0.0.1');
+    // A guest's phone can claim any Host and X-Real-IP on the network's port.
+    expect(fromBoothComputer(onPort(4180, { 'x-real-ip': '127.0.0.1' }))).toBe(false);
+  });
+
+  it('still refuses other sites open in the booth computer\'s browser', () => {
+    vi.stubEnv('BOOTH_ONLY_PORT', '4173');
+    expect(fromBoothComputer(onPort(4173, { host: 'evil.example:4173' }))).toBe(false);
+    expect(fromBoothComputer(onPort(4173, { origin: 'https://evil.example' }))).toBe(false);
+  });
+});
+
 describe('fromBoothNetwork', () => {
   afterEach(() => vi.unstubAllEnvs());
   const lan = { host: '192.168.1.63:5174', 'sec-fetch-site': 'same-origin' };

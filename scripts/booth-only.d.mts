@@ -1,7 +1,7 @@
 /** The parts of a request these checks read, so tests can pass plain objects. */
 interface Req {
   headers: Record<string, string | string[] | undefined>;
-  socket?: { remoteAddress?: string };
+  socket?: { remoteAddress?: string; localPort?: number };
 }
 
 export function sameSite(req: Req): boolean;

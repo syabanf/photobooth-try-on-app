@@ -1,11 +1,6 @@
 # The cloud payment service (server/payment-service.ts) for photobooth-vt.reddie.id. It holds the
-# Midtrans keys and nothing else: no database, no photos. Build from the repository root:
-#
-#   docker build -f deploy/payment.Dockerfile -t photobooth-payment .
-#   docker run -d --restart unless-stopped -p 127.0.0.1:8080:8080 --env-file payment.env photobooth-payment
-#
-# payment.env holds PAYMENT_SERVICE_TOKENS, MIDTRANS_SERVER_KEY and MIDTRANS_SIGNATURE_KEY. Put
-# HTTPS in front (deploy/payment-nginx.conf): Midtrans posts only to HTTPS on port 443.
+# Midtrans keys and nothing else: no database, no photos. Run it with deploy/payment-compose.yml and
+# put HTTPS in front (deploy/payment-nginx.conf): Midtrans posts only to HTTPS on port 443.
 
 FROM node:24-bookworm-slim AS build
 WORKDIR /app

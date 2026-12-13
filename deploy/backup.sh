@@ -1,23 +1,25 @@
 #!/bin/sh
-# Daily copy of Dusun Bambu's database: every sale, refund, shift, account and setting.
-# Keeps the newest 14 files. Run it from cron on the booth computer, for example:
+# Daily copy of Dusun Bambu's database: every sale, refund, shift, account and setting. The backup
+# service in docker-compose.yml runs it. A booth switched off at night gets its copy in the morning.
 #
-#   15 23 * * *  /opt/dusun-bambu/deploy/backup.sh >> /var/log/dusun-bambu-backup.log 2>&1
+# Copy deploy/backups off the booth computer too (a USB disk or another machine): a backup on the
+# same disk does not survive the disk.
 #
-# Copy the backups folder off the booth computer too (a USB disk or another machine): a backup
-# on the same disk does not survive the disk.
-#
-# Restore into an empty database:
+# Restore:
 #
 #   docker compose exec -T db pg_restore -U booth -d dusunbambu --clean --if-exists < backups/<file>.dump
-
 set -eu
-cd "$(dirname "$0")"
-dir="${BACKUP_DIR:-./backups}"
-keep="${BACKUP_KEEP:-14}"
-mkdir -p "$dir"
-file="$dir/dusunbambu-$(date +%Y%m%d-%H%M).dump"
-docker compose exec -T db pg_dump -U booth -d dusunbambu --format=custom > "$file.partial"
-mv "$file.partial" "$file"
-echo "Saved $file ($(du -h "$file" | cut -f1))"
-ls -1t "$dir"/dusunbambu-*.dump | tail -n +"$((keep + 1))" | xargs -r rm --
+cd /backups
+while true; do
+  file="dusunbambu-$(date +%Y%m%d).dump"
+  if [ ! -f "$file" ]; then
+    if pg_dump --format=custom > "$file.partial"; then
+      mv "$file.partial" "$file"
+      echo "Saved $file ($(du -h "$file" | cut -f1))"
+      ls -1t dusunbambu-*.dump | tail -n +"$((BACKUP_KEEP + 1))" | xargs -r rm --
+    else
+      echo "Backup failed, trying again in an hour" >&2
+    fi
+  fi
+  sleep 3600
+done
