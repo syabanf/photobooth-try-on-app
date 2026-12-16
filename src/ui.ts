@@ -273,6 +273,8 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
     },
     setStatus(text, kind = 'info', showRetry = false) {
       status.textContent = text;
+      // The bar shows one line; the whole message stays readable on hover.
+      status.title = text;
       status.dataset.kind = kind;
       retry.hidden = !showRetry;
     },
