@@ -72,6 +72,12 @@
             <button id="handToggle" type="button" class="btn btn-outline hand-toggle" aria-pressed="false">
               <i data-icon="hand"></i><span>Kontrol tangan</span>
             </button>
+            <button id="guideButton" type="button" class="btn btn-outline btn-sm" hidden>
+              <i data-icon="hand"></i><span>Panduan</span>
+            </button>
+            <button id="inboxButton" type="button" class="btn btn-outline btn-icon inbox-button" aria-label="Notifikasi" hidden>
+              <i data-icon="bell"></i><span id="inboxCount" class="inbox-count" hidden></span>
+            </button>
             <button id="accountButton" type="button" class="account-pill" aria-label="Akun">
               <span id="accountInitials" class="avatar"></span>
             </button>
@@ -258,9 +264,14 @@
                   <h2 class="card-title">Hasil foto</h2>
                   <p id="galleryMeta" class="card-desc"></p>
                 </div>
-                <button id="galleryNewBooth" type="button" class="btn btn-primary">
-                  <i data-icon="aperture"></i>Photobooth baru
-                </button>
+                <div class="page-actions">
+                  <button id="galleryClear" type="button" class="btn btn-outline">
+                    <i data-icon="trash"></i>Hapus foto
+                  </button>
+                  <button id="galleryNewBooth" type="button" class="btn btn-primary">
+                    <i data-icon="aperture"></i>Photobooth baru
+                  </button>
+                </div>
               </header>
               <div id="galleryGrid" class="gallery-grid"></div>
             </div>

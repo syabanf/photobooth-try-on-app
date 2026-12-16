@@ -16,6 +16,8 @@ interface Day {
 let loaded: { days: Day[]; error: string } | null = null;
 let loading = false;
 const range = { from: '', to: '' };
+/** The day whose faces show as pictures under the table, with the pictures once loaded. */
+let opened: { date: string; faces: { id: string; url: string }[] | null } | null = null;
 
 /** What the face server says about its CCTV stream; the camera password is already hidden. */
 interface Stream {
@@ -83,6 +85,7 @@ export function renderCctvFaces({ redraw }: PageContext): HTMLElement {
       async run() {
         await call('DELETE', date);
         loaded = null;
+        opened = null;
         redraw();
       },
     });
@@ -117,13 +120,57 @@ export function renderCctvFaces({ redraw }: PageContext): HTMLElement {
       [
         { label: 'Tanggal', cell: (day: Day) => dayLabel(day.date) },
         { label: 'Wajah', className: 'num', cell: (day: Day) => day.count.toLocaleString('id-ID') },
-        { label: '', cell: (day: Day) => act('Hapus', 'btn btn-ghost btn-sm', () => remove(day.date, day.count), 'trash') },
+        {
+          label: '',
+          cell: (day: Day) => {
+            const actions = el('div', 'row-actions');
+            actions.append(
+              act(opened?.date === day.date ? 'Tutup' : 'Lihat wajah', 'btn btn-outline btn-sm', () => showDay(opened?.date === day.date ? null : day.date, redraw), 'images'),
+              act('Hapus', 'btn btn-ghost btn-sm', () => remove(day.date, day.count), 'trash'),
+            );
+            return actions;
+          },
+        },
       ],
       days,
       { empty: 'Tidak ada wajah tersimpan di server face generate.' },
     ),
   );
+  if (opened) {
+    const faces = section(`Wajah ${dayLabel(opened.date)}`, 'Wajah yang ditangkap kamera CCTV hari itu, terbaru dulu. Tamu memilih dari wajah 24 jam terakhir.');
+    if (!opened.faces) faces.body.append(el('p', 'card-desc', 'Memuat wajah…'));
+    else if (!opened.faces.length) faces.body.append(el('p', 'card-desc', 'Tidak ada wajah.'));
+    else {
+      const grid = el('div', 'face-grid');
+      for (const face of opened.faces) {
+        const image = el('img') as HTMLImageElement;
+        image.src = face.url;
+        image.alt = '';
+        image.loading = 'lazy';
+        grid.append(image);
+      }
+      faces.body.append(grid);
+    }
+    view.body.append(faces.root);
+  }
   return view.root;
+}
+
+/** Opens one day's face pictures under the table, or closes them with null. */
+function showDay(date: string | null, redraw: () => void): void {
+  opened = date ? { date, faces: null } : null;
+  redraw();
+  if (!date) return;
+  void request<{ faces: { id: string; url: string }[] }>(`/api/facegen/faces?date=${date}`, 'GET').then(
+    ({ faces }) => {
+      if (opened?.date === date) opened = { date, faces };
+      redraw();
+    },
+    () => {
+      if (opened?.date === date) opened = { date, faces: [] };
+      redraw();
+    },
+  );
 }
 
 const PRESETS = [
@@ -133,28 +180,40 @@ const PRESETS = [
   { value: 'crowd-ultra', label: 'Keramaian' },
 ];
 
-/** The RTSP camera the face server watches: its state, and Sambungkan or Hentikan. */
-function cameraSection(redraw: () => void): HTMLElement {
-  const camera = section('Kamera CCTV', 'Server face generate membaca kamera ini dan menyimpan wajah terbaik tiap orang. Booth menyalakannya lagi otomatis kalau stream berhenti sendiri, sampai petugas menekan Hentikan. Kata sandi kamera tidak ditampilkan.');
+/** Asks for the RTSP address and sends it to the face server, which starts reading faces from it. */
+export function connectCctv(done: () => void): void {
+  formDialog({
+    title: 'Sambungkan kamera CCTV',
+    description: 'Alamat RTSP dari kamera atau NVR. Booth mengirimnya ke server AI, yang harus satu jaringan dengan kamera.',
+    submitLabel: 'Mulai',
+    fields: [
+      { name: 'source', label: 'Alamat RTSP', value: '', placeholder: 'rtsp://user:sandi@192.168.1.20:554/stream1' },
+      { name: 'preset', label: 'Mode deteksi', value: stream?.preset || 'accurate', options: PRESETS },
+    ],
+    async submit(values) {
+      stream = await request<Stream>('/api/cctv-stream', 'POST', { source: values.source, preset: values.preset });
+      done();
+    },
+  });
+}
+
+let streamAsked = false;
+
+/** The RTSP camera the face server watches: its state, and Sambungkan or Hentikan. Kamera shows it too. */
+export function cameraSection(redraw: () => void): HTMLElement {
+  if (!stream && !streamAsked) {
+    streamAsked = true;
+    void request<Stream>('/api/cctv-stream', 'GET').then((next) => {
+      stream = next;
+      redraw();
+    }, () => {});
+  }
+  const camera = section('Kamera CCTV untuk Photobooth AI', 'Server AI membaca kamera ini dan menyimpan wajah terbaik tiap orang. Booth menyalakannya lagi otomatis kalau stream berhenti sendiri, sampai petugas menekan Hentikan. Kata sandi kamera tidak ditampilkan.');
   const refresh = (next: Stream) => {
     stream = next;
     redraw();
   };
-  camera.actions.append(
-    act(stream?.running ? 'Ganti kamera' : 'Sambungkan kamera', 'btn btn-primary btn-sm', () =>
-      formDialog({
-        title: 'Sambungkan kamera CCTV',
-        description: 'Alamat RTSP dari kamera atau NVR. Server face generate harus satu jaringan dengan kamera.',
-        submitLabel: 'Mulai',
-        fields: [
-          { name: 'source', label: 'Alamat RTSP', value: '', placeholder: 'rtsp://user:sandi@192.168.1.20:554/stream1' },
-          { name: 'preset', label: 'Mode deteksi', value: stream?.preset || 'accurate', options: PRESETS },
-        ],
-        async submit(values) {
-          refresh(await request<Stream>('/api/cctv-stream', 'POST', { source: values.source, preset: values.preset }));
-        },
-      }), 'camera'),
-  );
+  camera.actions.append(act(stream?.running ? 'Ganti kamera' : 'Sambungkan kamera', 'btn btn-primary btn-sm', () => connectCctv(redraw), 'camera'));
   if (stream?.running) camera.actions.append(act('Hentikan', 'btn btn-outline btn-sm', async () => refresh(await request<Stream>('/api/cctv-stream', 'DELETE')), 'close'));
   if (!stream) {
     camera.body.append(el('p', 'card-desc', 'Status kamera belum terbaca.'));

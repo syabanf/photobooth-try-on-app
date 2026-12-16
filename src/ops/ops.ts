@@ -4,7 +4,7 @@
 import type { AccountBackend } from '../account/backend';
 import { uuid } from '../uuid';
 import type { Account, Invite, Member, Sites } from '../account/model';
-import { deleteShot } from '../gallery';
+import { deleteShot, deleteShotsBefore } from '../gallery';
 import { deleteBlob, putBlob } from './blobs';
 import { approves, can, checkPin, findApprover, hashPin, PERMISSIONS, ROLES, seesBranch, setRoleOverrides, type Permission } from './access';
 import { MidtransGateway } from './midtrans';
@@ -1281,6 +1281,8 @@ export class Ops {
   /** Deletes the files of sessions past the retention window, keeping the sales record. */
   async purgeExpired(): Promise<number> {
     await this.purgeFaces();
+    // Shots without a session (Photobooth AI, Edit AI) follow the same window.
+    if (this.state.settings.retentionDays > 0) await deleteShotsBefore(this.now() - this.state.settings.retentionDays * DAY_MS);
     const expired = sessionsToPurge(this.state.sessions, this.state.settings.retentionDays, this.now());
     if (expired.length === 0) return 0;
     for (const session of expired) for (const shotId of session.shotIds) await deleteShot(shotId);

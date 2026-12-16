@@ -4,7 +4,7 @@
 
 | Peran | Nama | Email | Kata sandi | PIN |
 |---|---|---|---|---|
-| Pemilik | Rizky Pratama | rizky@dusunbambu.test | Pemilik-uji-2026 | 1111 |
+| Pemilik | Admin Dusun Bambu | admin@dusunbambu.com | dusun2026*# | 1111 |
 | Admin | Nadia Admin | nadia@dusunbambu.test | Admin-uji-2026 | 2222 |
 | Supervisor | Sari Supervisor | sari@dusunbambu.test | Supervisor-uji-2026 | 3333 |
 | Kasir | Budi Kasir | budi@dusunbambu.test | Kasir-uji-2026 | 4444 |

@@ -1,14 +1,14 @@
 import { openDialog } from './dialogs';
 import { hydrateIcons, icon, type IconName } from './icons';
 
-export type OpsView = 'setup' | 'usage' | 'layouts' | 'backdrops' | 'ai' | 'account' | 'cameras' | 'faces' | 'cctvFaces' | 'price' | 'guide' | 'roles' | 'signins' | 'history' | 'pos' | 'queue' | 'sales' | 'payments' | 'reports' | 'vouchers' | 'frames' | 'branding' | 'devices' | 'help' | 'staff' | 'settings';
+export type OpsView = 'setup' | 'usage' | 'layouts' | 'backdrops' | 'ai' | 'account' | 'cameras' | 'faces' | 'cctvFaces' | 'price' | 'inbox' | 'roles' | 'signins' | 'history' | 'pos' | 'queue' | 'sales' | 'payments' | 'reports' | 'vouchers' | 'frames' | 'branding' | 'devices' | 'help' | 'staff' | 'settings';
 export type View = 'dashboard' | 'photobooth' | 'gallery' | 'sites' | 'session' | 'presets' | 'gate' | OpsView;
 
 /** Views that show the camera stage. */
 export const CAMERA_VIEWS: readonly View[] = ['photobooth', 'session', 'gate'];
 
 /** Business pages, drawn by src/ops/ui into one container. */
-export const OPS_VIEWS: readonly OpsView[] = ['setup', 'usage', 'layouts', 'backdrops', 'ai', 'account', 'cameras', 'faces', 'cctvFaces', 'price', 'guide', 'roles', 'signins', 'history', 'pos', 'queue', 'sales', 'payments', 'reports', 'vouchers', 'frames', 'branding', 'devices', 'help', 'staff', 'settings'];
+export const OPS_VIEWS: readonly OpsView[] = ['setup', 'usage', 'layouts', 'backdrops', 'ai', 'account', 'cameras', 'faces', 'cctvFaces', 'price', 'inbox', 'roles', 'signins', 'history', 'pos', 'queue', 'sales', 'payments', 'reports', 'vouchers', 'frames', 'branding', 'devices', 'help', 'staff', 'settings'];
 export const isOpsView = (view: View): view is OpsView => (OPS_VIEWS as readonly string[]).includes(view);
 export type StatusKind = 'info' | 'warn' | 'error' | 'ok';
 
@@ -53,9 +53,9 @@ const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = 
   backdrops: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
   ai: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
   account: { kicker: 'Login Anda sendiri', title: 'Akun saya', capture: 'Buka kamera' },
-  cameras: { kicker: 'Kamera foto, DSLR booth dan CCTV', title: 'Kamera & CCTV', capture: 'Buka kamera' },
+  cameras: { kicker: 'Kamera photobooth dan CCTV untuk AI', title: 'Kamera', capture: 'Buka kamera' },
   faces: { kicker: 'Siapa saja yang datang', title: 'Wajah', capture: 'Buka kamera' },
-  guide: { kicker: 'Klik mana saja', title: 'Panduan', capture: 'Buka kamera' },
+  inbox: { kicker: 'Panggilan petugas dan peringatan', title: 'Notifikasi', capture: 'Buka kamera' },
   price: { kicker: 'Satu foto 4R', title: 'Harga', capture: 'Buka kamera' },
   cctvFaces: { kicker: 'Wajah untuk Photobooth AI', title: 'Data wajah CCTV', capture: 'Buka kamera' },
   pos: { kicker: 'Penjualan', title: 'Kasir', capture: 'Buka kamera' },
@@ -89,7 +89,7 @@ const MENU: { group: string; items: [View, string, IconName][] }[] = [
       // The booths, printers and cameras: their state and setup.
       ['devices', 'Status & config alat', 'printer'],
       // The camera each booth photographs with: Canon, Fujifilm, a webcam or a stream.
-      ['cameras', 'Kamera foto', 'camera'],
+      ['cameras', 'Kamera', 'camera'],
       // The one price per photo.
       ['price', 'Harga', 'receipt'],
     ],
@@ -108,8 +108,6 @@ const MENU: { group: string; items: [View, string, IconName][] }[] = [
     items: [
       // Other people's logins: add, change password, remove.
       ['staff', 'Pengguna', 'users'],
-      // Every task, step by step, with the buttons to click.
-      ['guide', 'Panduan', 'hand'],
     ],
   },
 ];

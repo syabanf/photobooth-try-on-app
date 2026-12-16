@@ -97,6 +97,13 @@ export async function deleteShot(id: string): Promise<void> {
   else memory.delete(id);
 }
 
+/** Deletes the shots saved before `cutoff` (every shot by default) and says how many went. */
+export async function deleteShotsBefore(cutoff = Infinity): Promise<number> {
+  const old = (await listShots()).filter((shot) => shot.createdAt < cutoff);
+  for (const shot of old) await deleteShot(shot.id);
+  return old.length;
+}
+
 export async function countByPoint(): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
   for (const shot of await listShots()) {

@@ -3,9 +3,9 @@
 
 import { formDialog } from '../../../dialogs';
 import { APERTURE_STEPS, boothPrinters, ISO_STEPS, SHUTTER_STEPS, SimulatedEdsdk, type BoothPrinter } from '../../adapters';
-import { ALERT_LABELS, type CameraProfile, type CameraSettings, type NotifyChannel, type PaperSize, type Printer, type RoutingRule } from '../../model';
+import { ALERT_LABELS, type CameraProfile, type CameraSettings, type PaperSize, type Printer } from '../../model';
 import { findPrinter, PAPER, PAPER_SIZES, paperState } from '../../printing';
-import { ALERT_KINDS, isOnline } from '../../telemetry';
+import { isOnline } from '../../telemetry';
 import { cameraSetupDialog } from '../../../dslr/setup-dialog';
 import type { PageContext } from '../router';
 import { act, badge, dateRange, dateTime, el, inRange, notice, page, parseAmount, pills, section, statRow, table } from '../kit';
@@ -27,7 +27,7 @@ const PRINTER_LOG: Record<string, [string, 'ok' | 'warn' | 'error' | 'muted']> =
   'alert.printer-error': ['Peringatan', 'error'],
 };
 
-type Tab = 'health' | 'printers' | 'cameras' | 'alerts' | 'routing' | 'messages' | 'server';
+type Tab = 'health' | 'printers' | 'cameras' | 'alerts' | 'server';
 const view = { tab: 'health' as Tab, from: '', to: '' };
 
 /** Opens Devices on a tab, for links from the setup guide. */
@@ -46,8 +46,6 @@ export function renderDevices({ ops, redraw }: PageContext): HTMLElement {
         { value: 'printers', label: 'Printer' },
         { value: 'cameras', label: 'Kamera' },
         { value: 'alerts', label: open.length ? `Peringatan (${open.length})` : 'Peringatan' },
-        { value: 'routing', label: 'Penerima peringatan' },
-        { value: 'messages', label: 'Pesan terkirim' },
         { value: 'server', label: 'Server' },
       ] as const,
       view.tab,
@@ -168,36 +166,6 @@ export function renderDevices({ ops, redraw }: PageContext): HTMLElement {
         ],
         [...state.alerts].reverse().filter((alert) => inRange(view, alert.openedAt)).slice(0, 200),
         { empty: 'Tidak ada peringatan. Peringatan muncul dari kertas, error printer, kamera, dan booth yang tidak mengirim sinyal.' },
-      ),
-    );
-  } else if (view.tab === 'routing') {
-    root.actions.append(act('Tambah aturan', 'btn btn-primary', () => editRule(ops), 'plus'));
-    root.body.append(
-      el('p', 'card-desc', 'Tanpa aturan untuk sebuah cabang, setiap peringatan muncul di booth dan dikirim lewat email dan WhatsApp ke pemilik dan staf yang bertugas di sana. Aturan cabang menggantikannya untuk peringatan yang dipilih.'),
-      table(
-        [
-          { label: 'Cabang', cell: (rule) => (rule.branchId ? ops.branchName(rule.branchId) : 'Semua cabang') },
-          { label: 'Peringatan', cell: (rule) => rule.kinds.map((kind) => ALERT_LABELS[kind]).join(', ') },
-          { label: 'Saluran', cell: (rule) => rule.channels.map((c) => ({ popup: 'Popup di booth', email: 'Email', whatsapp: 'WhatsApp' })[c]).join(', ') },
-          { label: 'Penerima', cell: (rule) => rule.recipients.map((r) => (r === 'owner' ? 'Pemilik' : r === 'on-duty' ? 'Staf bertugas' : state.staff.find((p) => p.id === r)?.name ?? '?')).join(', ') },
-        ],
-        state.rules,
-        { empty: 'Memakai aturan bawaan.', onRow: (rule) => editRule(ops, rule) },
-      ),
-    );
-  } else if (view.tab === 'messages') {
-    root.body.append(
-      dateRange(view, redraw),
-      el('p', 'card-desc', 'Email dan pesan WhatsApp yang dikirim aplikasi: peringatan, panggilan antrean, struk, dan tautan foto. Versi ini mencatatnya di sini. Server mengirimnya lewat penyedia email dan WhatsApp Business Anda.'),
-      table(
-        [
-          { label: 'Waktu', cell: (message) => dateTime(message.at) },
-          { label: 'Saluran', cell: (message) => badge(message.channel === 'email' ? 'Email' : 'WhatsApp', 'info') },
-          { label: 'Kepada', cell: (message) => message.to },
-          { label: 'Pesan', cell: (message) => message.body },
-        ],
-        state.notifications.filter((message) => inRange(view, message.at)).slice(0, 200),
-        { empty: 'Belum ada yang terkirim.' },
       ),
     );
   } else {
@@ -340,31 +308,6 @@ function paperDialog(ops: PageContext['ops'], printer: Printer): void {
         draft.printers.find((entry) => entry.id === printer.id)!.paperLeft = count;
       });
       ops.checkAlerts();
-    },
-  });
-}
-
-function editRule(ops: PageContext['ops'], rule?: RoutingRule): void {
-  formDialog({
-    title: rule ? 'Ubah aturan peringatan' : 'Tambah aturan peringatan',
-    submitLabel: 'Simpan',
-    fields: [
-      { name: 'branchId', label: 'Cabang', value: rule?.branchId ?? '', options: [{ value: '', label: 'Semua cabang' }, ...ops.visibleBranches().map((branch) => ({ value: branch.id, label: branch.name }))] },
-      { name: 'kinds', label: 'Peringatan', value: rule?.kinds ?? ALERT_KINDS, options: ALERT_KINDS.map((kind) => ({ value: kind, label: ALERT_LABELS[kind] })) },
-      { name: 'channels', label: 'Saluran', value: rule?.channels ?? ['popup', 'whatsapp'], options: [{ value: 'popup', label: 'Popup di booth' }, { value: 'email', label: 'Email' }, { value: 'whatsapp', label: 'WhatsApp' }] },
-      { name: 'recipients', label: 'Penerima', value: rule?.recipients ?? ['owner', 'on-duty'], options: [{ value: 'owner', label: 'Pemilik' }, { value: 'on-duty', label: 'Staf bertugas' }, ...ops.state.staff.map((person) => ({ value: person.id, label: person.name }))] },
-    ],
-    danger: rule ? { label: 'Hapus', run: (close) => { ops.edit('devices.manage', 'rule.delete', 'Aturan peringatan dihapus.', (draft) => { draft.rules = draft.rules.filter((entry) => entry.id !== rule.id); }); close(); } } : undefined,
-    async submit(values) {
-      const kinds = values.kinds as RoutingRule['kinds'];
-      const channels = values.channels as NotifyChannel[];
-      if (kinds.length === 0 || channels.length === 0) throw new Error('Pilih minimal satu peringatan dan satu saluran.');
-      ops.edit('devices.manage', 'rule.save', 'Aturan peringatan disimpan.', (draft) => {
-        const fields = { branchId: String(values.branchId) || null, kinds, channels, recipients: values.recipients as string[] };
-        const existing = draft.rules.find((entry) => entry.id === rule?.id);
-        if (existing) Object.assign(existing, fields);
-        else draft.rules.push({ id: ops.store.id(), ...fields });
-      });
     },
   });
 }

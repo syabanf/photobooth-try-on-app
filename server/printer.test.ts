@@ -62,6 +62,17 @@ describe('booth printers', () => {
     ]);
   });
 
+  it('shows a DNP the Mac no longer sees on USB as not connected, although CUPS calls it idle', async () => {
+    const run: Run = async (command) => (command === 'lpstat' ? 'DNP_DS_RX1\n' : command === 'lpinfo' ? '' : LPOPTIONS);
+    const [unplugged] = await createPrintDriver('darwin', run, async () => '+-o Root  <class IOUSBHostDevice>\n  "USB Product Name" = "Magic Keyboard"\n').list();
+    expect(unplugged).toMatchObject({ state: 'stopped', paperLeft: null });
+    expect(unplugged.problem).toContain('kabel USB');
+    const [plugged] = await createPrintDriver('darwin', run, async () => '  "idVendor" = 5202\n  "USB Product Name" = "DS-RX1"\n').list();
+    expect(plugged).toMatchObject({ state: 'idle', paperLeft: 37 });
+    const [unknown] = await createPrintDriver('darwin', run, async () => null).list();
+    expect(unknown.state).toBe('idle');
+  });
+
   it('sends lp the queue, copies and page size', async () => {
     const calls: string[][] = [];
     const run: Run = async (command, args) => {

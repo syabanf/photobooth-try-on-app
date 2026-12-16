@@ -1,6 +1,7 @@
 // The gallery page: every saved snapshot and photobooth sheet, newest first.
 
-import { SHOT_LABELS, deleteShot, isMotion, listShots, type Shot, type ShotKind } from './gallery';
+import { formDialog } from './dialogs';
+import { SHOT_LABELS, deleteShot, deleteShotsBefore, isMotion, listShots, type Shot, type ShotKind } from './gallery';
 import { icon, iconButton } from './icons';
 import { downloadBlob } from './render/overlay';
 import { dayStarts } from './dashboard-stats';
@@ -104,6 +105,7 @@ export function mountGalleryView(handlers: GalleryHandlers): GalleryView {
   const grid = document.querySelector<HTMLElement>('#galleryGrid')!;
   const meta = document.querySelector<HTMLElement>('#galleryMeta')!;
   document.querySelector<HTMLButtonElement>('#galleryNewBooth')!.addEventListener('click', handlers.onNewBooth);
+  document.querySelector<HTMLButtonElement>('#galleryClear')!.addEventListener('click', clearDialog);
   let urls: string[] = [];
   let filter: GalleryFilter | null = null;
   let picks: Picks = { ...NO_PICKS };
@@ -240,6 +242,39 @@ export function mountGalleryView(handlers: GalleryHandlers): GalleryView {
     footer.append(when, actions);
     article.append(frame, footer);
     return article;
+  }
+
+  /**
+   * Hapus foto: guests' photos on this device and their softcopy pages on the booth server, all of
+   * them or those older than a few days, so the disk does not fill up. Sales records stay.
+   */
+  function clearDialog(): void {
+    formDialog({
+      title: 'Hapus foto tamu',
+      description: 'Menghapus foto di galeri ini dan halaman softcopy di server booth. QR yang sudah dibagikan ikut mati. Transaksi tetap tercatat. Foto yang dihapus tidak bisa dikembalikan.',
+      submitLabel: 'Hapus',
+      fields: [
+        {
+          name: 'days',
+          label: 'Foto yang dihapus',
+          value: '7',
+          options: [
+            { value: '7', label: 'Lebih lama dari 7 hari' },
+            { value: '30', label: 'Lebih lama dari 30 hari' },
+            { value: '1', label: 'Lebih lama dari 1 hari' },
+            { value: '0', label: 'Semua foto' },
+          ],
+        },
+      ],
+      async submit(values) {
+        const days = Number(values.days);
+        const response = await fetch(`/api/gallery-clear?days=${days}`, { method: 'DELETE' });
+        const body = (await response.json().catch(() => ({}))) as { error?: string };
+        if (!response.ok) throw new Error(body.error ?? `Server menjawab ${response.status}.`);
+        await deleteShotsBefore(days ? Date.now() - days * 86_400_000 : Infinity);
+        await view.refresh();
+      },
+    });
   }
 
   const view: GalleryView = {

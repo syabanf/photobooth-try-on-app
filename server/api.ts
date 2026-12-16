@@ -23,7 +23,7 @@ import { RecordStore } from './records';
 import { aiConfigView, writeAiConfig, writeStream } from '../scripts/ai-config.mjs';
 import { fromBoothComputer, fromBoothNetwork } from '../scripts/booth-only.mjs';
 import { configuredServer, FaceGenerateError } from '../scripts/face-generate.mjs';
-import { galleryContacts, galleryStats, type GalleryStat } from '../scripts/photo-gallery.mjs';
+import { clearGalleries, galleryContacts, galleryStats, type GalleryStat } from '../scripts/photo-gallery.mjs';
 import { createMidtrans, validServerKey, validSignatureKey, type PaymentGateway } from './midtrans';
 import { createRemoteGateway } from './payment-remote';
 import { createPrintDriver, findPrinter, type PrintDriver } from './printer';
@@ -577,6 +577,17 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
       }
     }
 
+    // Hapus foto: guests' softcopy pages on this server, all of them or those older than ?days=.
+    if (path === '/api/gallery-clear' && method === 'DELETE') {
+      const session = await signedIn(req);
+      demand(session, 'settings.manage');
+      const days = Number(url.searchParams.get('days') ?? 0);
+      if (!Number.isSafeInteger(days) || days < 0 || days > 3650) throw new HttpError(400, 'Jumlah hari tidak sah.');
+      const deleted = await clearGalleries(dataDir, days ? Date.now() - days * 86_400_000 : Infinity);
+      console.info(`Gallery cleared by ${actorOf(session).staff?.name ?? 'Pemilik'}: ${deleted} (${days ? `lebih dari ${days} hari` : 'semua'})`);
+      return { deleted };
+    }
+
     if (path === '/api/cctv-faces') {
       const session = await signedIn(req);
       demand(session, 'settings.manage');
@@ -641,7 +652,7 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
 
   return {
     async handle(req, res, url) {
-      if (!/^\/api\/(server|public|account|me|session|approvals|roles|records|events|blobs|ai|midtrans|printers|reports|cctv-faces|cctv-stream)\b/.test(url.pathname)) return false;
+      if (!/^\/api\/(server|public|account|me|session|approvals|roles|records|events|blobs|ai|midtrans|printers|reports|cctv-faces|cctv-stream|gallery-clear)\b/.test(url.pathname)) return false;
       try {
         const result = await route(req, res, url);
         if (result !== undefined) send(res, 200, result);

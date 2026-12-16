@@ -25,7 +25,7 @@ import { connect, migrate, type Db } from './db';
 import { RecordStore } from './records';
 
 export const PEOPLE: { role: Role; name: string; email: string; password: string; pin: string }[] = [
-  { role: 'owner', name: 'Rizky Pratama', email: 'rizky@dusunbambu.test', password: 'Pemilik-uji-2026', pin: '1111' },
+  { role: 'owner', name: 'Admin Dusun Bambu', email: 'admin@dusunbambu.com', password: 'dusun2026*#', pin: '1111' },
   { role: 'admin', name: 'Nadia Admin', email: 'nadia@dusunbambu.test', password: 'Admin-uji-2026', pin: '2222' },
   { role: 'supervisor', name: 'Sari Supervisor', email: 'sari@dusunbambu.test', password: 'Supervisor-uji-2026', pin: '3333' },
   { role: 'cashier', name: 'Budi Kasir', email: 'budi@dusunbambu.test', password: 'Kasir-uji-2026', pin: '4444' },

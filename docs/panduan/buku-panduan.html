@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Buku Panduan WE Photobooth</title>
+<style>
+  @page { size: A4; margin: 34mm 18mm 20mm 18mm; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Lato', sans-serif; color: #222; font-size: 9.6pt; line-height: 1.5; margin: 0; }
+  .label { color: #d71f3c; font-weight: 700; font-size: 10.5pt; letter-spacing: .02em; margin: 0 0 4mm; }
+  h1 { font-weight: 700; font-size: 25pt; margin: 0 0 1.5mm; letter-spacing: -.01em; }
+  .sub { color: #666; font-size: 11pt; margin: 0 0 6mm; }
+  h2 { color: #d71f3c; font-size: 14pt; font-weight: 700; margin: 8mm 0 3mm; break-after: avoid; }
+  h2 + p, h3 + ol, h3 + table { break-before: avoid; }
+  h3 { font-size: 11pt; margin: 5mm 0 2mm; break-after: avoid; }
+  p { margin: 0 0 2.5mm; }
+  .note { color: #777; font-size: 8.6pt; }
+  table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; font-size: 9pt; break-inside: auto; }
+  tr { break-inside: avoid; }
+  th { background: #1d1d1f; color: #fff; text-align: left; font-weight: 700; font-size: 8.4pt; letter-spacing: .03em; text-transform: uppercase; padding: 2.4mm 3mm; }
+  td { padding: 2.4mm 3mm; border-bottom: 1px solid #e4e4e6; vertical-align: top; }
+  td:first-child { font-weight: 700; }
+  table.plain td:first-child { font-weight: 400; }
+  td.num { width: 10mm; color: #d71f3c; font-weight: 700; }
+  .ok { background: #e9f5ea; color: #2c7a3a; font-weight: 700; }
+  ol, ul { margin: 0 0 3mm; padding-left: 5.5mm; }
+  li { margin-bottom: 1.2mm; }
+  b.btn { font-weight: 700; color: #1d1d1f; background: #f1f1f3; border-radius: 3px; padding: 0 1.2mm; white-space: nowrap; }
+  figure { margin: 3mm 0 5mm; break-inside: avoid; }
+  figure img { width: auto; max-width: 100%; max-height: 92mm; border: 1px solid #e4e4e6; border-radius: 2mm; display: block; }
+  figcaption { color: #777; font-size: 8.4pt; margin-top: 1.5mm; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+  .box { border-left: 3px solid #d71f3c; background: #fbf1f3; padding: 3mm 4mm; margin: 3mm 0 4mm; break-inside: avoid; }
+  .box p:last-child { margin: 0; }
+  .toc td:first-child { width: 12mm; color: #d71f3c; }
+  .toc td { padding: 1.6mm 3mm; }
+  .page-break { break-before: page; }
+  code { font-family: Menlo, monospace; font-size: 8.4pt; background: #f1f1f3; padding: 0 1mm; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<section class="first">
+  <p class="label">WIT.ID / BUKU PANDUAN PENGGUNA</p>
+  <h1>BUKU PANDUAN</h1>
+  <p class="sub">DUSUN BAMBU | WE PHOTOBOOTH | How to Use</p>
+
+  <h2>01 / Informasi Dokumen</h2>
+  <table>
+    <tr><th style="width:38%">Informasi</th><th>Detail</th></tr>
+    <tr><td>Proyek</td><td>WE Photobooth, Dusun Bambu</td></tr>
+    <tr><td>Dokumen</td><td>Buku Panduan Pengguna (How to Use)</td></tr>
+    <tr><td>Nomor Revisi</td><td>R0</td></tr>
+    <tr><td>Untuk</td><td>Kru WE di lantai, supervisor, admin, dan pemilik</td></tr>
+    <tr><td>Disiapkan oleh</td><td>Tim Software WIT.ID</td></tr>
+    <tr><td>Tanggal</td><td>16 Desember 2026</td></tr>
+  </table>
+
+  <h2>02 / Isi Buku</h2>
+  <table class="toc plain">
+    <tr><td>03</td><td>Gambaran sistem dan alamat yang dipakai</td></tr>
+    <tr><td>04</td><td>Alur tamu: Photobooth Biasa</td></tr>
+    <tr><td>05</td><td>Alur tamu: Photobooth AI</td></tr>
+    <tr><td>06</td><td>Bantuan Petugas di layar booth</td></tr>
+    <tr><td>07</td><td>Masuk ke aplikasi staf dan isi menu</td></tr>
+    <tr><td>08</td><td>Transaksi: pesanan, struk, refund, cetak ulang</td></tr>
+    <tr><td>09</td><td>Panggilan petugas</td></tr>
+    <tr><td>10</td><td>Status &amp; config alat: booth, printer, peringatan</td></tr>
+    <tr><td>11</td><td>Kamera photobooth dan CCTV</td></tr>
+    <tr><td>12</td><td>Harga</td></tr>
+    <tr><td>13</td><td>Galeri hasil foto</td></tr>
+    <tr><td>14</td><td>Data wajah CCTV dan server AI</td></tr>
+    <tr><td>15</td><td>Pengguna dan peran</td></tr>
+    <tr><td>16</td><td>Tombol Panduan di dalam aplikasi</td></tr>
+    <tr><td>17</td><td>Cek harian: buka dan tutup booth</td></tr>
+    <tr><td>18</td><td>Masalah yang sering muncul</td></tr>
+  </table>
+  <p class="note">Cara memasang komputer booth, Docker, kamera, dan printer ada di dokumen terpisah: <code>docs/INSTALASI.md</code>. Screenshot di buku ini diambil dari data contoh, jadi nama, email, dan angka di gambar bukan data sungguhan.</p>
+</section>
+
+<section>
+  <h2>03 / Gambaran Sistem</h2>
+  <p>Semua layar WE Photobooth berjalan dari satu <b>komputer booth</b>. Komputer itu menyimpan pesanan, foto, dan akun kru di databasenya, lalu melayani layar sentuh booth dan aplikasi staf lewat jaringan venue. Pembayaran tamu lewat QRIS Midtrans, foto dicetak 4R di printer DNP, dan Photobooth AI memakai server AI di jaringan booth.</p>
+  <table>
+    <tr><th style="width:30%">Bagian</th><th style="width:30%">Alamat</th><th>Dipakai oleh</th></tr>
+    <tr><td>Photobooth tamu</td><td><code>http://&lt;IP-booth&gt;:4173/</code></td><td>Tamu di layar sentuh booth. Tanpa login.</td></tr>
+    <tr><td>Aplikasi staf</td><td><code>http://&lt;IP-booth&gt;:4173/admin</code></td><td>Kru, supervisor, admin, pemilik. Masuk dengan email dan kata sandi.</td></tr>
+    <tr><td>Download foto</td><td>QR di layar Selesai</td><td>Tamu, dari ponsel yang tersambung ke Wi-Fi venue.</td></tr>
+  </table>
+
+  <h3>Perangkat di area booth</h3>
+  <table>
+    <tr><th style="width:30%">Perangkat</th><th>Fungsi</th></tr>
+    <tr><td>Komputer booth</td><td>Menjalankan server, database, dan layar photobooth. Harus selalu menyala selama venue buka.</td></tr>
+    <tr><td>Layar sentuh</td><td>Layar tamu. Chrome dibuka layar penuh di alamat photobooth.</td></tr>
+    <tr><td>Kamera photobooth</td><td>Canon EOS (Wi-Fi atau USB), Fujifilm seri X, DSLR lewat USB, atau webcam.</td></tr>
+    <tr><td>Printer DNP DS-RX1HS</td><td>Mencetak satu foto 4R per pesanan.</td></tr>
+    <tr><td>Kamera CCTV</td><td>Menangkap wajah tamu di area Dusun Bambu untuk Photobooth AI.</td></tr>
+    <tr><td>Server AI</td><td>Membaca CCTV, menyimpan wajah, dan membuat foto Photobooth AI serta Edit AI.</td></tr>
+  </table>
+
+  <h3>Dua jenis layanan</h3>
+  <table>
+    <tr><th style="width:30%">Layanan</th><th>Isi</th></tr>
+    <tr><td>Photobooth Biasa</td><td>Tamu berfoto langsung di depan kamera booth. Hasilnya 1 foto 4R tercetak plus QR download.</td></tr>
+    <tr><td>Photobooth AI</td><td>Tamu memilih wajahnya yang ditangkap CCTV, lalu memilih latar Dusun Bambu. Server AI membuat fotonya. Hasilnya 1 foto 4R tercetak plus QR download.</td></tr>
+  </table>
+</section>
+
+<section class="page-break">
+  <h2>04 / Alur Tamu: Photobooth Biasa</h2>
+  <p>Layar booth memandu tamu satu langkah per layar. Setiap layar punya satu tombol utama di bawah, tombol <b class="btn">Kembali</b>, dan tombol <b class="btn">Bantuan Petugas</b>.</p>
+  <figure><img src="img/g01-welcome.jpg"><figcaption>Gambar 1. Layar pertama: Pilih jenis photobooth. Sisi kiri menampilkan kamera, sisi kanan langkahnya.</figcaption></figure>
+  <table>
+    <tr><th style="width:8%">No</th><th style="width:24%">Layar</th><th>Yang dilakukan tamu</th></tr>
+    <tr><td class="num">1</td><td>Pilih jenis photobooth</td><td>Ketuk <b class="btn">Photobooth Biasa</b>.</td></tr>
+    <tr><td class="num">2</td><td>Ringkasan</td><td>Cek layanan dan total harga, lalu ketuk <b class="btn">Lanjut Pembayaran</b>. Tanpa sentuhan 60 detik, layar kembali ke awal.</td></tr>
+    <tr><td class="num">3</td><td>Bayar sekarang</td><td>Scan QRIS dengan m-banking atau e-wallet. Layar lanjut sendiri begitu pembayaran masuk. Kalau QR habis, ketuk <b class="btn">Lanjut Pembayaran</b> untuk QR baru.</td></tr>
+    <tr><td class="num">4</td><td>Siap foto!</td><td>Ketuk <b class="btn">Mulai Foto</b>. Hitung mundur berjalan sebelum setiap jepretan, dengan saran pose di layar.</td></tr>
+    <tr><td class="num">5</td><td>Pilih frame</td><td>Pilih bingkai. <b class="btn">Ulangi foto</b> boleh 2 kali tanpa bayar lagi. Kalau tombol <b class="btn">Edit AI</b> tampil, tamu bisa mengganti latar dengan AI (20 sampai 60 detik).</td></tr>
+    <tr><td class="num">6</td><td>Cetak &amp; Download</td><td>Ketuk <b class="btn">Cetak &amp; Download</b>. Printer mencetak foto 4R.</td></tr>
+    <tr><td class="num">7</td><td>Selesai!</td><td>Scan QR untuk download softcopy. Link berlaku 30 hari. Kalau foto tidak keluar, ketuk <b class="btn">Cetak ulang</b>. Ketuk <b class="btn">Selesai</b> untuk tamu berikutnya. Tanpa sentuhan 2 menit, layar kembali ke awal.</td></tr>
+  </table>
+  <figure><img src="img/g02-summary.jpg"><figcaption>Gambar 2. Layar Ringkasan. Kalau printer tidak siap, booth menahan pembayaran dan meminta tamu memanggil petugas.</figcaption></figure>
+  <div class="box"><p><b>Penting untuk kru.</b> Booth tidak menerima pembayaran selama printer tidak siap. Pesan "Printer sedang tidak siap" berarti kru perlu mengecek printer di menu <b>Status &amp; config alat</b>, tab <b>Printer</b> (bagian 10).</p></div>
+</section>
+
+<section>
+  <h2>05 / Alur Tamu: Photobooth AI</h2>
+  <p>Photobooth AI memakai wajah yang sudah ditangkap kamera CCTV saat tamu berkeliling Dusun Bambu. Tamu tidak perlu berpose di booth.</p>
+  <table>
+    <tr><th style="width:8%">No</th><th style="width:24%">Layar</th><th>Yang dilakukan tamu</th></tr>
+    <tr><td class="num">1</td><td>Pilih jenis photobooth</td><td>Ketuk <b class="btn">Photobooth AI</b>. Kartu ini hanya tampil kalau server AI tersambung.</td></tr>
+    <tr><td class="num">2</td><td>Ringkasan dan Bayar</td><td>Sama seperti Photobooth Biasa: cek harga, ketuk <b class="btn">Lanjut Pembayaran</b>, scan QRIS.</td></tr>
+    <tr><td class="num">3</td><td>Pilih wajahmu</td><td>Ketuk wajah sendiri dan teman, paling banyak 6, lalu ketuk <b class="btn">Lanjut</b>.</td></tr>
+    <tr><td class="num">4</td><td>Pilih latar</td><td>Pilih tempat di Dusun Bambu, lalu ketuk <b class="btn">Buat Foto AI</b>. Server AI membuat foto dalam beberapa puluh detik.</td></tr>
+    <tr><td class="num">5</td><td>Pilih frame</td><td>Pilih bingkai, lalu ketuk <b class="btn">Cetak &amp; Download</b>.</td></tr>
+    <tr><td class="num">6</td><td>Selesai!</td><td>Foto 4R tercetak dan QR download muncul, sama seperti Photobooth Biasa.</td></tr>
+  </table>
+  <div class="box"><p><b>Kalau wajah tamu tidak muncul.</b> Pastikan CCTV berstatus <b>Berjalan</b> di menu <b>Data wajah CCTV</b>, lalu minta tamu berdiri sebentar di depan kamera CCTV. Wajah baru muncul di booth setelah server AI menangkapnya.</p></div>
+</section>
+
+<section>
+  <h2>06 / Bantuan Petugas di Layar Booth</h2>
+  <p>Tombol <b class="btn">Bantuan Petugas</b> ada di setiap layar booth. Tamu memilih kendalanya, lalu permintaan itu langsung muncul di aplikasi staf sebagai notifikasi dan di menu <b>Panggilan petugas</b>.</p>
+  <figure><img src="img/g03-help.jpg"><figcaption>Gambar 3. Dialog Butuh bantuan? dengan empat jenis kendala dan pertanyaan yang sering ditanya.</figcaption></figure>
+  <table>
+    <tr><th style="width:32%">Pertanyaan tamu</th><th>Jawaban di layar</th></tr>
+    <tr><td>Sudah bayar, tapi layar belum lanjut?</td><td>Tunggu sebentar. Booth mengecek pembayaran setiap beberapa detik. Jangan bayar lagi. Pilih Masalah pembayaran dan tunjukkan bukti bayar ke petugas.</td></tr>
+    <tr><td>Bisa ulangi foto?</td><td>Bisa, sampai 2 kali tanpa bayar lagi, sebelum foto dicetak.</td></tr>
+    <tr><td>Bagaimana cara download fotonya?</td><td>Scan QR di layar Selesai dengan kamera ponsel. Link berlaku 30 hari.</td></tr>
+    <tr><td>Fotonya tidak keluar dari printer?</td><td>Cetak satu lembar butuh sekitar 15 detik. Kalau layar menulis foto belum tercetak, ketuk Cetak ulang.</td></tr>
+  </table>
+  <p>Setelah permintaan terkirim, layar tamu menunjukkan statusnya: <b>Permintaan terkirim</b>, lalu <b>Sedang ditangani</b> dengan nama kru yang datang, lalu <b>Sudah selesai</b>.</p>
+</section>
+
+<section class="page-break">
+  <h2>07 / Masuk ke Aplikasi Staf</h2>
+  <ol>
+    <li>Buka <code>/admin</code> di browser, atau ketuk <b class="btn">Kontrol staf</b> di pojok kanan atas layar booth.</li>
+    <li>Isi <b>Email</b> dan <b>Kata sandi</b> yang dibuat pemilik, lalu ketuk <b class="btn">Masuk</b>.</li>
+    <li>Kru baru yang menerima kode dari pemilik memakai <b class="btn">Atur kata sandi</b>. Yang lupa kata sandi memakai <b class="btn">Lupa kata sandi?</b>.</li>
+    <li>Untuk kembali ke layar tamu, ketuk <b class="btn">Kembali ke photobooth</b>.</li>
+  </ol>
+  <figure><img src="img/a00-login.jpg"><figcaption>Gambar 4. Halaman masuk kru WE.</figcaption></figure>
+
+  <h3>Isi menu</h3>
+  <table>
+    <tr><th style="width:12%">Grup</th><th style="width:26%">Menu</th><th>Kegunaan</th></tr>
+    <tr><td>Operasional</td><td>Transaksi</td><td>Semua pesanan, sesi, refund, shift, dan log aktivitas.</td></tr>
+    <tr><td></td><td>Panggilan petugas</td><td>Permintaan bantuan dari tamu di booth.</td></tr>
+    <tr><td></td><td>Status &amp; config alat</td><td>Booth online atau offline, printer dan sisa kertas, kamera, peringatan, server.</td></tr>
+    <tr><td></td><td>Kamera</td><td>Memasang kamera photobooth dan CCTV untuk Photobooth AI.</td></tr>
+    <tr><td></td><td>Harga</td><td>Harga satu foto 4R untuk Photobooth Biasa dan Photobooth AI.</td></tr>
+    <tr><td>Foto</td><td>Galeri hasil foto</td><td>Hasil foto yang tersimpan di perangkat ini.</td></tr>
+    <tr><td></td><td>Data wajah CCTV</td><td>Alamat server AI, kamera CCTV, dan wajah yang tersimpan.</td></tr>
+    <tr><td>Akun</td><td>Pengguna</td><td>Menambah, mengubah, dan menghapus login kru.</td></tr>
+  </table>
+  <p class="note">Menu yang tampil mengikuti peran. Kalau seseorang membuka halaman di luar perannya, halaman itu menulis "Tidak tersedia untuk peran Anda".</p>
+</section>
+
+<section>
+  <h2>08 / Transaksi</h2>
+  <p>Halaman pertama setelah masuk. Isinya setiap rupiah yang masuk dari booth.</p>
+  <figure><img src="img/a-sales.jpg"><figcaption>Gambar 5. Halaman Transaksi dengan tab, saringan tanggal, jenis, tempat, metode bayar, dan status.</figcaption></figure>
+  <h3>Mencari pesanan</h3>
+  <ol>
+    <li>Pilih tab: <b class="btn">Pesanan</b>, <b class="btn">Sesi</b>, <b class="btn">Refund</b>, <b class="btn">Shift</b>, atau <b class="btn">Log aktivitas</b>.</li>
+    <li>Isi tanggal awal dan akhir, lalu pilih jenis: <b class="btn">Photobooth Biasa</b> atau <b class="btn">Photobooth AI</b>.</li>
+    <li>Ketik nomor pesanan (contoh <code>BTH-261209-0951</code>), item, atau kode di kotak <b>Cari</b>.</li>
+    <li>Kotak <b>Saring tabel ini</b> dan pilihan per kolom (tempat, metode bayar, status) menyaring baris yang tampil. Jumlah baris tertulis di kanan.</li>
+  </ol>
+  <h3>Detail, struk, refund, dan cetak ulang</h3>
+  <ol>
+    <li>Ketuk baris pesanan untuk membuka detailnya.</li>
+    <li><b class="btn">Cetak struk</b> mencetak bukti pembayaran.</li>
+    <li><b class="btn">Cetak ulang</b> mencetak foto pesanan itu lagi, misalnya setelah kertas habis. Satu pesanan tetap satu cetakan.</li>
+    <li><b class="btn">Refund</b> butuh alasan dan PIN supervisor, admin, atau pemilik. Refund tercatat atas nama yang meminta dan yang menyetujui.</li>
+  </ol>
+  <table>
+    <tr><th style="width:32%">Status</th><th>Artinya</th></tr>
+    <tr><td>Lunas</td><td>Pembayaran sudah diterima gateway.</td></tr>
+    <tr><td>Menunggu pembayaran</td><td>QR sudah tampil, tamu belum membayar atau QR kedaluwarsa.</td></tr>
+    <tr><td>Batal</td><td>Pesanan dibatalkan sebelum dibayar.</td></tr>
+    <tr><td>Sudah refund</td><td>Uang sudah dikembalikan ke tamu.</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>09 / Panggilan Petugas</h2>
+  <p>Setiap permintaan Bantuan Petugas dari booth masuk ke sini dan berbunyi sebagai notifikasi di lonceng kanan atas.</p>
+  <figure><img src="img/a-help.jpg"><figcaption>Gambar 6. Panggilan petugas dengan tab Menunggu, Ditangani, dan Selesai.</figcaption></figure>
+  <ol>
+    <li>Buka <b class="btn">Panggilan petugas</b>. Tab <b>Menunggu</b> menampilkan tamu yang belum dilayani, yang paling lama di atas.</li>
+    <li>Ketuk <b class="btn">Terima</b>, lalu datangi booth. Layar tamu menampilkan nama Anda.</li>
+    <li>Ketuk baris permintaan untuk membaca <b>Cara mengatasi</b> sesuai kendalanya.</li>
+    <li>Setelah beres, ketuk <b class="btn">Selesaikan</b>. Hanya kru yang menerima yang bisa menyelesaikan.</li>
+  </ol>
+  <h3>Cara mengatasi per kendala</h3>
+  <table>
+    <tr><th style="width:24%">Kendala</th><th>Langkah di booth</th></tr>
+    <tr><td>Layar tidak merespons</td><td>Ketuk layar sekali dan tutup dialog yang terbuka. Kalau tetap diam, tekan F5 atau Cmd+R. Pesanan yang sudah dibayar tidak hilang. Cek kabel USB sentuh monitor.</td></tr>
+    <tr><td>Masalah pembayaran</td><td>Cari pesanan booth di Transaksi. Kalau belum Lunas padahal tamu sudah bayar, minta bukti di ponsel tamu (nominal, jam, ID transaksi) dan cocokkan dengan dashboard Midtrans.</td></tr>
+    <tr><td>Masalah foto atau kamera</td><td>Cek kamera menyala, lensa terbuka, kabel USB terpasang. Tutup aplikasi lain yang memakai kamera (Zoom, EOS Utility), lalu muat ulang layar booth.</td></tr>
+    <tr><td>Foto tidak tercetak</td><td>Buka Status &amp; config alat, tab Printer. Status harus Siap. Cek kabel, power, kertas, dan ribbon. Setelah beres, cetak ulang dari Transaksi.</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>10 / Status &amp; Config Alat</h2>
+  <p>Halaman ini menunjukkan keadaan semua alat booth. Pindah bagian lewat tab <b class="btn">Booth</b>, <b class="btn">Printer</b>, <b class="btn">Kamera</b>, <b class="btn">Peringatan</b>, dan <b class="btn">Server</b>.</p>
+  <figure><img src="img/a-devices-Printer.jpg"><figcaption>Gambar 7. Tab Printer: model, booth, ukuran kertas, sisa lembar, dan status.</figcaption></figure>
+  <table>
+    <tr><th style="width:20%">Tab</th><th>Isi dan tindakan</th></tr>
+    <tr><td>Booth</td><td>Booth online atau offline, sinyal terakhir, kamera, dan versi aplikasi. Booth dianggap offline dua menit setelah sinyal terakhirnya.</td></tr>
+    <tr><td>Printer</td><td><b class="btn">Baca printer booth</b> membaca printer yang tercolok dan sisa kertasnya. <b class="btn">Tambah printer</b> untuk printer baru. Status harus <b>Siap</b> supaya booth menerima pembayaran.</td></tr>
+    <tr><td>Kamera</td><td>Kamera yang dipakai tiap booth dan keadaannya.</td></tr>
+    <tr><td>Peringatan</td><td>Masalah kertas, printer, kamera, dan booth offline. Angka di tab menunjukkan peringatan yang masih terbuka.</td></tr>
+    <tr><td>Server</td><td>Harus tertulis Tersambung, dengan waktu simpan terakhir dan versi server.</td></tr>
+  </table>
+  <figure><img src="img/a-devices-Peringatan.jpg"><figcaption>Gambar 8. Tab Peringatan: kapan dibuka, isi peringatan, dan statusnya.</figcaption></figure>
+</section>
+
+<section>
+  <h2>11 / Kamera</h2>
+  <p>Halaman Kamera bertanya <b>Mau setup apa?</b> dengan dua pilihan: kamera photobooth yang memotret tamu Photobooth Biasa, dan CCTV yang dibaca server AI untuk Photobooth AI.</p>
+  <figure><img src="img/a-cameras.jpg"><figcaption>Gambar 9. Pilihan setup kamera dan daftar kamera yang terpasang.</figcaption></figure>
+  <h3>Kamera photobooth</h3>
+  <ol>
+    <li>Ketuk <b class="btn">Kamera photobooth</b>, lalu pilih booth.</li>
+    <li>Pilih cara tersambung: <b class="btn">Canon lewat Wi-Fi atau LAN</b>, <b class="btn">DSLR lewat USB</b>, atau <b class="btn">Webcam atau stream IP</b>.</li>
+    <li>Untuk Fujifilm, EOS Webcam Utility, atau webcam: pilih <b class="btn">USB atau bawaan</b>, pilih kameranya, lalu ketuk <b class="btn">Pakai kamera ini</b>.</li>
+    <li>Cek gambar kamera tampil di layar booth sebelum tamu datang.</li>
+  </ol>
+  <h3>CCTV untuk Photobooth AI</h3>
+  <ol>
+    <li>Ketuk <b class="btn">CCTV untuk Photobooth AI</b>.</li>
+    <li>Isi alamat RTSP kamera CCTV, lalu ketuk <b class="btn">Mulai</b>. Alamat itu dikirim ke server AI.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>12 / Harga</h2>
+  <p>Satu harga untuk satu foto 4R, terpisah untuk Photobooth Biasa dan Photobooth AI. Tamu membayar harga ini lewat QRIS.</p>
+  <figure><img src="img/a-price.jpg"><figcaption>Gambar 10. Halaman Harga.</figcaption></figure>
+  <ol>
+    <li>Buka <b class="btn">Harga</b>, lalu ketuk <b class="btn">Ubah harga</b>.</li>
+    <li>Isi harga Photobooth Biasa dan Photobooth AI.</li>
+    <li>Ketuk <b class="btn">Simpan</b>. Booth memakai harga baru untuk tamu berikutnya.</li>
+  </ol>
+
+  <h2>13 / Galeri Hasil Foto</h2>
+  <p>Galeri menyimpan lembar photobooth dan hasil Photobooth AI yang dibuat di perangkat ini.</p>
+  <ol>
+    <li>Buka <b class="btn">Galeri hasil foto</b>.</li>
+    <li>Saring dengan <b class="btn">Periode</b>, jenis layanan, atau latar.</li>
+    <li>Ketuk foto untuk membuka, mengunduh, atau membagikannya. <b class="btn">Hapus foto</b> menghapus foto dari perangkat ini.</li>
+  </ol>
+  <p class="note">Galeri hanya berisi foto di perangkat yang sedang dipakai. Foto tamu tetap bisa diunduh dari QR selama 30 hari.</p>
+</section>
+
+<section>
+  <h2>14 / Data Wajah CCTV dan Server AI</h2>
+  <p>Semua AI booth lewat satu server AI di jaringan booth: wajah CCTV, Photobooth AI, dan Edit AI. Halaman ini mengatur alamat server itu, kamera CCTV, dan wajah yang tersimpan.</p>
+  <figure><img src="img/a-cctvFaces.jpg"><figcaption>Gambar 11. Data wajah CCTV dengan kartu Server AI di atas.</figcaption></figure>
+  <h3>Mengatur server AI</h3>
+  <ol>
+    <li>Di kartu <b>Server AI</b>, ketuk <b class="btn">Ubah alamat</b>.</li>
+    <li>Isi alamat server, contoh <code>http://192.168.10.91:8000</code>, lalu ketuk <b class="btn">Simpan</b>.</li>
+    <li>Ketuk <b class="btn">Tes koneksi</b>. Kalau gagal, cek server AI menyala dan berada di jaringan yang sama.</li>
+  </ol>
+  <h3>Menyambungkan CCTV</h3>
+  <ol>
+    <li>Ketuk <b class="btn">Sambungkan kamera</b>, isi alamat RTSP, pilih mode, lalu ketuk <b class="btn">Mulai</b>.</li>
+    <li>Status kamera harus <b>Berjalan</b>. Untuk berhenti, ketuk <b class="btn">Hentikan</b>.</li>
+  </ol>
+  <h3>Menghapus wajah</h3>
+  <p>Hapus wajah satu hari dengan <b class="btn">Hapus</b> di barisnya, atau semua sekaligus dengan <b class="btn">Hapus semua</b>. Wajah yang dihapus tidak bisa dikembalikan, jadi pastikan tidak ada tamu yang sedang memakai Photobooth AI.</p>
+</section>
+
+<section>
+  <h2>15 / Pengguna dan Peran</h2>
+  <p>Pemilik dan admin mengelola login kru di menu Pengguna. Untuk login sendiri (ganti kata sandi atau keluar), buka <b>Akun saya</b> dari inisial di kanan atas.</p>
+  <figure><img src="img/a-staff.jpg"><figcaption>Gambar 12. Daftar pengguna dengan peran dan status login.</figcaption></figure>
+  <ol>
+    <li>Ketuk <b class="btn">Tambah pengguna</b>, isi nama, email, dan peran, lalu simpan.</li>
+    <li>Ketuk <b class="btn">Ubah</b> untuk mengganti peran atau kata sandi.</li>
+    <li>Ketuk <b class="btn">Hapus</b> untuk mencabut akses kru yang berhenti. Riwayat transaksinya tetap tersimpan.</li>
+  </ol>
+  <table>
+    <tr><th style="width:24%">Peran</th><th>Bisa melakukan</th></tr>
+    <tr><td>Pemilik</td><td>Semua hal, termasuk mengelola tim. Izin pemilik tidak bisa dikurangi.</td></tr>
+    <tr><td>Admin</td><td>Semua hal kecuali mengelola tim.</td></tr>
+    <tr><td>Supervisor</td><td>Transaksi, Panggilan petugas, Status &amp; config alat, dan Kamera. Menyetujui refund dengan PIN.</td></tr>
+    <tr><td>Kasir</td><td>Melihat Transaksi.</td></tr>
+    <tr><td>Operator booth</td><td>Menjalankan booth dan menangani Panggilan petugas.</td></tr>
+  </table>
+  <p class="note">Supervisor, admin, dan pemilik perlu PIN 4 digit untuk menyetujui refund. PIN yang salah 5 kali menjeda isian PIN di perangkat itu selama 5 menit.</p>
+</section>
+
+<section>
+  <h2>16 / Tombol Panduan di Dalam Aplikasi</h2>
+  <p>Setiap halaman staf punya tombol <b class="btn">Panduan</b> di kanan atas. Tombol ini menjalankan panduan langsung di halaman itu: aplikasi menandai tombol yang harus diketuk berikutnya dan menggelapkan bagian lain.</p>
+  <ol>
+    <li>Ketuk <b class="btn">Panduan</b> di halaman yang ingin dipelajari.</li>
+    <li>Baca langkahnya, lalu ketuk tombol yang ditandai. Panduan lanjut sendiri ke langkah berikutnya.</li>
+    <li><b class="btn">Kembali</b> mengulang langkah sebelumnya, <b class="btn">Tutup</b> menghentikan panduan.</li>
+  </ol>
+  <table>
+    <tr><th style="width:32%">Halaman</th><th>Panduan yang tersedia</th></tr>
+    <tr><td>Transaksi</td><td>Melihat transaksi</td></tr>
+    <tr><td>Panggilan petugas</td><td>Menanggapi panggilan petugas</td></tr>
+    <tr><td>Status &amp; config alat</td><td>Cek booth dan printer</td></tr>
+    <tr><td>Harga</td><td>Mengubah harga per foto</td></tr>
+    <tr><td>Galeri hasil foto</td><td>Melihat hasil foto</td></tr>
+    <tr><td>Kamera</td><td>Memasang kamera photobooth dan CCTV</td></tr>
+    <tr><td>Data wajah CCTV</td><td>Server AI, kamera CCTV, dan data wajah</td></tr>
+    <tr><td>Pengguna</td><td>Mengelola pengguna</td></tr>
+  </table>
+
+  <h2>17 / Cek Harian</h2>
+  <h3>Sebelum booth dibuka</h3>
+  <table>
+    <tr><th style="width:8%">No</th><th>Cek</th><th style="width:22%">Di mana</th></tr>
+    <tr><td class="num">1</td><td>Komputer booth, layar sentuh, kamera, printer, dan server AI menyala.</td><td>Area booth</td></tr>
+    <tr><td class="num">2</td><td>Server tertulis Tersambung dan booth Online.</td><td>Status &amp; config alat</td></tr>
+    <tr><td class="num">3</td><td>Printer Siap, sisa kertas dan ribbon cukup untuk hari itu.</td><td>Tab Printer</td></tr>
+    <tr><td class="num">4</td><td>Gambar kamera tampil di layar booth.</td><td>Layar booth</td></tr>
+    <tr><td class="num">5</td><td>Tes koneksi server AI berhasil dan CCTV Berjalan.</td><td>Data wajah CCTV</td></tr>
+    <tr><td class="num">6</td><td>Tidak ada peringatan terbuka yang belum ditangani.</td><td>Tab Peringatan</td></tr>
+  </table>
+  <h3>Setelah booth tutup</h3>
+  <table>
+    <tr><th style="width:8%">No</th><th>Cek</th><th style="width:22%">Di mana</th></tr>
+    <tr><td class="num">1</td><td>Semua panggilan petugas berstatus Selesai.</td><td>Panggilan petugas</td></tr>
+    <tr><td class="num">2</td><td>Tidak ada pesanan Lunas yang belum tercetak.</td><td>Transaksi</td></tr>
+    <tr><td class="num">3</td><td>Hapus wajah CCTV hari itu kalau tidak dipakai lagi.</td><td>Data wajah CCTV</td></tr>
+    <tr><td class="num">4</td><td>Komputer booth tetap menyala supaya backup database terjadwal berjalan.</td><td>Area booth</td></tr>
+  </table>
+</section>
+
+<section class="page-break">
+  <h2>18 / Masalah yang Sering Muncul</h2>
+  <table>
+    <tr><th style="width:28%">Pesan atau gejala</th><th style="width:30%">Artinya</th><th>Yang dilakukan</th></tr>
+    <tr><td>"Printer sedang tidak siap. Minta bantuan petugas."</td><td>Booth tidak menemukan printer yang siap, jadi pembayaran ditahan.</td><td>Cek kabel USB dan power printer, lalu <b>Baca printer booth</b> di tab Printer.</td></tr>
+    <tr><td>Tamu sudah bayar, layar tidak lanjut</td><td>Notifikasi pembayaran belum sampai ke booth.</td><td>Cek status pesanan di Transaksi. Cocokkan bukti bayar tamu dengan dashboard Midtrans. Jangan minta tamu bayar lagi.</td></tr>
+    <tr><td>"QR habis" atau "QR batal"</td><td>Masa berlaku QRIS habis sebelum tamu bayar.</td><td>Tamu ketuk <b>Lanjut Pembayaran</b> untuk QR baru.</td></tr>
+    <tr><td>Kartu Photobooth AI tidak tampil</td><td>Booth tidak tersambung ke server AI.</td><td>Buka Data wajah CCTV, ketuk <b>Tes koneksi</b>, perbaiki alamat server AI.</td></tr>
+    <tr><td>Wajah tamu tidak ada di Pilih wajahmu</td><td>CCTV belum menangkap wajah tamu atau kamera CCTV berhenti.</td><td>Pastikan CCTV Berjalan, minta tamu berdiri di depan CCTV sebentar.</td></tr>
+    <tr><td>Layar booth hitam atau kamera tidak tampil</td><td>Kamera mati, kabel lepas, atau dipakai aplikasi lain.</td><td>Cek kamera dan kabel, tutup Zoom atau EOS Utility, muat ulang layar booth.</td></tr>
+    <tr><td>Booth tertulis Offline</td><td>Booth tidak mengirim sinyal selama 2 menit.</td><td>Cek Wi-Fi atau kabel LAN dan pastikan Chrome di layar booth masih terbuka.</td></tr>
+    <tr><td>"Tidak tersambung ke server booth"</td><td>Perangkat tidak bisa menghubungi komputer booth.</td><td>Cek jaringan dan pastikan komputer booth menyala.</td></tr>
+    <tr><td>"Tidak tersedia untuk peran Anda"</td><td>Peran Anda tidak membuka halaman itu.</td><td>Minta pemilik atau admin.</td></tr>
+    <tr><td>"Server booth sudah memakai versi baru"</td><td>Aplikasi di komputer booth baru diperbarui.</td><td>Muat ulang halaman.</td></tr>
+  </table>
+  <div class="box"><p><b>Kontak dukungan.</b> Kalau masalah tidak selesai dengan langkah di atas, hubungi Tim Software WIT.ID dan sebutkan nomor pesanan, nama booth, dan isi pesan di layar.</p></div>
+</section>
+
+</body>
+</html>

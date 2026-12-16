@@ -42,6 +42,9 @@ import { Ops } from './ops/ops';
 import { SimulatedEdsdk, WebcamDriver } from './ops/adapters';
 import { DslrDriver } from './dslr/driver';
 import { mayOpen, mountOpsRouter, type OpsRouter } from './ops/ui/router';
+import { GUIDES } from './ops/ui/guide';
+import { startTour } from './ops/ui/tour';
+import { openCount } from './ops/ui/pages/inbox';
 import { mountSessionPanel } from './ops/ui/session-panel';
 import { menuAttention, renderMenuCards } from './ops/ui/overview';
 import { notice } from './ops/ui/kit';
@@ -241,6 +244,31 @@ const booth = mountBoothPanel({
   onSettingsChange: schedulePreview,
 });
 
+/**
+ * A two-note chime, plus a system notification while the admin sits in another tab or window, so
+ * staff hear a guest asking for help. Browsers play sound only after the page had a click.
+ */
+function ringStaff(text: string): void {
+  try {
+    const audio = new AudioContext();
+    [880, 660].forEach((frequency, index) => {
+      const tone = audio.createOscillator();
+      const volume = audio.createGain();
+      const start = audio.currentTime + index * 0.25;
+      tone.frequency.value = frequency;
+      volume.gain.setValueAtTime(0.25, start);
+      volume.gain.exponentialRampToValueAtTime(0.001, start + 0.4);
+      tone.connect(volume).connect(audio.destination);
+      tone.start(start);
+      tone.stop(start + 0.4);
+    });
+    setTimeout(() => void audio.close(), 1000);
+  } catch {
+    // No sound on this browser: the notice on screen still shows.
+  }
+  if (document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification('Panggilan petugas', { body: text, tag: 'help' });
+}
+
 /** The last problem the guest page showed, sent along with a help request. */
 let lastProblem = '';
 const help = mountBoothHelp(document.querySelector<HTMLButtonElement>('#boothHelp')!, {
@@ -347,6 +375,7 @@ function showView(view: View): void {
   }
   if (view === 'sites') void sites?.refresh();
   if (view === 'dashboard') void dashboard?.refresh();
+  document.querySelector<HTMLElement>('#guideButton')!.hidden = !business || !GUIDES.some((guide) => guide.view === view);
   if (isOpsView(view)) business?.router.show(view);
   else business?.router.hide();
   if (view === 'session') business?.session.show();
@@ -859,15 +888,36 @@ async function start(): Promise<void> {
   ops.store.subscribe(() => {
     if (state.view === 'dashboard') void dashboard?.refresh();
   });
+  // The top bar: Panduan walks through the page on screen, the bell counts what is still open.
+  const guideButton = document.querySelector<HTMLButtonElement>('#guideButton')!;
+  guideButton.addEventListener('click', () => startTour(state.view));
+  const inboxButton = document.querySelector<HTMLButtonElement>('#inboxButton')!;
+  const inboxCount = document.querySelector<HTMLElement>('#inboxCount')!;
+  inboxButton.hidden = false;
+  inboxButton.addEventListener('click', () => showView('inbox'));
+  const countInbox = () => {
+    const open = openCount(ops.state);
+    inboxCount.textContent = String(open);
+    inboxCount.hidden = open === 0;
+  };
+  countInbox();
+  ops.store.subscribe(countInbox);
   // A guest asking for staff shows up on every staff screen at once, not only on Bantuan.
   const heard = new Set(ops.state.helps.map((help) => help.id));
   ops.store.subscribe(() => {
     for (const help of ops.state.helps) {
       if (heard.has(help.id)) continue;
       heard.add(help.id);
-      if (help.status === 'waiting' && mayOpen(ops, 'help')) notice(`${ops.boothName(help.boothId)} minta bantuan: ${HELP_CATEGORIES[help.category]}.`, 'warn');
+      if (help.status !== 'waiting' || !mayOpen(ops, 'help')) continue;
+      const text = `${ops.boothName(help.boothId)} minta bantuan: ${HELP_CATEGORIES[help.category]}.`;
+      notice(text, 'warn');
+      ringStaff(text);
     }
   });
+  // The system notification needs the staff's yes once, asked on their first click.
+  document.addEventListener('click', () => {
+    if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
+  }, { once: true });
   // Staff land on Transaksi, the first page of the short admin menu, or on the photobooth without it.
   // Pages left off the menu open by address, such as /admin#settings for Harga dan aturan.
   const linked = location.hash.slice(1) as View;

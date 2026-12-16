@@ -32,6 +32,12 @@ function fakeServer(detected = [{ filename: '2026-12-15/face_0001.jpg' }]) {
 const photo = { image: Buffer.from([1, 2, 3]), type: 'image/jpeg' };
 
 describe('face generate', () => {
+  it('lists the faces of the last 24 hours when no day is asked, whatever the server\'s day folder says', async () => {
+    const now = Date.now() / 1000;
+    const fetcher = (async () => Response.json({ faces: [{ filename: '2026-12-14/a.jpg', mtime: now - 60 }, { filename: '2026-12-13/b.jpg', mtime: now - 2 * 86_400 }] })) as unknown as typeof fetch;
+    expect((await faceServer('http://gpu:8000', '', fetcher).faces()).map((face) => face.id)).toEqual(['2026-12-14/a.jpg']);
+  });
+
   it('lists the day\'s faces newest first, through the booth, without paths that climb out', async () => {
     const { calls, fetcher } = fakeServer();
     const faces = await faceServer('http://gpu:8000', '', fetcher).faces('2026-12-15');

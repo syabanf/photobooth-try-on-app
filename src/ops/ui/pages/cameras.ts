@@ -1,25 +1,24 @@
-// Kamera & CCTV as a guided setup. The page asks "Mau setup apa?" and each answer opens a short
-// wizard. Kamera: pick the booth, pick how its camera connects (Canon over the network, a DSLR over
-// USB, a webcam or IP stream, or the simulator), and for a webcam on this device pick it and check
-// the picture. CCTV: name, link, check. Below sit what is set up now, live.
+// Kamera: the two cameras a booth needs. Kamera photobooth is the one that photographs guests: a
+// short wizard picks the booth and how the camera connects (Canon over the network, a DSLR over USB,
+// a webcam or IP stream, or the simulator), and checks the picture. CCTV untuk Photobooth AI sends
+// an RTSP address to the AI server, which reads guests' faces from it (cctv-faces.ts).
 
 import { checkIpUrl, describeSource, guessFormat, listCameras, playableUrl, readSource, writeSource, type CameraSource } from '../../../camera-source';
 import { cameraSetupForm } from '../../../dslr/setup-dialog';
 import { icon, type IconName } from '../../../icons';
-import type { CctvCamera } from '../../model';
 import type { PageContext } from '../router';
 import { act, el, notice, page } from '../kit';
+import { cameraSection, connectCctv } from './cctv-faces';
 
-type Kind = 'camera' | 'cctv';
+type Kind = 'camera';
 
-const CHOICES: { kind: Kind; icon: IconName; title: string; detail: string }[] = [
-  { kind: 'camera', icon: 'camera', title: 'Kamera', detail: 'Kamera yang memotret: Canon lewat Wi-Fi, DSLR lewat USB, Fujifilm, webcam atau stream IP.' },
-  { kind: 'cctv', icon: 'tv', title: 'CCTV', detail: 'Kamera pemantau di area booth, tampil langsung di halaman ini.' },
+const CHOICES: { kind: Kind | 'cctv'; icon: IconName; title: string; detail: string }[] = [
+  { kind: 'camera', icon: 'camera', title: 'Kamera photobooth', detail: 'Kamera yang memotret tamu Photobooth Biasa: Canon lewat Wi-Fi, DSLR lewat USB, Fujifilm, webcam atau stream IP.' },
+  { kind: 'cctv', icon: 'tv', title: 'CCTV untuk Photobooth AI', detail: 'Alamat RTSP dikirim ke server AI, yang menangkap wajah tamu untuk Photobooth AI.' },
 ];
 
 const STEPS: Record<Kind, string[]> = {
   camera: ['Pilih booth', 'Cara tersambung', 'Pilih kamera', 'Cek gambar'],
-  cctv: ['Nama dan area', 'Link stream', 'Cek gambar'],
 };
 
 /** The booth choice that means this device alone, with no booth profile behind it. */
@@ -101,7 +100,7 @@ function usbPreview(deviceId: string): HTMLElement {
 
 export function renderCameras({ ops, redraw }: PageContext): HTMLElement {
   stopChecking();
-  const root = page('Kamera & CCTV', 'Pilih yang mau disiapkan, lalu ikuti langkahnya. Setiap langkah bisa diulang dari sini.');
+  const root = page('Kamera', 'Dua kamera: kamera photobooth yang memotret tamu, dan CCTV yang dibaca server AI untuk Photobooth AI.');
   const booths = ops.visibleBooths();
   const go = (change: Partial<typeof wizard>) => {
     Object.assign(wizard, { error: '' }, change);
@@ -120,6 +119,7 @@ export function renderCameras({ ops, redraw }: PageContext): HTMLElement {
     tile.append(icon(choice.icon));
     card.append(tile, el('strong', '', choice.title), el('span', 'card-desc', choice.detail));
     card.addEventListener('click', () => {
+      if (choice.kind === 'cctv') return connectCctv(redraw);
       start(choice.kind);
       redraw();
     });
@@ -260,39 +260,6 @@ export function renderCameras({ ops, redraw }: PageContext): HTMLElement {
       }
     }
 
-    if (kind === 'cctv') {
-      if (wizard.step === 0) {
-        body.append(
-          el('p', 'cam-q', 'Beri nama dan pilih area yang dipantau'),
-          field('Nama', text(wizard.name, 'Contoh: CCTV antrean Saung', (value) => (wizard.name = value))),
-          field('Memantau', options([['', 'Area umum'], ...booths.map((point): [string, string] => [point.id, point.name])], wizard.boothId, (value) => (wizard.boothId = value))),
-        );
-        nav.append(back, next('Lanjut', () => (wizard.name ? go({ step: 1 }) : fail('Isi nama CCTV dulu.'))));
-      } else if (wizard.step === 1) {
-        body.append(el('p', 'cam-q', `Link stream ${wizard.name}`), ...ipFields());
-        nav.append(back, next('Cek gambar', () => {
-          try {
-            checkedUrl();
-            go({ step: 2 });
-          } catch (error) {
-            fail((error as Error).message);
-          }
-        }));
-      } else {
-        const stream = checkedUrl();
-        body.append(el('p', 'cam-q', 'Gambarnya sudah masuk?'), checkScreen((report) => streamView(stream.url, stream.format, report)));
-        nav.append(back, next('Simpan CCTV', () => {
-          const fields = { name: wizard.name, boothId: wizard.boothId || null, ...stream };
-          ops.edit('devices.manage', 'cctv.save', `${wizard.name} disimpan.`, (draft) => {
-            const existing = draft.cctv.find((entry) => entry.id === wizard.editing);
-            if (existing) Object.assign(existing, fields);
-            else draft.cctv.push({ id: ops.store.id(), ...fields });
-          });
-          go({ kind: null });
-        }));
-      }
-    }
-
     if (!nav.childElementCount) nav.append(back);
     if (wizard.error) body.prepend(el('p', 'cam-error', wizard.error));
     box.append(stepper, body, nav);
@@ -325,28 +292,7 @@ export function renderCameras({ ops, redraw }: PageContext): HTMLElement {
   deviceCaption.append(deviceText);
   deviceTile.append(deviceScreen, deviceCaption);
   grid.append(deviceTile);
-  for (const camera of ops.state.cctv) {
-    const tile = el('figure', 'cctv-tile');
-    const screen = el('div', 'cam-screen');
-    screen.append(streamView(camera.url, camera.format));
-    const caption = el('figcaption', 'cctv-caption');
-    const words = el('div');
-    words.append(el('strong', '', camera.name), el('span', 'card-desc', camera.boothId ? ops.boothName(camera.boothId) : 'Area umum'));
-    const edit = act('Ubah', 'btn btn-outline btn-sm', () => {
-      start('cctv', { name: camera.name, boothId: camera.boothId ?? '', url: camera.url, format: camera.format, editing: camera.id });
-      redraw();
-    });
-    const remove = act('Hapus', 'btn btn-ghost btn-sm', () => {
-      ops.edit('devices.manage', 'cctv.delete', `${camera.name} dihapus.`, (draft) => {
-        draft.cctv = draft.cctv.filter((entry: CctvCamera) => entry.id !== camera.id);
-      });
-      redraw();
-    });
-    caption.append(words, edit, remove);
-    tile.append(screen, caption);
-    grid.append(tile);
-  }
   now.append(grid);
-  root.body.append(now);
+  root.body.append(now, cameraSection(redraw));
   return root.root;
 }

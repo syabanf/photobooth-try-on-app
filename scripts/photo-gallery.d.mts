@@ -28,3 +28,4 @@ export function galleryStats(data: string): {
   contact(token: string, email: string): Promise<void>;
 };
 export function galleryContacts(data: string): Promise<GalleryContact[]>;
+export function clearGalleries(data: string, before?: number): Promise<number>;

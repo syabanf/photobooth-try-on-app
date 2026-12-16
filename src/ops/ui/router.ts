@@ -20,8 +20,7 @@ import { renderQueue } from './pages/queue';
 import { renderHelp } from './pages/help';
 import { renderCctvFaces } from './pages/cctv-faces';
 import { renderPrice } from './pages/price';
-import { renderGuide } from './pages/guide';
-import { guideBox } from './guide';
+import { renderInbox } from './pages/inbox';
 import { renderReports } from './pages/reports';
 import { renderSales } from './pages/sales';
 import { renderSettings } from './pages/settings';
@@ -52,7 +51,7 @@ const PAGES: Record<OpsView, { render: Render; permission: Permission | null }> 
   faces: { render: renderFaces, permission: 'queue.run' },
   cctvFaces: { render: renderCctvFaces, permission: 'settings.manage' },
   price: { render: renderPrice, permission: 'settings.manage' },
-  guide: { render: renderGuide, permission: null },
+  inbox: { render: renderInbox, permission: null },
   roles: { render: renderRoles, permission: 'staff.manage' },
   signins: { render: renderSignIns, permission: 'staff.manage' },
   history: { render: renderHistory, permission: 'reports.view' },
@@ -102,10 +101,7 @@ export function mountOpsRouter(ops: Ops, nav: (view: View) => void): OpsRouter {
       container.replaceChildren(locked);
       return;
     }
-    const rendered = page.render(context);
-    const box = guideBox(current);
-    if (box) rendered.querySelector('.page-head')?.after(box);
-    container.replaceChildren(rendered);
+    container.replaceChildren(page.render(context));
     const main = container.closest('.main');
     if (main) main.scrollTop = scroll;
   }

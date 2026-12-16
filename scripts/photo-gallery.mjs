@@ -2,7 +2,7 @@
 // on the same network opens it through the random token. Shared by `pnpm serve` and the Vite dev
 // server. Uploads come only from the booth (fromBoothNetwork); downloads need the token.
 import { createReadStream, existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { fromBoothNetwork, privateIPv4 } from './booth-only.mjs';
@@ -51,6 +51,24 @@ export async function galleryContacts(data) {
   return (await readFile(file, 'utf8')).split('\n').filter(Boolean).map((line) => JSON.parse(line));
 }
 
+/**
+ * Deletes guests' softcopy folders made before `before` (every one by default), and any whose link
+ * has expired. The stats in gallery-stats.json stay, so reports still count them. Returns how many went.
+ */
+export async function clearGalleries(data, before = Infinity) {
+  const now = Date.now();
+  let deleted = 0;
+  for (const token of existsSync(data) ? await readdir(data) : []) {
+    if (!tokenPattern.test(token)) continue;
+    const manifest = await readFile(join(data, token, 'manifest.json'), 'utf8').then(JSON.parse, () => ({}));
+    const made = manifest.createdAt ?? 0;
+    if (made >= before && !(manifest.expiresAt && manifest.expiresAt <= now)) continue;
+    await rm(join(data, token), { recursive: true, force: true });
+    deleted += 1;
+  }
+  return deleted;
+}
+
 /** This computer's address on the local network, preferring a private LAN over VPN addresses. */
 export function localAddress() {
   const addresses = Object.values(networkInterfaces()).flat().filter((entry) => entry?.family === 'IPv4' && !entry.internal).map((entry) => entry.address);
@@ -74,6 +92,10 @@ async function bytes(req, limit) {
  */
 export const photoGallery = ({ data, publicOrigin, headers = {} }) => {
   const stats = galleryStats(data);
+  // Expired links answer 410 anyway; their photos go from the disk every hour.
+  const purge = () => clearGalleries(data, 0).catch((error) => console.warn('Expired galleries not deleted', error?.message));
+  void purge();
+  setInterval(purge, 3_600_000).unref?.();
   const send = (res, status, body) => {
     res.writeHead(status, { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(body));

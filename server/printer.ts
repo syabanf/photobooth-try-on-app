@@ -55,9 +55,29 @@ export function systemFor(platform: NodeJS.Platform): PrintSystem {
   return platform === 'linux' || platform === 'darwin' ? 'cups' : 'none';
 }
 
-export function createPrintDriver(platform: NodeJS.Platform = process.platform, run: Run = execRun): PrintDriver {
+/**
+ * The USB devices this computer sees, as `ioreg -p IOUSB -l -w0` prints them on a Mac, or null when
+ * it cannot tell. CUPS on a Mac keeps an unplugged printer "idle", so the list is what shows it gone.
+ * In Docker on a Mac the booth asks deploy/mac-usb.mjs on the host (USB_PROBE_URL) instead.
+ */
+export type UsbProbe = () => Promise<string | null>;
+
+function usbProbeFor(platform: NodeJS.Platform, run: Run): UsbProbe {
+  const url = process.env.USB_PROBE_URL;
+  if (url) return () => fetch(url, { signal: AbortSignal.timeout(3000) }).then((response) => (response.ok ? response.text() : null), () => null);
+  if (platform === 'darwin') return () => run('ioreg', ['-p', 'IOUSB', '-l', '-w0']).catch(() => null);
+  return async () => null;
+}
+
+/** Whether a USB listing holds this printer: its serial, or a DNP (USB vendor 0x1452) for DNP models. */
+export function usbHolds(listing: string, printer: Pick<OsPrinter, 'serial' | 'model'>): boolean {
+  if (printer.serial && listing.includes(`"${printer.serial}"`)) return true;
+  return /dnp|dai nippon/i.test(printer.model) && /"idVendor" = 5202\b/.test(listing);
+}
+
+export function createPrintDriver(platform: NodeJS.Platform = process.platform, run: Run = execRun, usb: UsbProbe = usbProbeFor(platform, run)): PrintDriver {
   const system = systemFor(platform);
-  if (system === 'cups') return cupsDriver(run);
+  if (system === 'cups') return cupsDriver(run, usb);
   if (system === 'windows') return windowsDriver(run);
   return {
     system,
@@ -121,7 +141,7 @@ export function pageSizeFor(listing: string, job: Pick<PrintJob, 'widthMm' | 'he
   return fits.find((choice) => choice.endsWith('-div2') === job.cut) ?? null;
 }
 
-function cupsDriver(run: Run): PrintDriver {
+function cupsDriver(run: Run, usb: UsbProbe): PrintDriver {
   return {
     system: 'cups',
     async list() {
@@ -133,19 +153,18 @@ function cupsDriver(run: Run): PrintDriver {
         .map((line) => line.trim().split(/\s+/)[1] ?? '')
         .filter((uri) => USB.test(uri) && !queues.some(({ options }) => options['device-uri'] === uri || serialOf(options['device-uri'] ?? '') === serialOf(uri)))
         .map((uri): OsPrinter => ({ queue: '', model: modelOf(uri), serial: serialOf(uri), state: 'stopped', problem: 'Belum ada antrean CUPS: pasang driver printer lalu tambahkan printernya', paperLeft: null }));
+      const listing = await usb();
       return queues
         .filter(({ options }) => USB.test(options['device-uri'] ?? ''))
         .map(({ queue, options }): OsPrinter => {
           const reasons = (options['printer-state-reasons'] ?? 'none').split(',').filter((reason) => reason && reason !== 'none' && !reason.endsWith('-report'));
           const state = options['printer-state'] === '5' ? 'stopped' : options['printer-state'] === '4' ? 'printing' : 'idle';
-          return {
-            queue,
-            model: options['printer-make-and-model'] ?? options['printer-info'] ?? queue,
-            serial: serialOf(options['device-uri'] ?? ''),
-            state,
-            problem: reasons.join(', ') || (state === 'stopped' ? 'stopped' : ''),
-            paperLeft: printsLeft(options),
-          };
+          const model = options['printer-make-and-model'] ?? options['printer-info'] ?? queue;
+          const serial = serialOf(options['device-uri'] ?? '');
+          if (listing !== null && !usbHolds(listing, { serial, model })) {
+            return { queue, model, serial, state: 'stopped', problem: 'Printer tidak tersambung: cek kabel USB dan nyalakan printer', paperLeft: null };
+          }
+          return { queue, model, serial, state, problem: reasons.join(', ') || (state === 'stopped' ? 'stopped' : ''), paperLeft: printsLeft(options) };
         })
         .concat(plugged);
     },

@@ -7,7 +7,7 @@
 //
 // Only the booth computer may call these, and it generates one photo at a time, since one GPU does the work:
 //   GET  /api/facegen/status              { enabled }
-//   GET  /api/facegen/faces?date=Y-M-D    the faces caught that day, newest first
+//   GET  /api/facegen/faces[?date=Y-M-D]  the faces caught that day, or in the last 24 hours, newest first
 //   GET  /api/facegen/faces/<path>        one face crop
 //   GET  /api/facegen/backgrounds         the scenes the server offers
 //   GET  /api/facegen/backgrounds/<file>  one scene
@@ -24,6 +24,8 @@ const GENERATE_TIMEOUT_MS = 330_000;
 const STEP_TIMEOUT_MS = 60_000;
 /** Enough faces for a busy afternoon; older ones are a scroll the guest would not make. */
 const MAX_FACES = 120;
+/** How far back Photobooth AI shows faces when no day is asked for. */
+const RECENT_S = 24 * 3600;
 /** Edit AI's routes; the rest of /api/ai/ belongs to the business server. */
 const AI_EDIT = ['/api/ai/status', '/api/ai/edit'];
 const FORMATS = ['4r', '4r_portrait', '4r_landscape', 'original'];
@@ -63,10 +65,15 @@ export function faceServer(baseUrl, token = '', fetcher = fetch) {
   const uploaded = new Set();
 
   return {
+    /**
+     * One day's faces, or with no date those saved in the last 24 hours. The day folders follow the
+     * face server's own clock, which may not match the booth's, so recent goes by the file's time.
+     */
     async faces(date) {
       const { faces = [] } = await json(`/api/faces${date ? `?date=${date}` : ''}`);
+      const since = Date.now() / 1000 - RECENT_S;
       return faces
-        .filter((face) => safeFace(face.filename))
+        .filter((face) => safeFace(face.filename) && (date || face.mtime >= since))
         .sort((a, b) => b.mtime - a.mtime)
         .slice(0, MAX_FACES)
         .map((face) => ({ id: face.filename, url: `/api/facegen/faces/${face.filename}` }));

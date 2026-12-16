@@ -1,5 +1,5 @@
 // Photobooth AI on the guest screen: after paying, the guest finds their face among the faces the
-// venue cameras caught today, picks up to six, picks a Dusun Bambu background, and the face-generate
+// venue cameras caught in the last 24 hours, picks up to six, picks a Dusun Bambu background, and the face-generate
 // server (scripts/face-generate.mjs) draws them into it. The pickers fill the camera side, where
 // the thumbnails are large enough to find a face; the side panel shows what is picked.
 
@@ -38,9 +38,6 @@ export interface AiPicker {
   clear(): void;
 }
 
-/** Today on the booth computer, as the face server names its day folders. */
-const today = () => new Date().toLocaleDateString('sv-SE');
-
 /** A background file name as a guest reads it: "Danau-cantik-di-Dusun-Bambu-800x534.jpg" -> "Danau cantik di Dusun Bambu". */
 export function placeLabel(file: string): string {
   return file
@@ -75,7 +72,7 @@ export function mountAiPicker(): AiPicker {
       reload.disabled = true;
       host.replaceChildren(el('p', 'ai-empty', 'Memuat…'));
       try {
-        const items = kind === 'faces' ? await load<Item>(`/api/facegen/faces?date=${today()}`, 'faces') : await load<Item>('/api/facegen/backgrounds', 'backgrounds');
+        const items = kind === 'faces' ? await load<Item>('/api/facegen/faces', 'faces') : await load<Item>('/api/facegen/backgrounds', 'backgrounds');
         if (!items.length) host.replaceChildren(el('p', 'ai-empty', kind === 'faces' ? 'Belum ada wajah hari ini. Berdiri di depan kamera sebentar, lalu ketuk Muat ulang.' : 'Belum ada latar di server. Minta bantuan petugas.'));
         else fill(host, items);
       } catch (error) {

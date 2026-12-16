@@ -6,5 +6,7 @@ services:
     command: ['node', '--import', '/mac-cups.mjs', 'scripts/serve.mjs']
     environment:
       CUPS_SERVER: localhost:631
+      # deploy/mac-usb.mjs on the Mac lists its USB devices, so an unplugged printer shows as such.
+      USB_PROBE_URL: http://host.docker.internal:6310/usb
     volumes:
       - ./mac-cups.mjs:/mac-cups.mjs:ro
