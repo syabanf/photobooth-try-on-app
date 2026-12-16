@@ -25,8 +25,11 @@ const MODES: readonly [Mode, string, string][] = [
   ['retouch', 'Retouch', 'Latar, badan dan baju tetap, wajah dirapikan'],
 ];
 
-/** The backdrop photo a place sends along, if it has one. */
-const photoOf = (place: AiPlace): Background | undefined => SCENERY.find((background) => background.id === place.backgroundId);
+/** The backdrop photo a place sends along, if it has one: a face-generate server photo, or a built-in scenery. */
+const photoOf = (place: AiPlace): Background | undefined =>
+  place.photoUrl
+    ? { id: place.id, label: place.label, kind: 'image', src: place.photoUrl, thumb: place.photoUrl }
+    : SCENERY.find((background) => background.id === place.backgroundId);
 
 /** Where the people go: a venue photo sent as a reference, or a place staff describe in words. */
 interface Place {

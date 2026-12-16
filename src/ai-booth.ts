@@ -4,6 +4,7 @@
 // the thumbnails are large enough to find a face; the side panel shows what is picked.
 
 import { icon } from './icons';
+import type { AiPlace } from './ops/model';
 import { el } from './ops/ui/kit';
 
 export const MAX_AI_FACES = 6;
@@ -45,6 +46,21 @@ export function placeLabel(file: string): string {
     .replace(/-\d+x\d+$/, '')
     .replace(/[-_]+/g, ' ')
     .trim();
+}
+
+/**
+ * The face-generate server's backgrounds as Edit AI places, so Photobooth Biasa's Edit AI offers
+ * the same Latar Dusun Bambu list as Photobooth AI. Empty when the server has none or cannot answer.
+ */
+export async function aiBackgroundPlaces(): Promise<AiPlace[]> {
+  try {
+    const response = await fetch('/api/facegen/backgrounds', { cache: 'no-store' });
+    if (!response.ok) return [];
+    const { backgrounds = [] } = (await response.json()) as { backgrounds?: Item[] };
+    return backgrounds.map((item) => ({ id: item.id, label: placeLabel(item.id), backgroundId: null, prompt: placeLabel(item.id), active: true, photoUrl: item.url }));
+  } catch {
+    return [];
+  }
 }
 
 export function mountAiPicker(): AiPicker {

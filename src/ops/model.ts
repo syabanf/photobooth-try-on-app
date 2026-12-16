@@ -559,6 +559,8 @@ export interface AiPlace {
   /** The place in words, used when there is no photo. */
   prompt: string;
   active: boolean;
+  /** A photo on the face-generate server (/api/facegen/backgrounds/...), the same list Photobooth AI shows. */
+  photoUrl?: string;
 }
 
 /** One booth's own choices, set in the booth wizard. Lists hold what is switched off, so new items start on. */

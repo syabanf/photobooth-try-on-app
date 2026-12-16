@@ -50,7 +50,7 @@ import { menuAttention, renderMenuCards } from './ops/ui/overview';
 import { notice } from './ops/ui/kit';
 import { askStaff } from './ops/ui/display-lock';
 import { aiEditEnabled, openAiEdit } from './ai-edit';
-import { aiBoothEnabled, generateAiPhoto, mountAiPicker, placeLabel } from './ai-booth';
+import { aiBackgroundPlaces, aiBoothEnabled, generateAiPhoto, mountAiPicker, placeLabel } from './ai-booth';
 import { BOOTH_CONTENT_EVENT, DEFAULT_AI_PLACES, DEVICE_POINT_KEY, contentFor, defaultBoothContent, fetchBoothContent } from './ops/booth-content';
 import { openBoothWizard } from './ops/ui/booth-wizard';
 import type { BoothContent } from './ops/model';
@@ -224,11 +224,15 @@ const booth = mountBoothPanel({
   },
   aiScreen: (step, ready) => aiPicker.screen(step, ready),
   onAiGenerate: generateForGuest,
-  onAiEdit() {
+  async onAiEdit() {
     const run = lastRun;
     if (!run) return;
+    // The same Latar Dusun Bambu list as Photobooth AI, from the face-generate server; the places
+    // from Konten booth only when that server has none or cannot answer.
+    const serverPlaces = await aiBackgroundPlaces();
+    const places = serverPlaces.length ? serverPlaces : content.aiPlaces.filter((place) => place.active);
     // Every edit starts from the camera's shots, so a second try does not edit an edit.
-    openAiEdit(run.shots, content.aiPlaces.filter((place) => place.active), (shots, place) => {
+    openAiEdit(run.shots, places, (shots, place) => {
       useAiShots({ shots, place });
       setStatus('Hasil Edit AI terpasang. Pilih frame, lalu lanjut.', 'ok');
     });
