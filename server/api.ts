@@ -21,7 +21,7 @@ import type { Db } from './db';
 import { RecordStore } from './records';
 // A plain Node module; types in scripts/ai-config.d.mts.
 import { aiConfigView, writeAiConfig, writeStream } from '../scripts/ai-config.mjs';
-import { fromBoothComputer, fromBoothNetwork } from '../scripts/booth-only.mjs';
+import { fromBoothNetwork, sameSite } from '../scripts/booth-only.mjs';
 import { configuredServer, FaceGenerateError } from '../scripts/face-generate.mjs';
 import { clearGalleries, galleryContacts, galleryStats, type GalleryStat } from '../scripts/photo-gallery.mjs';
 import { createMidtrans, validServerKey, validSignatureKey, type PaymentGateway } from './midtrans';
@@ -433,10 +433,11 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
       return { overrides };
     }
 
-    // The printers on the booth computer's USB ports. The booth's own pages print to them, and a
-    // signed-in device (the till, Devices) may too.
+    // The printers on the booth computer's USB ports. The owner chose remote printing from anywhere,
+    // signed in or not: any booth screen, on any network, prints to them. Only a page of another
+    // website open in someone's browser is refused, so a stranger's site cannot print through it.
     if (path === '/api/printers' || path === '/api/printers/jobs') {
-      if (!fromBoothComputer(req) && !(await sessionOf(req))) throw new HttpError(403, 'Printer booth hanya dipakai dari komputer booth.');
+      if (!sameSite(req)) throw new HttpError(403, 'Printer booth hanya dipakai dari halaman booth ini.');
       if (method === 'GET' && path === '/api/printers') return { system: printDriver.system, printers: await printDriver.list() };
       if (method === 'POST' && path === '/api/printers/jobs') return printJob(req, url);
     }
