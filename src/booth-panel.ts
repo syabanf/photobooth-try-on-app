@@ -183,7 +183,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   const previewCanvas = document.createElement('canvas');
   preview.append(previewCanvas);
 
-  const settings: BoothSettings = { layout: 'L', frame: FRAMES[0], seconds: 3, caption: 'Dusun Bambu' };
+  const settings: BoothSettings = { layout: 'L', frame: FRAMES[0], seconds: 10, caption: 'Dusun Bambu' };
   let step: BoothStep = 'layout';
   let running = false;
   let latest: { blob: Blob; url: string } | null = null;
