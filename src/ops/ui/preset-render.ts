@@ -17,8 +17,8 @@ export interface Render {
 const imageOf = (blobId: string) => blobUrl(blobId).then((url) => fetch(url)).then((response) => response.blob()).then((blob) => createImageBitmap(blob));
 
 /**
- * The paid template, redrawn by OpenAI so the guests stand in it instead of being pasted on. Without a
- * key, or when OpenAI fails, the guest keeps the pasted version: they already paid for a print.
+ * The paid template, redrawn by AI so the guests stand in it instead of being pasted on. The local AI
+ * server refuses a whole-template redraw, so the guest keeps the pasted version: they already paid for a print.
  */
 export async function finishWithAi(render: Render): Promise<Render> {
   try {

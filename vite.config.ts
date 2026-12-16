@@ -7,7 +7,7 @@ import { qrisHandler } from './scripts/qris-mutations.mjs';
 // @ts-expect-error: the same.
 import { handleRtspBridge } from './scripts/rtsp-bridge.mjs';
 // @ts-expect-error: the same.
-import { aiEditHandler } from './scripts/ai-edit.mjs';
+import { faceGenerateHandler } from './scripts/face-generate.mjs';
 // @ts-expect-error: the same.
 import { localAddress, photoGallery } from './scripts/photo-gallery.mjs';
 
@@ -23,7 +23,7 @@ const https = process.env.DEV_HTTPS ? { key: readFileSync('.dev-certs/key.pem'),
 
 const dataDir = process.env.PHOTO_DATA_DIR || '.photo-delivery';
 const handleQris = qrisHandler(`${dataDir}/qris.json`);
-const handleAiEdit = aiEditHandler(dataDir);
+const handleFaceGenerate = faceGenerateHandler();
 
 export default defineConfig(({ isSsrBuild }) => ({
   // The dev server answers /api/camera/... and /api/qris/... the same way `pnpm serve` does, so
@@ -38,7 +38,7 @@ export default defineConfig(({ isSsrBuild }) => ({
         const handleGallery = photoGallery({ data: dataDir, publicOrigin: origin.replace(/\/$/, '') });
         const api = process.env.DATABASE_URL ? server.ssrLoadModule('/server/entry.ts').then((entry) => entry.startApi(process.env.DATABASE_URL, dataDir)) : null;
         server.middlewares.use((req, res, next) => {
-          if (handleCameraProxy(req, res) || handleRtspBridge(req, res) || handleAiEdit(req, res) || handleQris(req, res)) return;
+          if (handleCameraProxy(req, res) || handleRtspBridge(req, res) || handleFaceGenerate(req, res) || handleQris(req, res)) return;
           void handleGallery(req, res).then((handled: boolean) => {
             if (handled) return;
             if (!api) return next();

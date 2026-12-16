@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip } from 'node:zlib';
 import { handleCameraProxy } from './camera-proxy.mjs';
 import { handleRtspBridge } from './rtsp-bridge.mjs';
-import { aiEditHandler } from './ai-edit.mjs';
+import { faceGenerateHandler } from './face-generate.mjs';
 import { qrisHandler } from './qris-mutations.mjs';
 import { localAddress, photoGallery } from './photo-gallery.mjs';
 
@@ -30,7 +30,7 @@ const tokenPattern = /^[a-f0-9]{32}$/;
 
 const publicOrigin = (process.env.PHOTO_PUBLIC_ORIGIN || `http://${localAddress()}:${port}`).replace(/\/$/, '');
 const handleQris = qrisHandler(join(data, 'qris.json'), publicOrigin);
-const handleAiEdit = aiEditHandler(data);
+const handleFaceGenerate = faceGenerateHandler();
 const api = process.env.DATABASE_URL
   ? await (await import(pathToFileURL(resolve('dist-server/entry.js')).href)).startApi(process.env.DATABASE_URL, data)
   : null;
@@ -66,7 +66,7 @@ const send = (res, status, body, type = 'application/json') => {
 };
 
 async function serve(req, res) {
-  if (handleCameraProxy(req, res) || handleRtspBridge(req, res) || handleAiEdit(req, res) || handleQris(req, res)) return;
+  if (handleCameraProxy(req, res) || handleRtspBridge(req, res) || handleFaceGenerate(req, res) || handleQris(req, res)) return;
   const url = new URL(req.url || '/', 'http://localhost');
   if (api && (await api.handle(req, res, url))) return;
   if (await handleGallery(req, res)) return;

@@ -188,7 +188,7 @@ export function openBoothWizard({ ops, backend, sites, point, locationId, onDone
       });
       grid.append(button);
     }
-    return [el('p', 'card-desc', 'Edit AI mengganti latar atau me-retouch foto lewat OpenAI. Tiap foto yang diproses memakai kredit.'), grid];
+    return [el('p', 'card-desc', 'Edit AI memindahkan tamu ke tempat Dusun Bambu lewat server AI lokal.'), grid];
   }
 
   function stepPlaces(): HTMLElement[] {

@@ -19,9 +19,10 @@ import { authorize, type Actor } from './authorize';
 import { DISPLAYS, redact, restore, type Display } from './redact';
 import type { Db } from './db';
 import { RecordStore } from './records';
-// A plain Node module shared with scripts/ai-edit.mjs; types in scripts/ai-config.d.mts.
+// A plain Node module; types in scripts/ai-config.d.mts.
 import { aiConfigView, readAiConfig, writeAiConfig } from '../scripts/ai-config.mjs';
 import { fromBoothComputer, fromBoothNetwork } from '../scripts/booth-only.mjs';
+import { FaceGenerateError, faceServer } from '../scripts/face-generate.mjs';
 import { galleryContacts, galleryStats, type GalleryStat } from '../scripts/photo-gallery.mjs';
 import { createMidtrans, validServerKey, validSignatureKey, type PaymentGateway } from './midtrans';
 import { createRemoteGateway } from './payment-remote';
@@ -540,6 +541,56 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
       throw new HttpError(404, 'Tidak ada.');
     }
 
+    // Data wajah CCTV: the faces the face-generate server's cameras caught, counted per day, and
+    // deleted per day or all at once. Only someone who manages settings may see or delete them.
+    // Kamera CCTV: the RTSP camera the face-generate server reads faces from. Staff start it with
+    // the camera's address and stop it; the address carries the camera's password, so the
+    // status shown back hides it.
+    if (path === '/api/cctv-stream') {
+      const session = await signedIn(req);
+      demand(session, 'settings.manage');
+      if (!process.env.FACEGEN_URL) throw new HttpError(503, 'Server face generate belum diatur: isi FACEGEN_URL di .env komputer booth.');
+      const faces = faceServer(process.env.FACEGEN_URL, process.env.FACEGEN_TOKEN || '');
+      const hide = (source: string) => source.replace(/\/\/[^/@]*@/, '//•••@');
+      try {
+        if (method === 'POST') {
+          const body = await json<{ source?: unknown; preset?: unknown }>(req);
+          const source = String(body.source ?? '').trim();
+          if (!/^(rtsps?|https?):\/\/\S+$/.test(source)) throw new HttpError(400, 'Isi alamat kamera, misalnya rtsp://user:sandi@192.168.1.20:554/stream1.');
+          const preset = ['fast', 'balanced', 'accurate', 'crowd-ultra'].includes(String(body.preset)) ? String(body.preset) : 'accurate';
+          await faces.streamStart(source, preset);
+          console.info(`CCTV stream started by ${actorOf(session).staff?.name ?? 'Pemilik'}: ${hide(source)}`);
+        } else if (method === 'DELETE') await faces.streamStop();
+        else if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+        const status = await faces.streamStatus();
+        return { running: status.running, source: hide(status.source), preset: status.preset, fps: status.fps, frames: status.frames_processed, faces: status.faces_count, error: status.error };
+      } catch (error) {
+        if (error instanceof FaceGenerateError) throw new HttpError(error.status, error.message);
+        throw error;
+      }
+    }
+
+    if (path === '/api/cctv-faces') {
+      const session = await signedIn(req);
+      demand(session, 'settings.manage');
+      if (!process.env.FACEGEN_URL) throw new HttpError(503, 'Server face generate belum diatur: isi FACEGEN_URL di .env komputer booth.');
+      const faces = faceServer(process.env.FACEGEN_URL, process.env.FACEGEN_TOKEN || '');
+      const date = url.searchParams.get('date') ?? '';
+      if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, 'Tanggal tidak dikenal.');
+      try {
+        if (method === 'GET') return { days: await faces.faceDays() };
+        if (method === 'DELETE') {
+          const deleted = await faces.clearFaces(date || undefined);
+          console.info(`CCTV faces deleted by ${actorOf(session).staff?.name ?? 'Pemilik'}: ${deleted} (${date || 'semua tanggal'})`);
+          return { deleted };
+        }
+      } catch (error) {
+        if (error instanceof FaceGenerateError) throw new HttpError(error.status, error.message);
+        throw error;
+      }
+      throw new HttpError(405, 'Method not allowed.');
+    }
+
     // What the photobooth offers guests (src/ops/booth-content.ts): switches and place names, nothing private.
     if (path === '/api/public/booth-content' && method === 'GET') return records?.document().boothContent ?? null;
 
@@ -584,7 +635,7 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
 
   return {
     async handle(req, res, url) {
-      if (!/^\/api\/(server|public|account|me|session|approvals|roles|records|events|blobs|ai|midtrans|printers|reports)\b/.test(url.pathname)) return false;
+      if (!/^\/api\/(server|public|account|me|session|approvals|roles|records|events|blobs|ai|midtrans|printers|reports|cctv-faces|cctv-stream)\b/.test(url.pathname)) return false;
       try {
         const result = await route(req, res, url);
         if (result !== undefined) send(res, 200, result);

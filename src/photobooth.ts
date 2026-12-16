@@ -89,7 +89,19 @@ export const FRAMES: readonly BoothFrame[] = [
   { id: 'canvas', label: 'Kanvas', paper: '--surface', ink: '--ink' },
 ];
 
-/** Draws the shots onto one sheet with a caption and the date, ready to save or print. */
+/** The WE Family Playground mark printed on every sheet, loaded once; null when it cannot load. */
+let weLogo: Promise<HTMLImageElement | null> | null = null;
+function loadWeLogo(): Promise<HTMLImageElement | null> {
+  weLogo ??= new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(null);
+    image.src = '/we/we-logo-mark.png';
+  });
+  return weLogo;
+}
+
+/** Draws the shots onto one sheet with the WE logo, a caption and the date, ready to save or print. */
 export async function composeBooth(
   shots: readonly HTMLCanvasElement[],
   layout: BoothLayout,
@@ -123,8 +135,28 @@ export async function composeBooth(
   await document.fonts.load('700 40px "Poppins"').catch(() => undefined);
   const title = caption.trim() || 'Dusun Bambu';
   const day = date.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
-  for (const slot of sheet.captions) drawCaption(ctx, slot, title, day, ink, frame.paper === '--accent' ? ink : token('--accent'));
+  const logo = await loadWeLogo();
+  for (const slot of sheet.captions) {
+    // The logo goes with the caption: above it in a tall space, to its left in a wide one.
+    const words = logo && slot.show !== 'date' ? placeLogo(ctx, slot, logo) : slot;
+    drawCaption(ctx, words, title, day, ink, frame.paper === '--accent' ? ink : token('--accent'));
+  }
   return canvas;
+}
+
+/** Draws the logo in a caption slot and returns the space left for the words. */
+function placeLogo(ctx: CanvasRenderingContext2D, slot: CaptionSlot, logo: HTMLImageElement): CaptionSlot {
+  const aspect = logo.naturalWidth / logo.naturalHeight;
+  if (slot.h > slot.w * 0.3) {
+    const h = Math.min(slot.h * 0.32, (slot.w * 0.55) / aspect);
+    const top = slot.y + slot.h * 0.06;
+    ctx.drawImage(logo, slot.x + (slot.w - h * aspect) / 2, top, h * aspect, h);
+    return { ...slot, y: top + h, h: slot.y + slot.h - (top + h) };
+  }
+  const h = slot.h * 0.75;
+  const gap = h * 0.25;
+  ctx.drawImage(logo, slot.x + gap, slot.y + (slot.h - h) / 2, h * aspect, h);
+  return { ...slot, x: slot.x + h * aspect + gap * 2, w: slot.w - h * aspect - gap * 2 };
 }
 
 /** The caption and date centred in a slot, sized to fit its width and height. */

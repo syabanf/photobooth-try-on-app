@@ -12,7 +12,7 @@ import { localTimeZone, zonedTime } from '../../time';
 import type { Ops } from '../../ops';
 import { shiftSlip } from '../../shift';
 import type { PageContext } from '../router';
-import { act, actionButton, badge, dateTime, el, money, page, pills, qrCanvas, table } from '../kit';
+import { act, actionButton, badge, dateRange, inRange, dateTime, el, money, page, pills, qrCanvas, table } from '../kit';
 import { printReceipt, showSlip } from './pos';
 
 type Tab = 'orders' | 'sessions' | 'refunds' | 'shifts' | 'activity';
@@ -42,7 +42,16 @@ export interface Drill {
   search?: string;
 }
 
-const view = { tab: 'orders' as Tab, search: '', branchId: '', from: '', to: '', drill: null as Drill | null };
+type Jenis = 'biasa' | 'ai' | 'lain';
+const JENIS: Record<Jenis, string> = { biasa: 'Photobooth Biasa', ai: 'Photobooth AI', lain: 'Lainnya' };
+
+/** Which photobooth an order paid for: an AI line makes it Photobooth AI, any other booth order Photobooth Biasa. */
+function jenisOf(order: Order): Jenis {
+  if (order.lines.some((line) => line.kind === 'preset')) return 'ai';
+  return order.channel === 'booth' || order.lines.some((line) => line.kind === 'session') ? 'biasa' : 'lain';
+}
+
+const view = { tab: 'orders' as Tab, search: '', branchId: '', from: '', to: '', jenis: '' as Jenis | '', drill: null as Drill | null };
 
 /** Opens Transactions on the records behind a number. */
 export function showRecords(drill: Drill, nav: (view: 'sales') => void): void {
@@ -51,8 +60,7 @@ export function showRecords(drill: Drill, nav: (view: 'sales') => void): void {
 }
 
 const zone = localTimeZone();
-const onDay = (time: number) => zonedTime(time, zone).date;
-const withinDays = (time: number) => (!view.from || onDay(time) >= view.from) && (!view.to || onDay(time) <= view.to);
+const withinDays = (time: number) => inRange(view, time);
 
 function keepsOrder(order: Order, drill: Drill | null): boolean {
   if (!drill) return true;
@@ -88,18 +96,6 @@ export function renderSales(context: PageContext): HTMLElement {
 
   const root = page('Transaksi', 'Penjualan, sesi, refund, shift dan log aktivitas. Ketuk pesanan untuk melihat detail, mencetak struk atau me-refund. Staf hanya melihat cabang tempat mereka bekerja.');
   const filters = el('div', 'ops-filters');
-  const dates = el('div', 'date-range');
-  for (const [key, label] of [['from', 'Dari tanggal'], ['to', 'Sampai tanggal']] as const) {
-    const input = el('input', 'input');
-    input.type = 'date';
-    input.value = view[key];
-    input.setAttribute('aria-label', label);
-    input.addEventListener('change', () => {
-      view[key] = input.value;
-      redraw();
-    });
-    dates.append(input);
-  }
   const branch = el('select', 'input select');
   branch.add(new Option('Semua cabang', ''));
   for (const location of ops.visibleBranches()) branch.add(new Option(location.name, location.id, false, location.id === view.branchId));
@@ -107,6 +103,19 @@ export function renderSales(context: PageContext): HTMLElement {
     view.branchId = branch.value;
     redraw();
   });
+  /** Photobooth Biasa, Photobooth AI or everything, for the orders tab. */
+  const jenisSelect = () => {
+    const select = el('select', 'input select');
+    select.setAttribute('aria-label', 'Jenis');
+    select.add(new Option('Semua jenis', ''));
+    for (const [value, label] of Object.entries(JENIS)) select.add(new Option(label, value, false, value === view.jenis));
+    select.hidden = view.tab !== 'orders';
+    select.addEventListener('change', () => {
+      view.jenis = select.value as Jenis | '';
+      redraw();
+    });
+    return select;
+  };
   const search = el('input', 'input');
   search.type = 'search';
   search.placeholder = 'Cari nomor, item, kode, alasan';
@@ -130,8 +139,9 @@ export function renderSales(context: PageContext): HTMLElement {
         redraw();
       },
     ),
-    dates,
+    dateRange(view, redraw),
     branch,
+    jenisSelect(),
     search,
   );
   root.body.append(filters);
@@ -146,8 +156,8 @@ export function renderSales(context: PageContext): HTMLElement {
   }
 
   if (view.tab === 'orders') {
-    const orders = state.orders.filter((order) => inScope(order.branchId) && withinDays(order.paidAt ?? order.createdAt) && keepsOrder(order, drill) && matches(order.number, ...order.lines.map((line) => line.label), ...order.sessionVouchers, order.voucherCode ?? ''));
-    if (drill || view.from || view.to) {
+    const orders = state.orders.filter((order) => inScope(order.branchId) && withinDays(order.paidAt ?? order.createdAt) && (!view.jenis || jenisOf(order) === view.jenis) && keepsOrder(order, drill) && matches(order.number, ...order.lines.map((line) => line.label), ...order.sessionVouchers, order.voucherCode ?? ''));
+    if (drill || view.from || view.to || view.jenis) {
       const paid = orders.filter((order) => order.status === 'paid');
       root.body.append(el('p', 'card-desc', `${orders.length.toLocaleString('id-ID')} pesanan, ${paid.length.toLocaleString('id-ID')} lunas senilai ${money(paid.reduce((total, order) => total + paidAmount(order.payments), 0))}.${orders.length > 300 ? ' Tabel menampilkan 300 terbaru.' : ''}`));
     }
@@ -156,6 +166,7 @@ export function renderSales(context: PageContext): HTMLElement {
         [
           { label: 'Pesanan', className: 'nowrap', cell: (order) => order.number },
           { label: 'Waktu', cell: (order) => dateTime(order.paidAt ?? order.createdAt) },
+          { label: 'Jenis', cell: (order) => badge(JENIS[jenisOf(order)], jenisOf(order) === 'ai' ? 'info' : 'muted') },
           { label: 'Tempat', cell: (order) => (order.channel === 'booth' ? ops.boothName(order.boothId) : `Kasir · ${ops.branchName(order.branchId)}`) },
           { label: 'Item', cell: (order) => order.lines.map((line) => `${line.qty}× ${line.label}`).join(', ') },
           { label: 'Dibayar dengan', cell: (order) => order.payments.filter((p) => p.status === 'paid').map((p) => PAYMENT_LABELS[p.method]).join(' + ') || '—' },

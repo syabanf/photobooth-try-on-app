@@ -6,14 +6,15 @@ import { openDialog } from '../../../dialogs';
 import { HELP_CATEGORIES, HELP_STATUS } from '../../help';
 import type { HelpRequest, HelpStatus } from '../../model';
 import type { PageContext } from '../router';
-import { act, badge, dateTime, el, page, pills, table, type BadgeKind } from '../kit';
+import { act, badge, dateRange, dateTime, el, inRange, page, pills, table, type BadgeKind } from '../kit';
 
 const TONE: Record<HelpStatus, BadgeKind> = { waiting: 'warn', handling: 'info', done: 'ok' };
 let tab: HelpStatus = 'waiting';
+const days = { from: '', to: '' };
 
 export function renderHelp({ ops, redraw }: PageContext): HTMLElement {
   const view = page('Bantuan', 'Permintaan dari tamu di booth. Terima saat Anda menuju booth, lalu selesaikan setelah masalahnya beres.');
-  const helps = ops.state.helps;
+  const helps = ops.state.helps.filter((help) => inRange(days, help.at));
   const count = (status: HelpStatus) => helps.filter((help) => help.status === status).length;
   view.actions.append(
     pills(
@@ -24,6 +25,7 @@ export function renderHelp({ ops, redraw }: PageContext): HTMLElement {
         redraw();
       },
     ),
+    dateRange(days, redraw),
   );
 
   const person = (id: string | null) => (id ? (ops.state.staff.find((staff) => staff.id === id)?.name ?? 'Staf terhapus') : '—');

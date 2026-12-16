@@ -1,14 +1,14 @@
 import { openDialog } from './dialogs';
 import { hydrateIcons, icon, type IconName } from './icons';
 
-export type OpsView = 'setup' | 'usage' | 'layouts' | 'backdrops' | 'ai' | 'aiAccount' | 'account' | 'cameras' | 'faces' | 'roles' | 'signins' | 'history' | 'pos' | 'queue' | 'sales' | 'payments' | 'reports' | 'vouchers' | 'frames' | 'branding' | 'devices' | 'help' | 'staff' | 'settings';
+export type OpsView = 'setup' | 'usage' | 'layouts' | 'backdrops' | 'ai' | 'aiAccount' | 'account' | 'cameras' | 'faces' | 'cctvFaces' | 'price' | 'guide' | 'roles' | 'signins' | 'history' | 'pos' | 'queue' | 'sales' | 'payments' | 'reports' | 'vouchers' | 'frames' | 'branding' | 'devices' | 'help' | 'staff' | 'settings';
 export type View = 'dashboard' | 'photobooth' | 'gallery' | 'sites' | 'session' | 'presets' | 'gate' | OpsView;
 
 /** Views that show the camera stage. */
 export const CAMERA_VIEWS: readonly View[] = ['photobooth', 'session', 'gate'];
 
 /** Business pages, drawn by src/ops/ui into one container. */
-export const OPS_VIEWS: readonly OpsView[] = ['setup', 'usage', 'layouts', 'backdrops', 'ai', 'aiAccount', 'account', 'cameras', 'faces', 'roles', 'signins', 'history', 'pos', 'queue', 'sales', 'payments', 'reports', 'vouchers', 'frames', 'branding', 'devices', 'help', 'staff', 'settings'];
+export const OPS_VIEWS: readonly OpsView[] = ['setup', 'usage', 'layouts', 'backdrops', 'ai', 'aiAccount', 'account', 'cameras', 'faces', 'cctvFaces', 'price', 'guide', 'roles', 'signins', 'history', 'pos', 'queue', 'sales', 'payments', 'reports', 'vouchers', 'frames', 'branding', 'devices', 'help', 'staff', 'settings'];
 export const isOpsView = (view: View): view is OpsView => (OPS_VIEWS as readonly string[]).includes(view);
 export type StatusKind = 'info' | 'warn' | 'error' | 'ok';
 
@@ -56,6 +56,9 @@ const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = 
   account: { kicker: 'Login Anda sendiri', title: 'Akun saya', capture: 'Buka kamera' },
   cameras: { kicker: 'Kamera foto, DSLR booth dan CCTV', title: 'Kamera & CCTV', capture: 'Buka kamera' },
   faces: { kicker: 'Siapa saja yang datang', title: 'Wajah', capture: 'Buka kamera' },
+  guide: { kicker: 'Klik mana saja', title: 'Panduan', capture: 'Buka kamera' },
+  price: { kicker: 'Satu foto 4R', title: 'Harga', capture: 'Buka kamera' },
+  cctvFaces: { kicker: 'Wajah untuk Photobooth AI', title: 'Data wajah CCTV', capture: 'Buka kamera' },
   pos: { kicker: 'Penjualan', title: 'Kasir', capture: 'Buka kamera' },
   queue: { kicker: 'Pelanggan menunggu', title: 'Antrean', capture: 'Buka kamera' },
   sales: { kicker: 'Setiap rupiah', title: 'Transaksi', capture: 'Buka kamera' },
@@ -74,47 +77,29 @@ const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = 
 };
 
 /** Every page in the More sheet, grouped, with the icon its row shows. */
-// The rail groups pages by job: taking photos, running the booths, and logins. Each heading folds.
+// The admin shows six pages for now: sales, help calls, devices, the photos, the CCTV faces and the
+// logins. The other pages still open by their address; they come back to the menu when needed.
 const MENU: { group: string; items: [View, string, IconName][] }[] = [
+  {
+    group: 'Operasional',
+    items: [
+      // Every order, as Photobooth Biasa or Photobooth AI, with its payments and refunds.
+      ['sales', 'Transaksi', 'receipt'],
+      // Guests at a booth asking for staff.
+      ['help', 'Panggilan petugas', 'headset'],
+      // The booths, printers and cameras: their state and setup.
+      ['devices', 'Status & config alat', 'printer'],
+      // The one price per photo.
+      ['price', 'Harga', 'receipt'],
+    ],
+  },
   {
     group: 'Foto',
     items: [
-      // The usual photobooth: every shot goes onto one sheet.
-      ['photobooth', 'Photobooth', 'aperture'],
-      // The photo studio, run inside the app.
-      ['presets', 'Generated Photos', 'images'],
-      // Every photo this device made, from both flows.
-      ['gallery', 'Galeri', 'grid'],
-    ],
-  },
-  {
-    group: 'Booth',
-    items: [
-      // Guests at a booth asking for staff.
-      ['help', 'Bantuan petugas', 'headset'],
-      // The booths and the locations they stand in, each set up in the booth wizard.
-      ['sites', 'Booth', 'booth'],
-      // The cameras that take the photos, and the CCTV that watches the booths.
-      ['cameras', 'Kamera & CCTV', 'camera'],
-      // The booth printers on the print agent's USB, paper counts and alerts.
-      ['devices', 'Printer dan peringatan', 'printer'],
-      // The defaults booths start from: layouts, backdrops, Edit AI places and the AI account.
-      ['layouts', 'Konten booth', 'palette'],
-    ],
-  },
-  {
-    group: 'Penjualan',
-    items: [
-      // Every order and its payments, with refunds.
-      ['sales', 'Transaksi', 'receipt'],
-      // Sales recap: per day, booth, payment method and cashier, with day-end close.
-      ['reports', 'Rekap penjualan', 'chart'],
-      // Payment methods and fees, and the QRIS gateway (Midtrans or the shop's own QRIS).
-      ['payments', 'Pembayaran', 'card'],
-      // Codes and free event days.
-      ['vouchers', 'Voucher', 'ticket'],
-      // Booth categories and their prices, print prices and the house rules.
-      ['settings', 'Harga dan aturan', 'settings'],
+      // Every sheet the booths made, Photobooth AI results included.
+      ['gallery', 'Galeri hasil foto', 'images'],
+      // The faces the venue cameras caught for Photobooth AI, deleted per day.
+      ['cctvFaces', 'Data wajah CCTV', 'trash'],
     ],
   },
   {
@@ -122,19 +107,14 @@ const MENU: { group: string; items: [View, string, IconName][] }[] = [
     items: [
       // Other people's logins: add, change password, remove.
       ['staff', 'Pengguna', 'users'],
-      // Your own login: password and sign out.
-      ['account', 'Akun saya', 'lock'],
+      // Every task, step by step, with the buttons to click.
+      ['guide', 'Panduan', 'hand'],
     ],
   },
 ];
 
 /** The pages on the rail, above the groups. */
-const TOP: [View, string, IconName][] = [
-  // Today's photos, booths and what needs attention.
-  ['dashboard', 'Beranda', 'dashboard'],
-  // Which layouts, backdrops and Edit AI places guests pick.
-  ['usage', 'Laporan foto', 'chart'],
-];
+const TOP: [View, string, IconName][] = [];
 
 /** Pages that sit as tabs under one rail item, so the rail lights that item for them. */
 const RAIL_PARENT: Partial<Record<View, View>> = { backdrops: 'layouts', ai: 'layouts', aiAccount: 'layouts' };

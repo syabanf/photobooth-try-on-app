@@ -178,6 +178,12 @@
                   <div class="booth-body">
                     <div class="step-panel" data-panel="welcome" hidden>
                       <div id="boothServices" class="booth-services"></div>
+                      <ol class="booth-guide" aria-label="Cara pakai">
+                        <li>Ketuk <b>Photobooth Biasa</b> atau <b>Photobooth AI</b></li>
+                        <li>Ketuk <b>Lanjut Pembayaran</b>, scan QRIS</li>
+                        <li>Biasa: bergaya saat hitungan mundur. AI: ketuk wajahmu, lalu latarnya</li>
+                        <li>Ketuk <b>Download</b>, foto 4R tercetak dan QR softcopy muncul</li>
+                      </ol>
                       <figure class="booth-hello">
                         <p class="booth-hello-bubble">Halo! Yuk foto bareng Mounty.</p>
                         <img class="booth-mascot" src="/we/mascots.png" alt="" width="1200" height="870" />
@@ -202,6 +208,11 @@
                         </div>
                       </div>
                       <p id="boothMeta" class="tip booth-meta"></p>
+                    </div>
+
+                    <!-- Photobooth AI: Pilih wajahmu and Pilih latar. The grid fills the camera side. -->
+                    <div class="step-panel" data-panel="ai" hidden>
+                      <div id="boothAi" aria-live="polite"></div>
                     </div>
 
                     <div class="step-panel" data-panel="frame" hidden>

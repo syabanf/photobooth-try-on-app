@@ -1,0 +1,156 @@
+// Data wajah CCTV: the faces the face-generate server's cameras caught around the venue, which guests
+// pick from in Photobooth AI. Staff see how many faces each day holds and delete a day, or all of
+// them, so faces do not stay on that server longer than the venue needs (UU PDP).
+
+import { confirmDialog, formDialog } from '../../../dialogs';
+import type { PageContext } from '../router';
+import { act, badge, dateRange, el, inRange, page, section, statRow, table } from '../kit';
+
+interface Day {
+  date: string;
+  count: number;
+}
+
+/** The last answer from the server; null until the first one arrives. */
+let loaded: { days: Day[]; error: string } | null = null;
+let loading = false;
+const range = { from: '', to: '' };
+
+/** What the face server says about its CCTV stream; the camera password is already hidden. */
+interface Stream {
+  running: boolean;
+  source: string;
+  preset: string;
+  fps: number;
+  frames: number;
+  error: string | null;
+}
+let stream: Stream | null = null;
+
+async function request<T>(path: string, method: 'GET' | 'POST' | 'DELETE', send?: unknown): Promise<T> {
+  const response = await fetch(path, { method, cache: 'no-store', ...(send ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(send) } : {}) });
+  const body = (await response.json().catch(() => ({}))) as T & { error?: string };
+  if (!response.ok) throw new Error(body.error ?? `Server menjawab ${response.status}.`);
+  return body;
+}
+
+const call = <T,>(method: 'GET' | 'DELETE', date = '') => request<T>(`/api/cctv-faces${date ? `?date=${date}` : ''}`, method);
+
+async function load(redraw: () => void): Promise<void> {
+  if (loading) return;
+  loading = true;
+  try {
+    const [faces, camera] = await Promise.all([call<{ days: Day[] }>('GET'), request<Stream>('/api/cctv-stream', 'GET')]);
+    loaded = { days: faces.days, error: '' };
+    stream = camera;
+  } catch (error) {
+    loaded = { days: [], error: (error as Error).message };
+  } finally {
+    loading = false;
+    redraw();
+  }
+}
+
+const dayLabel = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+export function renderCctvFaces({ redraw }: PageContext): HTMLElement {
+  const view = page('Data wajah CCTV', 'Wajah yang ditangkap kamera di area Dusun Bambu, yang dipilih tamu di Photobooth AI. Hapus per tanggal, atau semua sekaligus. Wajah yang dihapus tidak bisa dikembalikan.');
+  if (!loaded) {
+    void load(redraw);
+    view.body.append(el('p', 'card-desc', 'Memuat data wajah…'));
+    return view.root;
+  }
+
+  const remove = (date: string, count: number) =>
+    confirmDialog({
+      title: date ? `Hapus wajah ${dayLabel(date)}?` : 'Hapus semua wajah CCTV?',
+      message: `${count.toLocaleString('id-ID')} wajah dihapus dari server face generate dan tidak bisa dikembalikan. Tamu tidak bisa memilih wajah itu lagi di Photobooth AI.`,
+      confirmLabel: 'Hapus',
+      async run() {
+        await call('DELETE', date);
+        loaded = null;
+        redraw();
+      },
+    });
+
+  view.body.append(cameraSection(redraw));
+  const days = loaded.days.filter((day) => inRange(range, day.date));
+  const { error } = loaded;
+  const total = days.reduce((sum, day) => sum + day.count, 0);
+  const stored = loaded.days.reduce((sum, day) => sum + day.count, 0);
+  view.actions.append(
+    act('Muat ulang', 'btn btn-outline', () => {
+      loaded = null;
+      redraw();
+    }, 'refresh'),
+  );
+  // Hapus semua clears every day on the server, whatever the date fields show.
+  if (stored > 0) view.actions.append(act('Hapus semua', 'btn btn-primary', () => remove('', stored), 'trash'));
+
+  if (error) {
+    view.body.append(el('p', 'callout', error));
+    return view.root;
+  }
+  view.body.append(
+    dateRange(range, redraw),
+    statRow([
+      { label: 'Wajah tersimpan', value: total.toLocaleString('id-ID') },
+      { label: 'Hari dengan wajah', value: days.length.toLocaleString('id-ID'), hint: days.length ? `Terlama ${dayLabel(days[days.length - 1].date)}` : undefined },
+    ]),
+    table(
+      [
+        { label: 'Tanggal', cell: (day: Day) => dayLabel(day.date) },
+        { label: 'Wajah', className: 'num', cell: (day: Day) => day.count.toLocaleString('id-ID') },
+        { label: '', cell: (day: Day) => act('Hapus', 'btn btn-ghost btn-sm', () => remove(day.date, day.count), 'trash') },
+      ],
+      days,
+      { empty: 'Tidak ada wajah tersimpan di server face generate.' },
+    ),
+  );
+  return view.root;
+}
+
+const PRESETS = [
+  { value: 'accurate', label: 'Akurat (bawaan)' },
+  { value: 'balanced', label: 'Seimbang' },
+  { value: 'fast', label: 'Cepat' },
+  { value: 'crowd-ultra', label: 'Keramaian' },
+];
+
+/** The RTSP camera the face server watches: its state, and Sambungkan or Hentikan. */
+function cameraSection(redraw: () => void): HTMLElement {
+  const camera = section('Kamera CCTV', 'Server face generate membaca kamera ini dan menyimpan wajah terbaik tiap orang. Kata sandi kamera tidak ditampilkan.');
+  const refresh = (next: Stream) => {
+    stream = next;
+    redraw();
+  };
+  camera.actions.append(
+    act(stream?.running ? 'Ganti kamera' : 'Sambungkan kamera', 'btn btn-primary btn-sm', () =>
+      formDialog({
+        title: 'Sambungkan kamera CCTV',
+        description: 'Alamat RTSP dari kamera atau NVR. Server face generate harus satu jaringan dengan kamera.',
+        submitLabel: 'Mulai',
+        fields: [
+          { name: 'source', label: 'Alamat RTSP', value: '', placeholder: 'rtsp://user:sandi@192.168.1.20:554/stream1' },
+          { name: 'preset', label: 'Mode deteksi', value: stream?.preset || 'accurate', options: PRESETS },
+        ],
+        async submit(values) {
+          refresh(await request<Stream>('/api/cctv-stream', 'POST', { source: values.source, preset: values.preset }));
+        },
+      }), 'camera'),
+  );
+  if (stream?.running) camera.actions.append(act('Hentikan', 'btn btn-outline btn-sm', async () => refresh(await request<Stream>('/api/cctv-stream', 'DELETE')), 'close'));
+  if (!stream) {
+    camera.body.append(el('p', 'card-desc', 'Status kamera belum terbaca.'));
+    return camera.root;
+  }
+  camera.body.append(
+    statRow([
+      { label: 'Status', value: stream.running ? 'Berjalan' : 'Mati', hint: stream.source || 'Belum ada kamera' },
+      { label: 'Kecepatan', value: `${stream.fps.toFixed(1)} fps`, hint: `${stream.frames.toLocaleString('id-ID')} frame diproses` },
+    ]),
+  );
+  if (stream.error) camera.body.append(el('p', 'callout', stream.error));
+  else if (stream.running) camera.body.append(badge('Wajah baru masuk ke daftar di bawah', 'ok'));
+  return camera.root;
+}

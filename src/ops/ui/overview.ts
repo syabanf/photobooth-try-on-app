@@ -3,13 +3,11 @@
 // pages this person may not open stay out.
 
 import { aiEditEnabled } from '../../ai-edit';
-import { call } from '../../account/server-backend';
 import { STUDIO_BACKGROUNDS, SCENERY, NO_BACKGROUND } from '../../backgrounds';
 import { tile } from '../../dom';
 import type { IconName } from '../../icons';
 import { LAYOUTS } from '../../photobooth';
 import type { View } from '../../ui';
-import { can } from '../access';
 import type { Ops } from '../ops';
 import { isOnline } from '../telemetry';
 import { drillable, el } from './kit';
@@ -19,16 +17,6 @@ export interface Attention {
   icon: IconName;
   text: string;
   action?: [string, () => void];
-}
-
-/** Whether Edit AI has a key: Akun AI for people who manage it, the booth's own check otherwise. */
-async function aiKeyReady(ops: Ops): Promise<boolean> {
-  if (!can(ops.actor(), 'settings.manage')) return aiEditEnabled();
-  try {
-    return (await call<{ hasKey: boolean }>('/api/ai/config')).hasKey;
-  } catch {
-    return aiEditEnabled();
-  }
 }
 
 function menuCard(title: string, iconName: IconName, rows: [string, string][], open: () => void): HTMLElement {
@@ -59,11 +47,6 @@ export function renderMenuCards(ops: Ops, nav: (view: View) => void): HTMLElemen
       ['Edit AI', content.aiEnabled ? `Nyala · ${content.aiPlaces.filter((place) => place.active).length} tempat` : 'Mati'],
     ], () => nav('layouts')),
   );
-  add('aiAccount', () => {
-    const card = menuCard('Akun AI', 'key', [['Key OpenAI', 'Mengecek…']], () => nav('aiAccount'));
-    void aiKeyReady(ops).then((ready) => (card.querySelector('dd')!.textContent = ready ? 'Terpasang' : 'Belum ada'));
-    return card;
-  });
   add('cameras', () =>
     menuCard('Kamera & CCTV', 'camera', [
       ['Kamera booth', `${state.cameras.length} diatur`],
@@ -88,7 +71,7 @@ export async function menuAttention(ops: Ops, nav: (view: View) => void): Promis
   const content = state.boothContent;
   if (!content.aiEnabled) items.push({ icon: 'sparkles', text: 'Edit AI dimatikan, jadi tombolnya tidak muncul di layar Pilih frame.', action: go('Nyalakan', 'ai') });
   else if (!content.aiPlaces.some((place) => place.active)) items.push({ icon: 'sparkles', text: 'Edit AI menyala tapi tidak ada tempat yang aktif.', action: go('Atur', 'ai') });
-  else if (!(await aiKeyReady(ops))) items.push({ icon: 'key', text: 'Edit AI belum punya key OpenAI.', action: go('Pasang key', 'aiAccount') });
+  else if (!(await aiEditEnabled())) items.push({ icon: 'key', text: 'Server AI lokal belum diatur: isi FACEGEN_URL di .env komputer booth.' });
   const waiting = state.helps.filter((help) => help.status === 'waiting');
   if (waiting.length) items.push({ icon: 'headset', text: `${waiting.length} tamu menunggu bantuan petugas.`, action: go('Buka', 'help') });
   const offline = ops.visibleBooths().filter((point) => {

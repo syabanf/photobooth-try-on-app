@@ -16,7 +16,7 @@ import { act, badge, confirmAct, el, notice, page, pills, table } from '../kit';
 
 type Ops = PageContext['ops'];
 
-/** Whether this device's booth server has an OpenAI key, checked once per page load. */
+/** Whether this device's booth server knows the local AI server, checked once per page load. */
 const aiKey = aiEditEnabled();
 
 function save(ops: Ops, message: string, change: (content: BoothContent) => void): void {
@@ -154,7 +154,7 @@ function editPlace(ops: Ops, redraw: () => void, place?: AiPlace): void {
 export function renderAiPresets(context: PageContext): HTMLElement {
   const { ops, redraw } = context;
   const content = ops.state.boothContent;
-  const part = contentPage(context, 'ai', 'Daftar preset Edit AI untuk semua booth. Tiap booth memilih preset mana yang aktif lewat wizard Booth. Tiap foto yang diproses memakai kredit OpenAI.');
+  const part = contentPage(context, 'ai', 'Daftar preset Edit AI untuk semua booth. Tiap booth memilih preset mana yang aktif lewat wizard Booth..');
   const key = badge('Mengecek key OpenAI…');
   void aiKey.then((ready) => key.replaceWith(ready ? badge('Key OpenAI terpasang', 'ok') : badge('Key OpenAI tidak terbaca di perangkat ini', 'warn')));
   part.actions.append(

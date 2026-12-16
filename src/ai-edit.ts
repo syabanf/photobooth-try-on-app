@@ -1,7 +1,8 @@
 // Edit AI on Pilih frame, before the sheet prints: the guest or staff pick a new background, a retouch, or both, the booth
-// server sends each shot to OpenAI (scripts/ai-edit.mjs), and the edited shots go back into the
-// same sheet layout. The OpenAI key stays on the booth server. The places come from Konten booth;
-// a place with a Dusun Bambu photo sends it along as a second image, so the people land in the real place.
+// server sends each shot to the local face-generate server (scripts/face-generate.mjs), which draws the
+// faces into the Dusun Bambu photo of the place picked, and the edited shots go back into the same
+// sheet layout. The places come from Konten booth. Retouch, Makkah and typed places need a model
+// that edits a whole photo, which the local server does not have, so it refuses them.
 
 import { SCENERY, loadBackground, type Background } from './backgrounds';
 import { openDialog, waitScreen } from './dialogs';
@@ -48,7 +49,7 @@ async function referenceOf(background: Background, shot: HTMLCanvasElement): Pro
   return canvas.toDataURL('image/jpeg', 0.9);
 }
 
-/** True when the booth server has an OpenAI key; false on any other device or without one. */
+/** True when the booth server knows the local AI server (FACEGEN_URL); false on any other device. */
 export async function aiEditEnabled(): Promise<boolean> {
   try {
     const response = await fetch('/api/ai/status', { cache: 'no-store' });
@@ -206,7 +207,7 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
 
   const status = document.createElement('p');
   status.className = 'tip';
-  status.textContent = `${shots.length} foto akan dikirim ke OpenAI. Tiap foto butuh sekitar 20 sampai 60 detik.`;
+  status.textContent = `${shots.length} foto akan diproses server AI lokal. Tiap foto butuh sekitar 1 menit.`;
 
   const cancel = document.createElement('button');
   cancel.type = 'button';
@@ -254,7 +255,7 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
       const makkah = mode !== 'retouch' && !typed && chosen === MAKKAH;
       const place: Place = mode === 'retouch' || makkah ? {} : typed ? { text: typed } : photo ? { reference: await referenceOf(photo, shots[0]) } : { text: chosen!.prompt };
       used = mode === 'retouch' ? 'retouch' : typed ? 'custom' : chosen!.id;
-      // Each shot takes OpenAI 20 to 60 seconds.
+      // Each shot takes the local GPU about a minute.
       wait = waitScreen('Silakan tunggu', 'AI sedang mengedit fotomu. Jangan tutup halaman ini.', 40_000);
       for (const [index, shot] of shots.entries()) {
         const text = `Memproses foto ${index + 1} dari ${shots.length}…`;

@@ -47,6 +47,7 @@ import { menuAttention, renderMenuCards } from './ops/ui/overview';
 import { notice } from './ops/ui/kit';
 import { askStaff } from './ops/ui/display-lock';
 import { aiEditEnabled, openAiEdit } from './ai-edit';
+import { aiBoothEnabled, generateAiPhoto, mountAiPicker, placeLabel } from './ai-booth';
 import { BOOTH_CONTENT_EVENT, DEFAULT_AI_PLACES, DEVICE_POINT_KEY, contentFor, defaultBoothContent, fetchBoothContent } from './ops/booth-content';
 import { openBoothWizard } from './ops/ui/booth-wizard';
 import type { BoothContent } from './ops/model';
@@ -189,13 +190,37 @@ async function offerDownload(blob: Blob, kind: 'photobooth' | 'ai', aiPlace = ''
   booth.setDownload(link);
 }
 
+const aiPicker = mountAiPicker();
+
+/** Photobooth AI: draw the picked faces into the picked place, then open the frame screen. */
+async function generateForGuest(): Promise<void> {
+  const place = aiPicker.place();
+  const faces = aiPicker.faces();
+  if (!place || !faces.length) return;
+  const wait = waitScreen('Membuat foto AI', 'Wajah kalian sedang digambar di latar Dusun Bambu. Jangan tutup halaman ini.', 60_000);
+  try {
+    wait.step(0, 1, `Menggambar ${faces.length} wajah di ${placeLabel(place)}…`);
+    const photo = await generateAiPhoto(faces, place);
+    lastRun = { shots: [photo], ai: { shots: [photo], place: placeLabel(place) }, settings: booth.settings(), date: new Date(), background: NO_BACKGROUND.id };
+    booth.pickFrame();
+    setStatus('Foto AI sudah jadi. Pilih frame, lalu lanjut.', 'ok');
+  } catch (error) {
+    setStatus(`Photobooth AI gagal: ${(error as Error).message} Ketuk Buat Foto AI lagi.`, 'error');
+  } finally {
+    wait.close();
+  }
+}
+
 const booth = mountBoothPanel({
   onStart: () => void startPhotobooth(),
   onFinish: finishRun,
   onDone() {
     paidPrint = null;
     lastRun = null;
+    aiPicker.clear();
   },
+  aiScreen: (step, ready) => aiPicker.screen(step, ready),
+  onAiGenerate: generateForGuest,
   onAiEdit() {
     const run = lastRun;
     if (!run) return;
@@ -227,21 +252,21 @@ const help = mountBoothHelp(document.querySelector<HTMLButtonElement>('#boothHel
 
 /** What staff left on in Konten booth; everything until the server answers. */
 let content = defaultBoothContent();
-/** Whether this computer's booth server has an OpenAI key. */
+/** Whether this computer's booth server knows the local AI server. */
 let aiKey = false;
 
 /** Applies what the server holds as this booth sees it: its own setup, or the defaults. */
 function applyContent(next: BoothContent): void {
   content = contentFor(next, devicePoint() ?? readStored(DEVICE_POINT_KEY));
-  booth.setContent(content);
   // Edit AI shows only on the booth computer, with a key, switched on, and with a place to offer.
   document.querySelector<HTMLElement>('#boothAiEdit')!.hidden = !(aiKey && content.aiEnabled && content.aiPlaces.some((place) => place.active));
 }
 
 async function reloadContent(): Promise<void> {
-  const [enabled, next] = await Promise.all([aiEditEnabled(), fetchBoothContent()]);
+  const [enabled, next, faceServer] = await Promise.all([aiEditEnabled(), fetchBoothContent(), aiBoothEnabled()]);
   aiKey = enabled;
   applyContent(next);
+  booth.setAiService(faceServer);
 }
 void reloadContent();
 // A guest booth has no live connection, so it checks again on focus and every minute. That also
@@ -843,8 +868,10 @@ async function start(): Promise<void> {
       if (help.status === 'waiting' && mayOpen(ops, 'help')) notice(`${ops.boothName(help.boothId)} minta bantuan: ${HELP_CATEGORIES[help.category]}.`, 'warn');
     }
   });
-  // Staff land on the dashboard when they may see it, on the photobooth otherwise.
-  const landing: View = mayOpen(ops, 'dashboard') ? 'dashboard' : 'photobooth';
+  // Staff land on Transaksi, the first page of the short admin menu, or on the photobooth without it.
+  // Pages left off the menu open by address, such as /admin#settings for Harga dan aturan.
+  const linked = location.hash.slice(1) as View;
+  const landing: View = isOpsView(linked) && mayOpen(ops, linked) ? linked : mayOpen(ops, 'sales') ? 'sales' : 'photobooth';
   // The page starts on the dashboard, so showing it again needs its numbers drawn by hand.
   if (landing === state.view) void dashboard.refresh();
   else showView(landing);

@@ -21,7 +21,7 @@ ENV NODE_ENV=production \
     PHOTO_DATA_DIR=/data
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/dist-server ./dist-server
-COPY --from=build /app/scripts/serve.mjs /app/scripts/camera-proxy.mjs /app/scripts/rtsp-bridge.mjs /app/scripts/ai-edit.mjs /app/scripts/ai-config.mjs /app/scripts/qris-mutations.mjs /app/scripts/booth-only.mjs /app/scripts/photo-gallery.mjs ./scripts/
+COPY --from=build /app/scripts/serve.mjs /app/scripts/camera-proxy.mjs /app/scripts/rtsp-bridge.mjs /app/scripts/ai-config.mjs /app/scripts/face-generate.mjs /app/scripts/qris-mutations.mjs /app/scripts/booth-only.mjs /app/scripts/photo-gallery.mjs ./scripts/
 # ffmpeg turns RTSP cameras into MJPEG the browser can show and gphoto2 reads a USB DSLR
 # (scripts/rtsp-bridge.mjs). cups-client gives the print agent lp and lpstat for the cups service.
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg gphoto2 cups-client && rm -rf /var/lib/apt/lists/*

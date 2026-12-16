@@ -14,7 +14,7 @@ import { openServerRecords } from './ops/server-store';
 import { OpsStore } from './ops/store';
 import { el, money, qrCanvas } from './ops/ui/kit';
 import { qrClock, qrExact } from './ops/ui/pages/pos';
-import { iconLine, type Paywall } from './booth-panel';
+import { iconLine, type BoothService, type Paywall } from './booth-panel';
 import { icon } from './icons';
 import { APP_VERSION } from './version';
 
@@ -33,6 +33,12 @@ export async function openGuestSales(backend: AccountBackend, boothId: string): 
 
 /** Every guest sheet is 4x6: a 4R print, or two 2x6 strips cut from one. */
 export const GUEST_PRINT: PaperSize = '4R';
+
+/** How Ringkasan names each service: the name, then what the guest gets. */
+const SERVICE_LINES: Record<BoothService, [string, string]> = {
+  biasa: ['Photobooth Biasa', `${GUEST_PRINT}, 1 sesi`],
+  ai: ['Photobooth AI', `${GUEST_PRINT}, 1 foto AI di latar Dusun Bambu`],
+};
 
 /** A Bayar step that cannot take money yet: it tells the guest why and keeps the layouts shut. */
 export function blockedPaywall(message: string): Paywall {
@@ -64,8 +70,7 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
   /** Why Cetak is shut, in words staff can act on. */
   const printBlocked = () => (printer() ? 'Printer belum tersambung ke komputer booth' : 'Printer sedang tidak siap');
   return {
-    mount(host, view) {
-      let print = canPrint();
+    mount(host, view, service) {
       let orderId: string | null = null;
       let reference = '';
       let qr = '';
@@ -77,8 +82,9 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
 
       const order = async () => {
         if (orderId) return ops.order(orderId);
-        const lines: CartLine[] = [{ kind: 'session', refId: ops.profile(boothId).categoryId, label: 'Photobooth', unitPrice: ops.modePrice(boothId, 'strip').price, qty: 1, mode: 'strip' }];
-        if (print) lines.push({ kind: 'print', refId: GUEST_PRINT, label: `Cetak ${GUEST_PRINT}`, unitPrice: printPrice(), qty: 1, size: GUEST_PRINT });
+        // One photo, one price (Harga per foto); Photobooth AI adds a marker line, free, so Transaksi can tell it apart.
+        const lines: CartLine[] = service === 'ai' ? [{ kind: 'preset', refId: 'facegen', label: 'Photobooth AI', unitPrice: ops.state.settings.presetPrice, qty: 1 }] : [];
+        lines.push({ kind: 'print', refId: GUEST_PRINT, label: `Cetak ${GUEST_PRINT}`, unitPrice: printPrice(), qty: 1, size: GUEST_PRINT });
         const created = await ops.attempt(() => ops.createOrder({
           lines,
           presetId: null,
@@ -102,7 +108,7 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
             if (orderId && amountDue(ops.order(orderId)) === 0) {
               stop?.();
               qr = '';
-              view.paid({ print, orderId }, true);
+              view.paid({ print: true, orderId }, true);
             }
           });
           show(false);
@@ -121,34 +127,18 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
         draw();
       }
 
-      /** Cetak or Digital saja, with what each costs; fixed once the order exists. */
-      function choices(session: number): HTMLElement {
+      /** The one thing the booth sells: a 4R print, with the QR download. Without a ready printer it takes no money. */
+      function product(total: number): HTMLElement {
+        const card = el('div', 'booth-choice-option');
+        card.setAttribute('aria-current', 'true');
+        card.append(iconLine('printer', `Cetak ${GUEST_PRINT} + digital`, 'strong'), el('span', 'booth-choice-detail', `1 foto ${GUEST_PRINT} dari printer, plus QR unduh`), el('span', 'booth-choice-price', total === 0 ? 'Gratis' : money(total)));
         const row = el('div', 'booth-choice');
-        row.setAttribute('role', 'radiogroup');
-        const option = (value: boolean, name: string, detail: string, total: number) => {
-          const button = el('button', 'booth-choice-option');
-          button.type = 'button';
-          button.setAttribute('role', 'radio');
-          button.setAttribute('aria-checked', String(print === value));
-          button.disabled = !!orderId || (value && !canPrint());
-          button.append(iconLine(value ? 'printer' : 'qr', name, 'strong'), el('span', 'booth-choice-detail', detail), el('span', 'booth-choice-price', total === 0 ? 'Gratis' : money(total)));
-          button.addEventListener('click', () => {
-            print = value;
-            draw();
-          });
-          return button;
-        };
-        row.append(
-          option(true, 'Cetak + digital', canPrint() ? `Foto ${GUEST_PRINT} dari printer, plus QR unduh` : printBlocked(), session + printPrice()),
-          option(false, 'Digital saja', 'Scan QR untuk unduh foto', session),
-        );
+        row.append(card);
         return row;
       }
 
       function draw(): void {
-        if (print && !canPrint() && !orderId) print = false;
-        const { price: session, event } = ops.modePrice(boothId, 'strip');
-        const due = session + (print ? printPrice() : 0);
+        const due = printPrice() + (service === 'ai' ? ops.state.settings.presetPrice : 0);
         const amount = orderId ? amountDue(ops.order(orderId)) : due;
         const total = el('p', 'booth-pay-total');
         total.append(el('span', '', 'Total pembayaran'), el('strong', '', amount === 0 ? 'Gratis' : money(amount)));
@@ -177,15 +167,18 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
           host.replaceChildren(...parts);
           return;
         }
-        const service = el('p', 'booth-pay-service');
-        service.append(iconLine('camera', 'Photobooth Biasa', 'strong'), el('span', '', `${GUEST_PRINT}, 1 sesi`));
-        const parts: HTMLElement[] = [service, choices(session), total];
+        const name = el('p', 'booth-pay-service');
+        const [label, detail] = SERVICE_LINES[service];
+        name.append(iconLine(service === 'ai' ? 'sparkles' : 'camera', label, 'strong'), el('span', '', detail));
+        const parts: HTMLElement[] = [name, product(due), total];
         if (error) parts.push(el('p', 'callout', error));
         if (note) parts.push(el('p', 'callout', note));
-        if (due === 0) {
-          // A free event voucher, or no price set: the guest still passes through Ringkasan.
-          parts.push(iconLine('sparkles', event ? `Gratis · ${event.code}` : 'Gratis · harga belum diatur', 'strong'));
-          parts.push(primary('Lanjut', () => view.paid({ print, orderId: null }, false)));
+        if (!canPrint() && !orderId) {
+          parts.push(el('p', 'callout', `${printBlocked()}. Minta bantuan petugas.`));
+        } else if (due === 0) {
+          // No price set: the guest still passes through Ringkasan.
+          parts.push(iconLine('sparkles', 'Gratis · harga belum diatur', 'strong'));
+          parts.push(primary('Lanjut', () => view.paid({ print: true, orderId: null }, false)));
         } else if (!methodAllowed(ops.payments, 'qris', 'booth')) {
           parts.push(el('p', 'callout', 'QRIS belum aktif di booth ini. Minta bantuan petugas.'));
         } else {

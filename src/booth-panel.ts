@@ -1,13 +1,14 @@
 // The photobooth's guest flow, as the WE Photobooth wireframes draw it: pick the service, see what
 // it costs, pay by QRIS, then layout (when staff offer more than one), the shots, frame,
-// and print with a download QR. Each screen is one step with a pictogram, a title, a short instruction and one main button.
+// and print with a download QR. Photobooth AI swaps the layout and shots for picking faces the
+// venue cameras caught and a place to draw them in (src/ai-booth.ts). Each screen is one step with
+// a pictogram, a title, a short instruction and one main button.
 // The camera side shows the live view, the QRIS code, or the finished sheet.
 
 import { paintedBackdrop, type Background } from './backgrounds';
 import { icon, type IconName } from './icons';
 import { FRAMES, LAYOUTS, PAPER_LABELS, shotsFor, type BoothFrame, type BoothLayout, type LayoutDef } from './photobooth';
 import { celebrate } from './confetti';
-import type { BoothContent } from './ops/model';
 import { segmented } from './ui';
 import { el, qrCanvas } from './ops/ui/kit';
 
@@ -37,9 +38,16 @@ export interface BoothPanelHandlers {
   onPrint(sheet: Blob): void;
   /** A sheet setting changed, so the preview should redraw. */
   onSettingsChange(): void;
+  /** Photobooth AI: the picker for faces or the place, and whether the guest may go on. */
+  aiScreen(step: 'faces' | 'place', ready: (ok: boolean) => void): { stage: HTMLElement; side: HTMLElement };
+  /** Photobooth AI: generate the photo from the picks; on success the frame screen opens. */
+  onAiGenerate(): Promise<void>;
 }
 
-export type BoothStep = 'welcome' | 'summary' | 'pay' | 'layout' | 'ready' | 'frame' | 'output';
+export type BoothStep = 'welcome' | 'summary' | 'pay' | 'layout' | 'ready' | 'faces' | 'place' | 'frame' | 'output';
+
+/** Photobooth Biasa takes the shots at the booth; Photobooth AI draws faces the venue cameras caught into a background. */
+export type BoothService = 'biasa' | 'ai';
 
 export interface BoothPanel {
   settings(): BoothSettings;
@@ -59,8 +67,6 @@ export interface BoothPanel {
   countdown(seconds: number | null): void;
   flash(): void;
   hideHud(): void;
-  /** Shows only the layouts staff left on in Konten booth. */
-  setContent(content: BoothContent): void;
   /** Puts a payment before every run; null lets staff start for free. */
   setPaywall(paywall: Paywall | null): void;
   /** True while the guest stands on Siap Foto with the run paid for. */
@@ -69,6 +75,8 @@ export interface BoothPanel {
   receipt(): Receipt | null;
   /** The print on the last screen: none paid, printing, printed, or failed and ready to try again. */
   setPrint(state: PrintState): void;
+  /** Shows the Photobooth AI card on the welcome screen. */
+  setAiService(available: boolean): void;
 }
 
 export type PrintState = 'hidden' | 'ready' | 'printing' | 'done';
@@ -99,7 +107,7 @@ export interface PayHandle {
 
 /** Charges the guest for one run. */
 export interface Paywall {
-  mount(host: HTMLElement, view: PayView): PayHandle;
+  mount(host: HTMLElement, view: PayView, service: BoothService): PayHandle;
 }
 
 interface Screen {
@@ -114,10 +122,12 @@ interface Screen {
 
 const SCREENS: Record<BoothStep, Screen> = {
   welcome: { icon: 'aperture', title: 'Pilih jenis photobooth', hint: 'Ketuk salah satu untuk mulai.' },
-  summary: { icon: 'receipt', title: 'Ringkasan', hint: 'Pilih cetak atau digital, lalu bayar.', back: 'welcome' },
+  summary: { icon: 'receipt', title: 'Ringkasan', hint: 'Cek pesananmu, lalu bayar.', back: 'welcome' },
   pay: { icon: 'qr', title: 'Bayar sekarang', hint: 'Scan QR di samping untuk melanjutkan.', back: 'summary' },
   layout: { icon: 'grid', title: 'Pilih layout', hint: 'Mau berapa pose di lembar fotomu?', next: 'Lanjut' },
   ready: { icon: 'camera', title: 'Siap foto!', hint: 'Tekan tombol di bawah untuk mulai foto.', next: 'Mulai Foto', back: 'layout' },
+  faces: { icon: 'users', title: 'Pilih wajahmu', hint: 'Ketuk wajahmu dan temanmu, paling banyak 6.', next: 'Lanjut' },
+  place: { icon: 'pin', title: 'Pilih latar', hint: 'Mau difoto di mana?', next: 'Buat Foto AI', back: 'faces' },
   frame: { icon: 'frame', title: 'Pilih frame', hint: 'Pilih bingkai untuk fotomu.', next: 'Download' },
   output: { icon: 'check', title: 'Selesai!', hint: 'Scan QR untuk download softcopy fotomu.', next: 'Selesai' },
 };
@@ -184,7 +194,10 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   let retakes = 0;
   let print: PrintState = 'hidden';
   let idle = 0;
-  let hiddenLayouts = new Set<string>();
+  /** The booth sells one 4R photo for now: Layout L, the one-photo sheet, whatever Konten booth says. */
+  const hiddenLayouts = new Set<string>(LAYOUTS.filter((def) => def.id !== 'L').map((def) => def.id));
+  let service: BoothService = 'biasa';
+  let aiService = false;
 
   /** With one layout on there is nothing to pick, so the run opens on the live preview. */
   const oneLayout = () => LAYOUTS.length - hiddenLayouts.size === 1;
@@ -196,20 +209,28 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   function goTo(target: BoothStep): void {
     step = target;
     const screen = SCREENS[target];
-    for (const panel of panels) panel.hidden = panel.dataset.panel !== (target === 'summary' ? 'pay' : target);
+    const shown = target === 'summary' ? 'pay' : target === 'faces' || target === 'place' ? 'ai' : target;
+    for (const panel of panels) panel.hidden = panel.dataset.panel !== shown;
     pictogram.replaceChildren(icon(screen.icon));
     title.textContent = screen.title;
     hint.textContent = screen.hint;
     labelNext();
     next.hidden = !screen.next;
-    next.disabled = false;
+    next.disabled = target === 'faces' || target === 'place';
     back.hidden = !backOf(target);
     stageView.dataset.step = target;
     // The sheet takes the camera's place on the last two screens; the live view comes back after.
     result.hidden = target !== 'output';
     if (target !== 'frame' && target !== 'layout' && target !== 'ready') preview.hidden = true;
     if (target !== 'pay') showStage(null);
-    if (target === 'frame') retake.hidden = retakes >= MAX_RETAKES;
+    stageView.dataset.service = service;
+    // The pickers fill the camera side; the panel shows what is picked.
+    if (target === 'faces' || target === 'place') {
+      const ai = handlers.aiScreen(target, (ok) => (next.disabled = !ok));
+      showStage(ai.stage);
+      $<HTMLElement>('#boothAi').replaceChildren(ai.side);
+    }
+    if (target === 'frame') retake.hidden = service === 'ai' || retakes >= MAX_RETAKES;
     // The live preview redraws on its own beat; the frame screen draws the run's shots once.
     if (target === 'frame') handlers.onSettingsChange();
     describeRun();
@@ -239,11 +260,12 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
         paid = true;
         receipt = bought;
         retakes = 0;
-        if (oneLayout()) startRun();
+        if (service === 'ai') goTo('faces');
+        else if (oneLayout()) startRun();
         else goTo('layout');
         if (confirmed) hint.textContent = 'Pembayaran berhasil!';
       },
-    });
+    }, service);
   }
 
   /** The countdown starts on its own; Siap Foto waits only after Batal or with no camera. */
@@ -254,6 +276,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
 
   /** Puts the booth back for the next guest. A run still being paid for is never dropped. */
   function reset(): void {
+    service = 'biasa';
     paid = false;
     receipt = null;
     retakes = 0;
@@ -297,7 +320,8 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   }
 
   frames.replaceChildren(
-    ...FRAMES.map((frame, i) => {
+    // One frame template for now: the white sheet with the WE logo.
+    ...FRAMES.slice(0, 1).map((frame, i) => {
       const button = el('button', `booth-frame${i === 0 ? ' is-active' : ''}`);
       button.type = 'button';
       button.dataset.frame = frame.id;
@@ -309,7 +333,13 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   );
 
   drawLayouts($('#boothLayouts'), settings.layout, hiddenLayouts);
-  drawServices($('#boothServices'), () => goTo('summary'));
+  /** A service picked on the welcome screen: its own bill, then Ringkasan. */
+  function pickService(picked: BoothService): void {
+    service = picked;
+    openPayment();
+    goTo('summary');
+  }
+  drawServices($('#boothServices'), aiService, pickService);
 
   segmented($('#boothLayouts'), (b) => {
     settings.layout = b.dataset.layout as BoothLayout;
@@ -331,7 +361,12 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
 
   next.addEventListener('click', () => {
     if (step === 'layout') startRun();
-    else if (step === 'ready') running ? handlers.onCancel() : handlers.onStart();
+    else if (step === 'faces') goTo('place');
+    else if (step === 'place') {
+      next.disabled = true;
+      // A failed generate stays here, so the guest can try again or pick another place.
+      void handlers.onAiGenerate().finally(() => (next.disabled = false));
+    } else if (step === 'ready') running ? handlers.onCancel() : handlers.onStart();
     else if (step === 'frame') {
       next.disabled = true;
       // A sheet that failed to compose leaves the button free to try again.
@@ -366,8 +401,13 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   goTo(start());
 
   return {
-    settings: () => ({ ...settings }),
+    // The AI photo is one picture, so it always goes on Layout L, the one-photo 4R sheet.
+    settings: () => ({ ...settings, ...(service === 'ai' ? { layout: 'L' as const } : {}) }),
     step: () => step,
+    setAiService(available) {
+      aiService = available;
+      drawServices($('#boothServices'), aiService, pickService);
+    },
     setRunning(isRunning) {
       running = isRunning;
       if (isRunning && step !== 'ready') goTo('ready');
@@ -434,7 +474,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     setPaywall(wall) {
       paywall = wall;
       // A run already paid for keeps its place; anyone else starts over with the new bill.
-      if (paid || running || step === 'frame' || step === 'output') return;
+      if (paid || running || step === 'faces' || step === 'place' || step === 'frame' || step === 'output') return;
       paid = false;
       if (paywall) openPayment();
       else payment?.stop();
@@ -446,31 +486,25 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       print = state;
       drawOutputs();
     },
-    setContent(content) {
-      hiddenLayouts = new Set(content.hiddenLayouts);
-      // A layout switched off while picked gives way to the first one still on.
-      if (hiddenLayouts.has(settings.layout)) {
-        settings.layout = LAYOUTS.find((def) => !hiddenLayouts.has(def.id))?.id ?? settings.layout;
-        describeRun();
-      }
-      drawLayouts($('#boothLayouts'), settings.layout, hiddenLayouts);
-      if (step === 'layout' && oneLayout()) goTo('ready');
-      else if (step === 'ready' && !running) back.hidden = !backOf(step);
-    },
   };
 }
 
-/** The services on the welcome screen. */
-function drawServices(host: HTMLElement, pick: () => void): void {
-  const card = el('button', 'booth-service');
-  card.type = 'button';
-  const tile = el('span', 'booth-service-icon');
-  tile.append(icon('camera'));
-  const text = el('span', 'booth-service-text');
-  text.append(el('strong', '', 'Photobooth Biasa'), el('span', '', 'Foto langsung di booth'));
-  card.append(tile, text, icon('chevron'));
-  card.addEventListener('click', pick);
-  host.replaceChildren(card);
+/** The services on the welcome screen: Photobooth AI only while a face-generate server is set up. */
+function drawServices(host: HTMLElement, ai: boolean, pick: (service: BoothService) => void): void {
+  const card = (service: BoothService, name: IconName, label: string, detail: string) => {
+    const button = el('button', 'booth-service');
+    button.type = 'button';
+    button.dataset.service = service;
+    const tile = el('span', 'booth-service-icon');
+    tile.append(icon(name));
+    const text = el('span', 'booth-service-text');
+    text.append(el('strong', '', label), el('span', '', detail));
+    button.append(tile, text, icon('chevron'));
+    button.addEventListener('click', () => pick(service));
+    return button;
+  };
+  host.replaceChildren(card('biasa', 'camera', 'Photobooth Biasa', 'Foto langsung di booth'));
+  if (ai) host.append(card('ai', 'sparkles', 'Photobooth AI', 'Pilih wajahmu, foto di latar Dusun Bambu'));
 }
 
 /** One line on the finished screen: what the guest gets and where it stands. */

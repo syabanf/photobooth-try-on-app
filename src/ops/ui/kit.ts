@@ -7,6 +7,7 @@ import { actionButton, el } from '../../dom';
 import type { IconName } from '../../icons';
 import { downloadBlob } from '../../render/overlay';
 import { formatRupiah } from '../cart';
+import { localTimeZone, zonedTime } from '../time';
 
 export { actionButton, el };
 export const money = formatRupiah;
@@ -334,4 +335,35 @@ export function statRow(stats: Stat[]): HTMLElement {
 export function parseAmount(text: string): number {
   const digits = String(text).replace(/[^\d-]/g, '');
   return digits ? Number(digits) : 0;
+}
+
+/** A from–to day pick, kept in `range` so a redraw keeps it. */
+export interface DayRange {
+  from: string;
+  to: string;
+}
+
+/** Two date fields, Dari tanggal and Sampai tanggal; each change redraws the page. */
+export function dateRange(range: DayRange, redraw: () => void): HTMLElement {
+  const dates = el('div', 'date-range');
+  for (const [key, label] of [['from', 'Dari tanggal'], ['to', 'Sampai tanggal']] as const) {
+    const input = el('input', 'input');
+    input.type = 'date';
+    input.value = range[key];
+    input.setAttribute('aria-label', label);
+    input.addEventListener('change', () => {
+      range[key] = input.value;
+      redraw();
+    });
+    dates.append(input);
+  }
+  return dates;
+}
+
+const zone = localTimeZone();
+
+/** Whether a time, or a YYYY-MM-DD day, falls inside the range, in the venue's time zone. */
+export function inRange(range: DayRange, when: number | string): boolean {
+  const day = typeof when === 'string' ? when : zonedTime(when, zone).date;
+  return (!range.from || day >= range.from) && (!range.to || day <= range.to);
 }

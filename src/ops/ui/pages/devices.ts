@@ -8,7 +8,7 @@ import { findPrinter, PAPER, PAPER_SIZES, paperState } from '../../printing';
 import { ALERT_KINDS, isOnline } from '../../telemetry';
 import { cameraSetupDialog } from '../../../dslr/setup-dialog';
 import type { PageContext } from '../router';
-import { act, badge, dateTime, el, notice, page, parseAmount, pills, section, statRow, table } from '../kit';
+import { act, badge, dateRange, dateTime, el, inRange, notice, page, parseAmount, pills, section, statRow, table } from '../kit';
 
 /** When the printers tab last read the booth computer, and what it found. */
 let lastSync = 0;
@@ -28,7 +28,7 @@ const PRINTER_LOG: Record<string, [string, 'ok' | 'warn' | 'error' | 'muted']> =
 };
 
 type Tab = 'health' | 'printers' | 'cameras' | 'alerts' | 'routing' | 'messages' | 'server';
-const view = { tab: 'health' as Tab };
+const view = { tab: 'health' as Tab, from: '', to: '' };
 
 /** Opens Devices on a tab, for links from the setup guide. */
 export function showDevicesTab(tab: Tab): void {
@@ -157,6 +157,7 @@ export function renderDevices({ ops, redraw }: PageContext): HTMLElement {
     root.body.append(camerasTab(ops, booths, device, redraw));
   } else if (view.tab === 'alerts') {
     root.body.append(
+      dateRange(view, redraw),
       table(
         [
           { label: 'Dibuka', cell: (alert) => dateTime(alert.openedAt) },
@@ -165,7 +166,7 @@ export function renderDevices({ ops, redraw }: PageContext): HTMLElement {
           { label: 'Cabang', cell: (alert) => ops.branchName(alert.branchId) },
           { label: 'Selesai', cell: (alert) => (alert.resolvedAt ? dateTime(alert.resolvedAt) : badge('Terbuka', 'warn')) },
         ],
-        [...state.alerts].reverse().slice(0, 200),
+        [...state.alerts].reverse().filter((alert) => inRange(view, alert.openedAt)).slice(0, 200),
         { empty: 'Tidak ada peringatan. Peringatan muncul dari kertas, error printer, kamera, dan booth yang tidak mengirim sinyal.' },
       ),
     );
@@ -186,6 +187,7 @@ export function renderDevices({ ops, redraw }: PageContext): HTMLElement {
     );
   } else if (view.tab === 'messages') {
     root.body.append(
+      dateRange(view, redraw),
       el('p', 'card-desc', 'Email dan pesan WhatsApp yang dikirim aplikasi: peringatan, panggilan antrean, struk, dan tautan foto. Versi ini mencatatnya di sini. Server mengirimnya lewat penyedia email dan WhatsApp Business Anda.'),
       table(
         [
@@ -194,7 +196,7 @@ export function renderDevices({ ops, redraw }: PageContext): HTMLElement {
           { label: 'Kepada', cell: (message) => message.to },
           { label: 'Pesan', cell: (message) => message.body },
         ],
-        state.notifications.slice(0, 200),
+        state.notifications.filter((message) => inRange(view, message.at)).slice(0, 200),
         { empty: 'Belum ada yang terkirim.' },
       ),
     );

@@ -9113,6 +9113,50 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 }
 
 /* Welcome: one big card per service. */
+/* Cara pakai on the welcome screen: four numbered steps, the buttons to tap in bold. */
+.booth-guide {
+  margin: 0;
+  padding-left: calc(32 * var(--k));
+  display: grid;
+  gap: calc(8 * var(--k));
+  font-size: calc(18 * var(--k));
+  color: var(--muted);
+}
+.booth-guide b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Panduan in the admin: steps with the buttons to click as chips. */
+.guide-box {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--surface-2, var(--surface));
+}
+.guide-summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+.guide-steps {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.guide-click {
+  display: inline-block;
+  padding: 1px 10px;
+  margin: 0 2px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--on-primary, #fff);
+  font-weight: 600;
+  font-size: 13px;
+}
+
 .booth-services {
   display: grid;
   gap: calc(16 * var(--k));
@@ -9183,6 +9227,12 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 
 .shell[data-view='photobooth'] .booth-pay-total {
   font-size: calc(20 * var(--k));
+}
+
+/* The sandbox note carries a long URL; it wraps instead of pushing the total off the panel. */
+.booth-pay-test {
+  overflow-wrap: anywhere;
+  font-size: calc(16 * var(--k));
 }
 
 .shell[data-view='photobooth'] .booth-pay-total strong {
@@ -9256,6 +9306,142 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 .booth-stage-qr span {
   color: var(--body);
   font-size: calc(20 * var(--k));
+}
+
+/* Photobooth AI: the face and place pickers fill the camera side, large enough to find a face. */
+.booth-stage:has(.ai-stage) {
+  place-items: stretch;
+}
+
+.ai-stage {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: calc(16 * var(--k));
+  min-height: 0;
+}
+
+.ai-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(16 * var(--k));
+  color: var(--ink);
+  font-size: calc(28 * var(--k));
+}
+
+.ai-stage-head strong {
+  font-weight: 600;
+}
+
+.ai-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(168 * var(--k)), 1fr));
+  align-content: start;
+  gap: calc(16 * var(--k));
+  min-height: 0;
+  overflow-y: auto;
+  padding: calc(4 * var(--k));
+}
+
+.ai-stage--place .ai-grid {
+  grid-template-columns: repeat(auto-fill, minmax(calc(300 * var(--k)), 1fr));
+}
+
+.ai-tile {
+  position: relative;
+  display: grid;
+  gap: calc(8 * var(--k));
+  padding: calc(6 * var(--k));
+  border: 3px solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+}
+
+.ai-tile img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: calc(var(--radius-card) - 4px);
+  background: var(--surface);
+}
+
+.ai-stage--place .ai-tile img {
+  aspect-ratio: 3 / 2;
+}
+
+.ai-tile.is-picked {
+  border-color: var(--primary);
+}
+
+.ai-tile-mark {
+  position: absolute;
+  top: calc(12 * var(--k));
+  right: calc(12 * var(--k));
+  display: none;
+  place-items: center;
+  width: calc(40 * var(--k));
+  height: calc(40 * var(--k));
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+}
+
+.ai-tile.is-picked .ai-tile-mark {
+  display: grid;
+}
+
+.ai-tile-mark svg {
+  width: calc(24 * var(--k));
+  height: calc(24 * var(--k));
+}
+
+.ai-tile-name {
+  font-size: calc(20 * var(--k));
+  font-weight: 600;
+  text-align: left;
+}
+
+.ai-empty {
+  grid-column: 1 / -1;
+  margin: calc(48 * var(--k)) auto;
+  max-width: calc(640 * var(--k));
+  color: var(--body);
+  font-size: calc(24 * var(--k));
+  text-align: center;
+}
+
+.ai-side {
+  display: grid;
+  gap: calc(16 * var(--k));
+}
+
+.ai-count {
+  margin: 0;
+  color: var(--ink);
+  font-size: calc(28 * var(--k));
+  font-weight: 600;
+}
+
+.ai-picked {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(12 * var(--k));
+}
+
+.ai-picked img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--radius-card);
+}
+
+/* The AI photo cannot be taken again or edited again: the guest picks a frame and goes on. */
+#stageView[data-service='ai'] :is(#boothAiEdit, #boothAiUndo) {
+  display: none;
 }
 
 /* Countdown: a white outline ring with a white 72 number, no fill. Counter: white "1/4" top right. */
