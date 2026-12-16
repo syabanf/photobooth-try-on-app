@@ -6,7 +6,6 @@ import type { Ops } from '../ops';
 import { renderCameras } from './pages/cameras';
 import { renderAccount } from './pages/account';
 import { renderUsage } from './pages/usage';
-import { renderAiAccount } from './pages/ai-account';
 import { renderAiPresets, renderBackdrops, renderLayouts } from './pages/content';
 import { renderBranding } from './pages/branding';
 import { renderDevices } from './pages/devices';
@@ -48,7 +47,6 @@ const PAGES: Record<OpsView, { render: Render; permission: Permission | null }> 
   layouts: { render: renderLayouts, permission: 'frames.manage' },
   backdrops: { render: renderBackdrops, permission: 'frames.manage' },
   ai: { render: renderAiPresets, permission: 'frames.manage' },
-  aiAccount: { render: renderAiAccount, permission: 'settings.manage' },
   account: { render: renderAccount, permission: null },
   cameras: { render: renderCameras, permission: 'devices.manage' },
   faces: { render: renderFaces, permission: 'queue.run' },

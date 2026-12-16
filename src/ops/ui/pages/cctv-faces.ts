@@ -1,6 +1,7 @@
-// Data wajah CCTV: the faces the face-generate server's cameras caught around the venue, which guests
-// pick from in Photobooth AI. Staff see how many faces each day holds and delete a day, or all of
-// them, so faces do not stay on that server longer than the venue needs (UU PDP).
+// Data wajah CCTV: the local AI server's address, the CCTV camera it reads faces from, and the faces
+// it caught around the venue, which guests pick from in Photobooth AI. Staff see how many faces each
+// day holds and delete a day, or all of them, so faces do not stay on that server longer than the
+// venue needs (UU PDP).
 
 import { confirmDialog, formDialog } from '../../../dialogs';
 import type { PageContext } from '../router';
@@ -27,7 +28,19 @@ interface Stream {
 }
 let stream: Stream | null = null;
 
-async function request<T>(path: string, method: 'GET' | 'POST' | 'DELETE', send?: unknown): Promise<T> {
+/** GET /api/ai/config (scripts/ai-config.mjs): the address, never the token. */
+interface ServerConfig {
+  url: string;
+  source: 'saved' | 'env' | null;
+  updatedAt: number | null;
+  updatedBy: string | null;
+  hasToken: boolean;
+}
+let config: ServerConfig | null = null;
+/** The last Tes koneksi answer, shown until the address changes. */
+let tested: { ok: boolean; message: string; backgrounds: number; faces: number } | null = null;
+
+async function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', send?: unknown): Promise<T> {
   const response = await fetch(path, { method, cache: 'no-store', ...(send ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(send) } : {}) });
   const body = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok) throw new Error(body.error ?? `Server menjawab ${response.status}.`);
@@ -40,6 +53,7 @@ async function load(redraw: () => void): Promise<void> {
   if (loading) return;
   loading = true;
   try {
+    config = await request<ServerConfig>('/api/ai/config', 'GET');
     const [faces, camera] = await Promise.all([call<{ days: Day[] }>('GET'), request<Stream>('/api/cctv-stream', 'GET')]);
     loaded = { days: faces.days, error: '' };
     stream = camera;
@@ -73,6 +87,8 @@ export function renderCctvFaces({ redraw }: PageContext): HTMLElement {
       },
     });
 
+  view.body.append(serverSection(redraw));
+  if (!config?.url) return view.root;
   view.body.append(cameraSection(redraw));
   const days = loaded.days.filter((day) => inRange(range, day.date));
   const { error } = loaded;
@@ -119,7 +135,7 @@ const PRESETS = [
 
 /** The RTSP camera the face server watches: its state, and Sambungkan or Hentikan. */
 function cameraSection(redraw: () => void): HTMLElement {
-  const camera = section('Kamera CCTV', 'Server face generate membaca kamera ini dan menyimpan wajah terbaik tiap orang. Kata sandi kamera tidak ditampilkan.');
+  const camera = section('Kamera CCTV', 'Server face generate membaca kamera ini dan menyimpan wajah terbaik tiap orang. Booth menyalakannya lagi otomatis kalau stream berhenti sendiri, sampai petugas menekan Hentikan. Kata sandi kamera tidak ditampilkan.');
   const refresh = (next: Stream) => {
     stream = next;
     redraw();
@@ -153,4 +169,53 @@ function cameraSection(redraw: () => void): HTMLElement {
   if (stream.error) camera.body.append(el('p', 'callout', stream.error));
   else if (stream.running) camera.body.append(badge('Wajah baru masuk ke daftar di bawah', 'ok'));
   return camera.root;
+}
+
+/** Where the local AI server is: its address, Ubah, and Tes koneksi. */
+function serverSection(redraw: () => void): HTMLElement {
+  const server = section('Server AI', 'Server face generate di jaringan booth. Semua AI booth lewat server ini: wajah CCTV, Photobooth AI dan Edit AI.');
+  const reload = () => {
+    loaded = null;
+    tested = null;
+    redraw();
+  };
+  server.actions.append(
+    act(config?.url ? 'Ubah alamat' : 'Isi alamat', 'btn btn-primary btn-sm', () =>
+      formDialog({
+        title: 'Alamat server AI',
+        description: 'Alamat dan port server face generate. Kosongkan untuk kembali ke FACEGEN_URL di .env.',
+        submitLabel: 'Simpan',
+        fields: [
+          { name: 'url', label: 'Alamat server', value: config?.source === 'saved' ? config.url : '', placeholder: config?.url || 'http://192.168.10.91:8000' },
+          { name: 'token', label: 'Token (opsional)', value: '', placeholder: config?.hasToken ? 'Tersimpan. Kosongkan untuk tetap memakai yang lama.' : 'Hanya bila server di balik proxy bertoken' },
+        ],
+        async submit(values) {
+          const token = String(values.token).trim();
+          await request('/api/ai/config', 'PUT', { url: String(values.url).trim(), ...(token ? { token } : {}) });
+          reload();
+        },
+      }), 'edit'),
+  );
+  if (config?.url) {
+    server.actions.append(
+      act('Tes koneksi', 'btn btn-outline btn-sm', async () => {
+        tested = await request('/api/ai/test', 'POST');
+        redraw();
+      }, 'refresh'),
+    );
+  }
+  if (!config?.url) {
+    server.body.append(el('p', 'callout', 'Alamat server AI belum diisi. Photobooth AI dan Edit AI tidak tampil di booth sampai alamatnya diisi.'));
+    return server.root;
+  }
+  const saved = config.source === 'saved' && config.updatedAt ? `Diubah ${config.updatedBy ?? ''} ${new Date(config.updatedAt).toLocaleString('id-ID')}` : 'Dari .env komputer booth';
+  server.body.append(statRow([{ label: 'Alamat', value: config.url, hint: `${saved}${config.hasToken ? ' · dengan token' : ''}` }]));
+  if (tested) {
+    server.body.append(
+      tested.ok
+        ? badge(`${tested.message} ${tested.backgrounds} latar, ${tested.faces} wajah.`, 'ok')
+        : el('p', 'callout', tested.message),
+    );
+  }
+  return server.root;
 }

@@ -30,7 +30,7 @@ const tokenPattern = /^[a-f0-9]{32}$/;
 
 const publicOrigin = (process.env.PHOTO_PUBLIC_ORIGIN || `http://${localAddress()}:${port}`).replace(/\/$/, '');
 const handleQris = qrisHandler(join(data, 'qris.json'), publicOrigin);
-const handleFaceGenerate = faceGenerateHandler();
+const handleFaceGenerate = faceGenerateHandler(data);
 const api = process.env.DATABASE_URL
   ? await (await import(pathToFileURL(resolve('dist-server/entry.js')).href)).startApi(process.env.DATABASE_URL, data)
   : null;

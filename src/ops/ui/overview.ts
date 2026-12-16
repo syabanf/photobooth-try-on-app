@@ -71,7 +71,7 @@ export async function menuAttention(ops: Ops, nav: (view: View) => void): Promis
   const content = state.boothContent;
   if (!content.aiEnabled) items.push({ icon: 'sparkles', text: 'Edit AI dimatikan, jadi tombolnya tidak muncul di layar Pilih frame.', action: go('Nyalakan', 'ai') });
   else if (!content.aiPlaces.some((place) => place.active)) items.push({ icon: 'sparkles', text: 'Edit AI menyala tapi tidak ada tempat yang aktif.', action: go('Atur', 'ai') });
-  else if (!(await aiEditEnabled())) items.push({ icon: 'key', text: 'Server AI lokal belum diatur: isi FACEGEN_URL di .env komputer booth.' });
+  else if (!(await aiEditEnabled())) items.push({ icon: 'key', text: 'Alamat server AI belum diisi.', action: go('Isi', 'cctvFaces') });
   const waiting = state.helps.filter((help) => help.status === 'waiting');
   if (waiting.length) items.push({ icon: 'headset', text: `${waiting.length} tamu menunggu bantuan petugas.`, action: go('Buka', 'help') });
   const offline = ops.visibleBooths().filter((point) => {

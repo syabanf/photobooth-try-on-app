@@ -1,6 +1,6 @@
 // Konten booth, one page in tabs: Layout and Latar belakang switch what the photobooth offers guests on
-// or off; Preset AI turns Edit AI on or off and keeps the places it can put people in; Akun AI
-// (ai-account.ts) holds the OpenAI key. Every change saves at once and reaches the photobooth on its
+// or off; Preset AI turns Edit AI on or off and keeps the places it can put people in. The AI server's
+// address lives on Data wajah CCTV. Every change saves at once and reaches the photobooth on its
 // next check (within a minute, or at once in this window).
 
 import { aiEditEnabled } from '../../../ai-edit';
@@ -33,7 +33,6 @@ const TABS: { value: View; label: string }[] = [
   { value: 'layouts', label: 'Layout' },
   { value: 'backdrops', label: 'Latar belakang' },
   { value: 'ai', label: 'Preset AI' },
-  { value: 'aiAccount', label: 'Akun AI' },
 ];
 
 /** The Konten booth page card with its tab row on top; each tab is its own view, so links and Back work. */

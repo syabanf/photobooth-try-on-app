@@ -151,7 +151,7 @@ FACEGEN_URL=http://192.168.10.91:8000
 ```
 
 - `MIDTRANS_ENV=sandbox` untuk uji coba, `production` untuk tamu sungguhan.
-- `FACEGEN_URL` adalah alamat server face generate. Ganti kalau IP-nya berubah.
+- `FACEGEN_URL` adalah alamat awal server face generate. Setelah booth jalan, alamat ini bisa diganti dari admin: **Data wajah CCTV → Server AI → Ubah alamat**, lalu **Tes koneksi**.
 - `FACEGEN_TOKEN` diisi hanya kalau server itu ada di balik proxy yang meminta token.
 - `.env` tidak ikut git. Jangan kirim isinya ke siapa pun.
 

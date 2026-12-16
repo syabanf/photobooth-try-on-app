@@ -1,14 +1,14 @@
 import { openDialog } from './dialogs';
 import { hydrateIcons, icon, type IconName } from './icons';
 
-export type OpsView = 'setup' | 'usage' | 'layouts' | 'backdrops' | 'ai' | 'aiAccount' | 'account' | 'cameras' | 'faces' | 'cctvFaces' | 'price' | 'guide' | 'roles' | 'signins' | 'history' | 'pos' | 'queue' | 'sales' | 'payments' | 'reports' | 'vouchers' | 'frames' | 'branding' | 'devices' | 'help' | 'staff' | 'settings';
+export type OpsView = 'setup' | 'usage' | 'layouts' | 'backdrops' | 'ai' | 'account' | 'cameras' | 'faces' | 'cctvFaces' | 'price' | 'guide' | 'roles' | 'signins' | 'history' | 'pos' | 'queue' | 'sales' | 'payments' | 'reports' | 'vouchers' | 'frames' | 'branding' | 'devices' | 'help' | 'staff' | 'settings';
 export type View = 'dashboard' | 'photobooth' | 'gallery' | 'sites' | 'session' | 'presets' | 'gate' | OpsView;
 
 /** Views that show the camera stage. */
 export const CAMERA_VIEWS: readonly View[] = ['photobooth', 'session', 'gate'];
 
 /** Business pages, drawn by src/ops/ui into one container. */
-export const OPS_VIEWS: readonly OpsView[] = ['setup', 'usage', 'layouts', 'backdrops', 'ai', 'aiAccount', 'account', 'cameras', 'faces', 'cctvFaces', 'price', 'guide', 'roles', 'signins', 'history', 'pos', 'queue', 'sales', 'payments', 'reports', 'vouchers', 'frames', 'branding', 'devices', 'help', 'staff', 'settings'];
+export const OPS_VIEWS: readonly OpsView[] = ['setup', 'usage', 'layouts', 'backdrops', 'ai', 'account', 'cameras', 'faces', 'cctvFaces', 'price', 'guide', 'roles', 'signins', 'history', 'pos', 'queue', 'sales', 'payments', 'reports', 'vouchers', 'frames', 'branding', 'devices', 'help', 'staff', 'settings'];
 export const isOpsView = (view: View): view is OpsView => (OPS_VIEWS as readonly string[]).includes(view);
 export type StatusKind = 'info' | 'warn' | 'error' | 'ok';
 
@@ -52,7 +52,6 @@ const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = 
   layouts: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
   backdrops: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
   ai: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
-  aiAccount: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
   account: { kicker: 'Login Anda sendiri', title: 'Akun saya', capture: 'Buka kamera' },
   cameras: { kicker: 'Kamera foto, DSLR booth dan CCTV', title: 'Kamera & CCTV', capture: 'Buka kamera' },
   faces: { kicker: 'Siapa saja yang datang', title: 'Wajah', capture: 'Buka kamera' },
@@ -89,6 +88,8 @@ const MENU: { group: string; items: [View, string, IconName][] }[] = [
       ['help', 'Panggilan petugas', 'headset'],
       // The booths, printers and cameras: their state and setup.
       ['devices', 'Status & config alat', 'printer'],
+      // The camera each booth photographs with: Canon, Fujifilm, a webcam or a stream.
+      ['cameras', 'Kamera foto', 'camera'],
       // The one price per photo.
       ['price', 'Harga', 'receipt'],
     ],
@@ -117,7 +118,7 @@ const MENU: { group: string; items: [View, string, IconName][] }[] = [
 const TOP: [View, string, IconName][] = [];
 
 /** Pages that sit as tabs under one rail item, so the rail lights that item for them. */
-const RAIL_PARENT: Partial<Record<View, View>> = { backdrops: 'layouts', ai: 'layouts', aiAccount: 'layouts' };
+const RAIL_PARENT: Partial<Record<View, View>> = { backdrops: 'layouts', ai: 'layouts' };
 
 const RAIL_KEY = 'rail-expanded';
 const RAIL_GROUPS_KEY = 'rail-closed-groups';

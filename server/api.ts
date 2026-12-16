@@ -20,9 +20,9 @@ import { DISPLAYS, redact, restore, type Display } from './redact';
 import type { Db } from './db';
 import { RecordStore } from './records';
 // A plain Node module; types in scripts/ai-config.d.mts.
-import { aiConfigView, readAiConfig, writeAiConfig } from '../scripts/ai-config.mjs';
+import { aiConfigView, writeAiConfig, writeStream } from '../scripts/ai-config.mjs';
 import { fromBoothComputer, fromBoothNetwork } from '../scripts/booth-only.mjs';
-import { FaceGenerateError, faceServer } from '../scripts/face-generate.mjs';
+import { configuredServer, FaceGenerateError } from '../scripts/face-generate.mjs';
 import { galleryContacts, galleryStats, type GalleryStat } from '../scripts/photo-gallery.mjs';
 import { createMidtrans, validServerKey, validSignatureKey, type PaymentGateway } from './midtrans';
 import { createRemoteGateway } from './payment-remote';
@@ -330,19 +330,24 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
     return { id };
   }
 
-  /** Asks OpenAI which image models the key reaches, without spending credit. */
-  async function testAiKey(): Promise<{ ok: boolean; message: string; models: string[]; modelReady: boolean }> {
-    const { apiKey, model } = readAiConfig(dataDir);
-    if (!apiKey) return { ok: false, message: 'Belum ada key.', models: [], modelReady: false };
+  /** Asks the local AI server whether it answers, and on what hardware, without generating anything. */
+  async function testAiServer(): Promise<{ ok: boolean; message: string; gpu: boolean; backgrounds: number; faces: number }> {
+    const server = configuredServer(dataDir);
+    if (!server) return { ok: false, message: 'Alamat server AI belum diisi.', gpu: false, backgrounds: 0, faces: 0 };
     try {
-      const response = await fetch('https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15_000) });
-      const body = (await response.json().catch(() => ({}))) as { data?: { id: string }[]; error?: { message?: string } };
-      if (!response.ok) return { ok: false, message: `OpenAI menolak key ini: ${body.error?.message ?? response.status}`, models: [], modelReady: false };
-      const models = (body.data ?? []).map((entry) => entry.id).filter((id) => /^(gpt-image|dall-e)/.test(id)).sort();
-      return { ok: true, message: 'Key bisa dipakai.', models, modelReady: models.includes(model) };
-    } catch {
-      return { ok: false, message: 'OpenAI tidak menjawab. Cek internet komputer booth.', models: [], modelReady: false };
+      const [health, backgrounds, status] = await Promise.all([server.health(), server.backgrounds(), server.streamStatus()]);
+      const gpu = Boolean(health.gpu_available);
+      return { ok: true, message: gpu ? 'Server AI menjawab dan memakai GPU.' : 'Server AI menjawab, tapi tanpa GPU: foto akan lama.', gpu, backgrounds: backgrounds.length, faces: status.faces_count };
+    } catch (error) {
+      return { ok: false, message: error instanceof FaceGenerateError ? error.message : 'Server AI tidak menjawab.', gpu: false, backgrounds: 0, faces: 0 };
     }
+  }
+
+  /** The configured face server, or a 503 that says where to set it. */
+  function aiServer() {
+    const server = configuredServer(dataDir);
+    if (!server) throw new HttpError(503, 'Server AI belum diatur: isi alamatnya di Data wajah CCTV.');
+    return server;
   }
 
   /** One picture to the booth printer a record names: ?serial=&queue=&w=&h=&copies=&cut=1, the image as the body. */
@@ -522,35 +527,33 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
       throw new HttpError(404, 'Tidak ada.');
     }
 
-    // Akun AI: the OpenAI key, model and quality for Edit AI. The key goes in and never comes back out.
+    // Server AI: the address of the local face-generate server every AI on the booth goes to. The
+    // token goes in and never comes back out.
     if (path.startsWith('/api/ai/')) {
       const session = await signedIn(req);
       demand(session, 'settings.manage');
-      const by = actorOf(session).staff?.name ?? 'Pemilik';
       if (path === '/api/ai/config' && method === 'GET') return aiConfigView(dataDir);
       if (path === '/api/ai/config' && method === 'PUT') {
-        const { apiKey, model, quality } = await json<{ apiKey?: string; model?: string; quality?: string }>(req);
-        const key = String(apiKey ?? '').trim();
-        if (key && !/^sk-[A-Za-z0-9_-]{20,}$/.test(key)) throw new HttpError(400, 'Key OpenAI diawali "sk-". Salin ulang dari platform.openai.com.');
-        const name = String(model ?? '').trim();
-        if (name && !/^[a-z0-9.:-]{3,80}$/i.test(name)) throw new HttpError(400, 'Nama model tidak dikenal.');
-        return writeAiConfig(dataDir, { apiKey: key || undefined, model: name || undefined, quality }, by);
+        const body = await json<{ url?: string; token?: string }>(req);
+        const address = String(body.url ?? '').trim().replace(/\/+$/, '');
+        if (address && !/^https?:\/\/[^\s/]+(:\d+)?$/.test(address)) throw new HttpError(400, 'Isi alamat server, misalnya http://192.168.10.91:8000.');
+        const token = body.token === undefined ? undefined : String(body.token).trim();
+        return writeAiConfig(dataDir, { url: address, token }, actorOf(session).staff?.name ?? 'Pemilik');
       }
-      if (path === '/api/ai/config/key' && method === 'DELETE') return writeAiConfig(dataDir, { apiKey: null }, by);
-      if (path === '/api/ai/test' && method === 'POST') return testAiKey();
+      if (path === '/api/ai/test' && method === 'POST') return testAiServer();
       throw new HttpError(404, 'Tidak ada.');
     }
 
     // Data wajah CCTV: the faces the face-generate server's cameras caught, counted per day, and
     // deleted per day or all at once. Only someone who manages settings may see or delete them.
     // Kamera CCTV: the RTSP camera the face-generate server reads faces from. Staff start it with
-    // the camera's address and stop it; the address carries the camera's password, so the
+    // the camera's address and stop it; the booth keeps the address and starts the stream again when
+    // it stops on its own (keepStreamRunning); the address carries the camera's password, so the
     // status shown back hides it.
     if (path === '/api/cctv-stream') {
       const session = await signedIn(req);
       demand(session, 'settings.manage');
-      if (!process.env.FACEGEN_URL) throw new HttpError(503, 'Server face generate belum diatur: isi FACEGEN_URL di .env komputer booth.');
-      const faces = faceServer(process.env.FACEGEN_URL, process.env.FACEGEN_TOKEN || '');
+      const faces = aiServer();
       const hide = (source: string) => source.replace(/\/\/[^/@]*@/, '//•••@');
       try {
         if (method === 'POST') {
@@ -559,8 +562,12 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
           if (!/^(rtsps?|https?):\/\/\S+$/.test(source)) throw new HttpError(400, 'Isi alamat kamera, misalnya rtsp://user:sandi@192.168.1.20:554/stream1.');
           const preset = ['fast', 'balanced', 'accurate', 'crowd-ultra'].includes(String(body.preset)) ? String(body.preset) : 'accurate';
           await faces.streamStart(source, preset);
+          await writeStream(dataDir, { source, preset });
           console.info(`CCTV stream started by ${actorOf(session).staff?.name ?? 'Pemilik'}: ${hide(source)}`);
-        } else if (method === 'DELETE') await faces.streamStop();
+        } else if (method === 'DELETE') {
+          await writeStream(dataDir, null);
+          await faces.streamStop();
+        }
         else if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
         const status = await faces.streamStatus();
         return { running: status.running, source: hide(status.source), preset: status.preset, fps: status.fps, frames: status.frames_processed, faces: status.faces_count, error: status.error };
@@ -573,8 +580,7 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
     if (path === '/api/cctv-faces') {
       const session = await signedIn(req);
       demand(session, 'settings.manage');
-      if (!process.env.FACEGEN_URL) throw new HttpError(503, 'Server face generate belum diatur: isi FACEGEN_URL di .env komputer booth.');
-      const faces = faceServer(process.env.FACEGEN_URL, process.env.FACEGEN_TOKEN || '');
+      const faces = aiServer();
       const date = url.searchParams.get('date') ?? '';
       if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, 'Tanggal tidak dikenal.');
       try {

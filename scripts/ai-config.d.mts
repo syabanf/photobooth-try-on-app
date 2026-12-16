@@ -1,17 +1,19 @@
-export type AiQuality = 'low' | 'medium' | 'high';
-
 export interface AiConfigView {
+  url: string;
   source: 'saved' | 'env' | null;
-  model: string;
-  quality: AiQuality;
   updatedAt: number | null;
   updatedBy: string | null;
-  hasKey: boolean;
-  keyHint: string;
+  hasToken: boolean;
 }
 
-export const QUALITIES: AiQuality[];
-export const DEFAULT_MODEL: string;
-export function readAiConfig(dataDir: string): Omit<AiConfigView, 'hasKey' | 'keyHint'> & { apiKey: string };
-export function aiConfigView(dataDir: string): AiConfigView;
-export function writeAiConfig(dataDir: string, change: { apiKey?: string | null; model?: string; quality?: string }, by: string): Promise<AiConfigView>;
+type Env = Record<string, string | undefined>;
+export function readAiConfig(dataDir: string, env?: Env): Omit<AiConfigView, 'hasToken'> & { token: string };
+export function aiConfigView(dataDir: string, env?: Env): AiConfigView;
+export function writeAiConfig(dataDir: string, change: { url: string; token?: string }, by: string): Promise<AiConfigView>;
+
+export interface SavedStream {
+  source: string;
+  preset: string;
+}
+export function savedStream(dataDir: string): SavedStream | null;
+export function writeStream(dataDir: string, stream: SavedStream | null): Promise<void>;

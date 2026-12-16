@@ -14,6 +14,7 @@ export function faceServer(
   face(path: string): Promise<Response>;
   faceDays(): Promise<{ date: string; count: number }[]>;
   clearFaces(date?: string): Promise<number>;
+  health(): Promise<{ status: string; providers?: string[]; gpu_available?: boolean }>;
   streamStatus(): Promise<{ running: boolean; source: string; preset: string; fps: number; frames_processed: number; error: string | null; faces_count: number }>;
   streamStart(source: string, preset?: string): Promise<unknown>;
   streamStop(): Promise<unknown>;
@@ -23,4 +24,7 @@ export function faceServer(
   generate(options: { faces?: string[]; image?: Uint8Array; type?: string; background: string; format?: Format }): Promise<{ png: Buffer; faces: number; elapsedMs: number | undefined }>;
 };
 export function decodeImage(value: unknown): { type: string; image: Buffer } | null;
-export function faceGenerateHandler(env?: Record<string, string | undefined>, fetcher?: typeof fetch): (req: IncomingMessage, res: ServerResponse) => boolean;
+type Env = Record<string, string | undefined>;
+export function configuredServer(dataDir: string, env?: Env, fetcher?: typeof fetch): ReturnType<typeof faceServer> | null;
+export function keepStreamRunning(dataDir: string, every?: number, env?: Env, fetcher?: typeof fetch): () => void;
+export function faceGenerateHandler(dataDir: string, env?: Env, fetcher?: typeof fetch): (req: IncomingMessage, res: ServerResponse) => boolean;

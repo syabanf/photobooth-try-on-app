@@ -23,7 +23,7 @@ const https = process.env.DEV_HTTPS ? { key: readFileSync('.dev-certs/key.pem'),
 
 const dataDir = process.env.PHOTO_DATA_DIR || '.photo-delivery';
 const handleQris = qrisHandler(`${dataDir}/qris.json`);
-const handleFaceGenerate = faceGenerateHandler();
+const handleFaceGenerate = faceGenerateHandler(dataDir);
 
 export default defineConfig(({ isSsrBuild }) => ({
   // The dev server answers /api/camera/... and /api/qris/... the same way `pnpm serve` does, so

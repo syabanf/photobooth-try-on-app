@@ -1,12 +1,10 @@
-// The AI account for Edit AI: the OpenAI key, image model and quality. Staff set them on Akun AI;
-// they live in <data>/ai.json on the booth computer (mode 0600), never in the business document
-// every device downloads. Without a saved key the server falls back to OPENAI_API_KEY.
+// The local AI server (dusbam-face-generate) every AI on the booth goes to. Staff set its address on
+// Data wajah CCTV; it lives in <data>/ai.json on the booth computer (mode 0600), never in the
+// business document every device downloads. Without a saved address the booth uses FACEGEN_URL and
+// FACEGEN_TOKEN from .env.
 import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-
-export const QUALITIES = ['low', 'medium', 'high'];
-export const DEFAULT_MODEL = 'gpt-image-2';
 
 const fileOf = (dataDir) => join(dataDir, 'ai.json');
 
@@ -18,34 +16,39 @@ function saved(dataDir) {
   }
 }
 
-/** The settings Edit AI runs with: the saved ones, then the environment, then the defaults. */
-export function readAiConfig(dataDir) {
+/** The server the booth calls: the saved address, else the environment's. */
+export function readAiConfig(dataDir, env = process.env) {
   const file = saved(dataDir);
-  const apiKey = file.apiKey || process.env.OPENAI_API_KEY || '';
-  return {
-    apiKey,
-    source: file.apiKey ? 'saved' : apiKey ? 'env' : null,
-    model: file.model || process.env.OPENAI_IMAGE_MODEL || DEFAULT_MODEL,
-    quality: QUALITIES.includes(file.quality) ? file.quality : process.env.OPENAI_IMAGE_QUALITY || 'medium',
-    updatedAt: file.updatedAt ?? null,
-    updatedBy: file.updatedBy ?? null,
-  };
+  if (file.url) return { url: file.url, token: file.token || '', source: 'saved', updatedAt: file.updatedAt ?? null, updatedBy: file.updatedBy ?? null };
+  const url = env.FACEGEN_URL || '';
+  return { url, token: url ? env.FACEGEN_TOKEN || '' : '', source: url ? 'env' : null, updatedAt: null, updatedBy: null };
 }
 
-/** What a page may see: everything except the key, which shows as its last four characters. */
-export function aiConfigView(dataDir) {
-  const { apiKey, ...rest } = readAiConfig(dataDir);
-  return { ...rest, hasKey: Boolean(apiKey), keyHint: apiKey ? `…${apiKey.slice(-4)}` : '' };
+/** What a page may see: everything except the token. */
+export function aiConfigView(dataDir, env = process.env) {
+  const { token, ...rest } = readAiConfig(dataDir, env);
+  return { ...rest, hasToken: Boolean(token) };
 }
 
-/** Saves changes; an apiKey of null removes the saved key, undefined keeps it. */
-export async function writeAiConfig(dataDir, { apiKey, model, quality }, by) {
-  const next = { ...saved(dataDir), updatedAt: Date.now(), updatedBy: by };
-  if (apiKey === null) delete next.apiKey;
-  else if (apiKey) next.apiKey = apiKey;
-  if (model) next.model = model;
-  if (QUALITIES.includes(quality)) next.quality = quality;
+/** Saves the address. A token of undefined keeps the saved one, '' removes it; an empty url goes back to .env. */
+export async function writeAiConfig(dataDir, { url, token }, by) {
+  const before = saved(dataDir);
+  const next = url ? { url, token: token === undefined ? before.token : token, updatedAt: Date.now(), updatedBy: by } : {};
+  next.stream = before.stream;
+  if (!next.token) delete next.token;
   await mkdir(dataDir, { recursive: true });
   await writeFile(fileOf(dataDir), JSON.stringify(next, null, 2), { mode: 0o600 });
   return aiConfigView(dataDir);
+}
+
+/** The CCTV stream staff started, kept so the booth can start it again; null when they stopped it. */
+export function savedStream(dataDir) {
+  return saved(dataDir).stream ?? null;
+}
+
+/** Keeps or forgets the stream. Its address carries the camera password, so the file stays 0600. */
+export async function writeStream(dataDir, stream) {
+  const next = { ...saved(dataDir), stream: stream ?? undefined };
+  await mkdir(dataDir, { recursive: true });
+  await writeFile(fileOf(dataDir), JSON.stringify(next, null, 2), { mode: 0o600 });
 }

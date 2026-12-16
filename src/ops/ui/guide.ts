@@ -38,9 +38,14 @@ export const GUIDES: readonly Guide[] = [
     steps: ['Klik [Galeri hasil foto] di menu.', 'Saring dengan [Periode], jenis atau latar.', 'Klik foto untuk membuka, unduh atau membagikannya.'],
   },
   {
+    view: 'cameras',
+    title: 'Memasang kamera foto',
+    steps: ['Klik [Kamera foto] di menu, lalu [Kamera].', 'Pilih booth, lalu cara tersambung: [Canon lewat Wi-Fi atau LAN], [DSLR lewat USB] atau [Webcam atau stream IP].', 'Untuk Fujifilm, EOS Webcam Utility atau webcam: pilih [USB atau bawaan], pilih kameranya, lalu [Pakai kamera ini].'],
+  },
+  {
     view: 'cctvFaces',
-    title: 'Kamera CCTV dan data wajah',
-    steps: ['Klik [Data wajah CCTV] di menu.', 'Klik [Sambungkan kamera], isi alamat RTSP, pilih mode, lalu klik [Mulai].', 'Untuk berhenti, klik [Hentikan].', 'Hapus wajah satu hari dengan [Hapus] di barisnya, atau semua dengan [Hapus semua].'],
+    title: 'Server AI, kamera CCTV dan data wajah',
+    steps: ['Klik [Data wajah CCTV] di menu.', 'Di Server AI, klik [Ubah alamat], isi alamat server (mis. http://192.168.10.91:8000), klik [Simpan], lalu [Tes koneksi].', 'Klik [Sambungkan kamera], isi alamat RTSP, pilih mode, lalu klik [Mulai].', 'Untuk berhenti, klik [Hentikan].', 'Hapus wajah satu hari dengan [Hapus] di barisnya, atau semua dengan [Hapus semua].'],
   },
   {
     view: 'staff',

@@ -1,9 +1,9 @@
 // Connects the booth to the dusbam-face-generate server (github.com/zakie0161/dusbam-face-generate).
 // That server keeps the faces its cameras caught around the venue; Photobooth AI shows them on the
 // booth, the guest taps theirs, and its GPU worker draws those people into a Dusun Bambu background
-// with FLUX.2-klein and swaps the real faces back in. Set FACEGEN_URL to that server's FastAPI address
-// (port 8000). It has no sign-in, so keep it on the booth's own network or behind a proxy that checks
-// FACEGEN_TOKEN, which goes out as a Bearer header.
+// with FLUX.2-klein and swaps the real faces back in. Staff set that server's FastAPI address (port
+// 8000) on Data wajah CCTV, or FACEGEN_URL in .env (scripts/ai-config.mjs). It has no sign-in, so keep
+// it on the booth's own network or behind a proxy that checks the token, sent as a Bearer header.
 //
 // Only the booth computer may call these, and it generates one photo at a time, since one GPU does the work:
 //   GET  /api/facegen/status              { enabled }
@@ -15,6 +15,7 @@
 //   GET  /api/ai/status, POST /api/ai/edit   Edit AI (src/ai-edit.ts): the booth photo's faces drawn into
 //                                          the venue photo of the place picked, uploaded once as a background
 import { createHash } from 'node:crypto';
+import { readAiConfig, savedStream } from './ai-config.mjs';
 import { fromBoothNetwork } from './booth-only.mjs';
 
 const MAX_BODY = 15 * 1024 * 1024;
@@ -85,6 +86,8 @@ export function faceServer(baseUrl, token = '', fetcher = fetch) {
       return deleted;
     },
 
+    /** Whether the server answers, and on which hardware. */
+    health: () => json('/api/health'),
     /** The CCTV stream the server reads faces from: running, source, fps, frames, error. */
     streamStatus: () => json('/api/status'),
     /** Starts reading faces from an RTSP camera; the server keeps the best shot of each person. */
@@ -140,6 +143,43 @@ export function faceServer(baseUrl, token = '', fetcher = fetch) {
   };
 }
 
+let current = { key: '', server: null };
+
+/**
+ * The server the saved address names, or null. One client per address, so a background uploaded
+ * once stays known; a new address from the dashboard takes effect on the next call.
+ */
+export function configuredServer(dataDir, env = process.env, fetcher = fetch) {
+  const { url, token } = readAiConfig(dataDir, env);
+  const key = `${url}\n${token}`;
+  if (current.key !== key) current = { key, server: url ? faceServer(url, token, fetcher) : null };
+  return current.server;
+}
+
+/**
+ * Starts the saved CCTV stream again whenever the face server reports it stopped, for instance after
+ * that server restarts, so faces keep coming without staff pressing Sambungkan again. Checks every
+ * `every` ms; returns the timer's stop.
+ */
+export function keepStreamRunning(dataDir, every = 60_000, env = process.env, fetcher = fetch) {
+  const check = async () => {
+    const stream = savedStream(dataDir);
+    const server = stream && configuredServer(dataDir, env, fetcher);
+    if (!server) return;
+    try {
+      if ((await server.streamStatus()).running) return;
+      await server.streamStart(stream.source, stream.preset);
+      console.info('CCTV stream started again');
+    } catch (error) {
+      console.warn('CCTV stream restart failed', error?.message);
+    }
+  };
+  const timer = setInterval(check, every);
+  timer.unref?.();
+  void check();
+  return () => clearInterval(timer);
+}
+
 /** Splits `data:image/jpeg;base64,...` into bytes and type, or null. */
 export function decodeImage(value) {
   const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(value || ''));
@@ -169,12 +209,11 @@ async function readJson(req) {
 }
 
 /** Handles /api/facegen/...; returns false to let the server go on. */
-export function faceGenerateHandler(env = process.env, fetcher = fetch) {
-  const server = env.FACEGEN_URL ? faceServer(env.FACEGEN_URL, env.FACEGEN_TOKEN || '', fetcher) : null;
+export function faceGenerateHandler(dataDir, env = process.env, fetcher = fetch) {
   let busy = false;
 
   /** Runs one generate at a time, since one GPU does the work, and sends back the PNG. */
-  async function generate(res, options) {
+  async function generate(res, server, options) {
     if (busy) return reply(res, 429, { error: 'AI sedang memproses foto lain. Coba lagi sebentar.' });
     busy = true;
     try {
@@ -187,10 +226,10 @@ export function faceGenerateHandler(env = process.env, fetcher = fetch) {
   }
 
   /** Edit AI: the guests' faces from the booth photo, drawn into the venue photo of the place picked. */
-  async function aiEdit(req, res, path) {
+  async function aiEdit(req, res, path, server) {
     if (path === 'status') return reply(res, 200, { enabled: Boolean(server) });
     if (path !== 'edit') return reply(res, 404, { error: 'Tidak ada.' });
-    if (!server) return reply(res, 503, { error: 'Edit AI belum aktif: isi FACEGEN_URL di .env.' });
+    if (!server) return reply(res, 503, { error: 'Edit AI belum aktif: isi alamat server AI di Data wajah CCTV.' });
     if (req.method !== 'POST') return reply(res, 405, { error: 'Method not allowed.' });
     let input;
     try {
@@ -203,14 +242,15 @@ export function faceGenerateHandler(env = process.env, fetcher = fetch) {
     const place = ['background', 'both'].includes(input.mode) ? decodeImage(input.reference) : null;
     if (!place) return reply(res, 422, { error: 'AI lokal hanya bisa memindahkan foto ke tempat yang punya foto latar. Pilih salah satu tempat Dusun Bambu.' });
     const format = Number(input.width) >= Number(input.height) ? '4r_landscape' : '4r_portrait';
-    return generate(res, { ...photo, background: await server.scene(place.image, place.type), format });
+    return generate(res, server, { ...photo, background: await server.scene(place.image, place.type), format });
   }
 
   async function answer(req, res, url) {
-    if (AI_EDIT.includes(url.pathname)) return aiEdit(req, res, url.pathname.slice('/api/ai/'.length));
+    const server = configuredServer(dataDir, env, fetcher);
+    if (AI_EDIT.includes(url.pathname)) return aiEdit(req, res, url.pathname.slice('/api/ai/'.length), server);
     const path = url.pathname.slice('/api/facegen/'.length);
     if (path === 'status') return reply(res, 200, { enabled: Boolean(server) });
-    if (!server) return reply(res, 503, { error: 'Photobooth AI belum aktif: isi FACEGEN_URL di .env.' });
+    if (!server) return reply(res, 503, { error: 'Photobooth AI belum aktif: isi alamat server AI di Data wajah CCTV.' });
 
     if (path === 'faces') {
       const date = url.searchParams.get('date') ?? '';
@@ -246,7 +286,7 @@ export function faceGenerateHandler(env = process.env, fetcher = fetch) {
     if (!safeName(background)) return reply(res, 400, { error: 'Pilih latar dari daftar.' });
     const format = FORMATS.includes(input.format) ? input.format : '4r';
 
-    return generate(res, { ...(photo ?? { faces }), background, format });
+    return generate(res, server, { ...(photo ?? { faces }), background, format });
   }
 
   return (req, res) => {
