@@ -4,7 +4,8 @@ export class FaceGenerateError extends Error {
   status: number;
   constructor(status: number, message: string);
 }
-type Format = '4r' | '4r_portrait' | '4r_landscape' | 'original';
+type Format = '4r_landscape' | '4r_portrait' | '4r_auto';
+type SelfieMode = 'pindah_tempat' | 'tempat_retouch' | 'retouch';
 export function faceServer(
   baseUrl: string,
   token?: string,
@@ -21,7 +22,7 @@ export function faceServer(
   backgrounds(): Promise<{ id: string; category: string; url: string }[]>;
   background(name: string): Promise<Response>;
   scene(image: Uint8Array, type: string): Promise<string>;
-  generate(options: { faces?: string[]; image?: Uint8Array; type?: string; background: string; format?: Format }): Promise<{ png: Buffer; faces: number; elapsedMs: number | undefined }>;
+  generate(options: { faces?: string[]; image?: Uint8Array; type?: string; background: string; format?: Format; selfie?: { mode: SelfieMode; notes: string } }): Promise<{ png: Buffer; faces: number; elapsedMs: number | undefined }>;
 };
 export function decodeImage(value: unknown): { type: string; image: Buffer } | null;
 type Env = Record<string, string | undefined>;

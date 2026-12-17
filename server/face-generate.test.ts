@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { decodeImage, FaceGenerateError, faceServer } from '../scripts/face-generate.mjs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { decodeImage, FaceGenerateError, faceGenerateHandler, faceServer } from '../scripts/face-generate.mjs';
 
 /** A stand-in for the face-generate server that records what the booth sent. */
 function fakeServer(detected = [{ filename: '2026-12-15/face_0001.jpg' }]) {
@@ -21,7 +22,7 @@ function fakeServer(detected = [{ filename: '2026-12-15/face_0001.jpg' }]) {
     if (path === '/api/backgrounds') return Response.json({ backgrounds: [] });
     if (path === '/api/backgrounds/upload') return Response.json({ status: 'ok' });
     if (path === '/api/image') return Response.json({ faces: detected });
-    if (path === '/api/generate') return Response.json({ filename: '2026-12-15/out.png', elapsed_ms: 42000 });
+    if (path === '/api/generate' || path === '/api/generate/selfie') return Response.json({ filename: '2026-12-15/out.png', elapsed_ms: 42000 });
     if (path === '/api/generated/2026-12-15/out.png' && method === 'GET') return new Response(new Uint8Array([137, 80, 78, 71]));
     if (method === 'DELETE') return Response.json({ status: 'ok' });
     return Response.json({ detail: 'not found' }, { status: 404 });
@@ -63,7 +64,7 @@ describe('face generate', () => {
     const { calls, fetcher } = fakeServer();
     await faceServer('http://gpu:8000', '', fetcher).generate({ ...photo, background: 'Danau.jpg' });
     expect(calls[0].path).toBe('/api/image');
-    expect(calls[1].body).toMatchObject({ faces: ['2026-12-15/face_0001.jpg'], output_format: '4r' });
+    expect(calls[1].body).toMatchObject({ faces: ['2026-12-15/face_0001.jpg'], output_format: '4r_landscape' });
   });
 
   it('stops before the GPU when the photo has no face', async () => {
@@ -94,6 +95,40 @@ describe('face generate', () => {
     expect(first).toMatch(/^booth-[0-9a-f]{16}\.jpg$/);
     expect(again).toBe(first);
     expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(['GET /api/backgrounds', 'POST /api/backgrounds/upload']);
+  });
+
+  describe('Edit AI', () => {
+    let servers = 0;
+    /** Posts to /api/ai/edit from the booth computer and returns the status and what reached the GPU server. */
+    async function edit(input: Record<string, unknown>) {
+      const { calls, fetcher } = fakeServer();
+      // The booth keeps one client per address, so each call gets its own address and fake server.
+      const handle = faceGenerateHandler('/nonexistent', { FACEGEN_URL: `http://gpu-${++servers}:8000` }, fetcher);
+      const body = Buffer.from(JSON.stringify({ image: 'data:image/jpeg;base64,AQID', width: 1800, height: 1200, ...input }));
+      const req = Object.assign((async function* () { yield body; })(), { method: 'POST', url: '/api/ai/edit', headers: { host: '127.0.0.1:4173' }, socket: { remoteAddress: '127.0.0.1' } });
+      const status = await new Promise<number>((resolve) => {
+        const res = { headersSent: false, writeHead: (code: number) => resolve(code), end: () => {} };
+        handle(req as unknown as IncomingMessage, res as unknown as ServerResponse);
+      });
+      return { status, generate: calls.find((call) => call.path.startsWith('/api/generate')) };
+    }
+
+    it('sends each mode to the selfie endpoint with its selfie_mode and the guest\'s note', async () => {
+      expect(await edit({ mode: 'background', backgroundName: 'Danau.jpg', note: 'pakai topi' })).toMatchObject({
+        status: 200,
+        generate: { path: '/api/generate/selfie', body: { background: 'Danau.jpg', selfie_mode: 'pindah_tempat', notes: 'pakai topi', output_format: '4r_landscape' } },
+      });
+      expect((await edit({ mode: 'both', backgroundName: 'Danau.jpg' })).generate?.body).toMatchObject({ selfie_mode: 'tempat_retouch', notes: '' });
+    });
+
+    it('retouches without a background', async () => {
+      expect(await edit({ mode: 'retouch', height: 1800, width: 1200 })).toMatchObject({ status: 200, generate: { body: { background: '', selfie_mode: 'retouch', output_format: '4r_portrait' } } });
+    });
+
+    it('refuses a template redraw and a move with no place photo', async () => {
+      expect(await edit({ mode: 'preset' })).toMatchObject({ status: 422, generate: undefined });
+      expect(await edit({ mode: 'background', background: 'pantai' })).toMatchObject({ status: 422, generate: undefined });
+    });
   });
 
   it('starts the CCTV stream with the camera address and detector preset', async () => {

@@ -187,11 +187,14 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
   const backgroundField = field('Latar Dusun Bambu', placeGrid(places, chosen, (picked) => {
     chosen = picked;
     custom.value = '';
+    changed();
   }));
   const modeField = field('Mau diapakan?', choiceGrid(MODES, mode, (value) => {
     mode = value;
     backgroundField.hidden = custom.hidden = value === 'retouch';
+    changed();
   }));
+  for (const input of [custom, note]) input.addEventListener('input', () => changed());
 
   const strip = document.createElement('div');
   strip.className = 'ai-strip';
@@ -217,6 +220,18 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
   run.type = 'button';
   run.className = 'btn btn-primary';
   run.textContent = 'Proses dengan AI';
+
+  /**
+   * A new mode, place or note after a result asks the AI again: Pakai hasil ini would otherwise keep
+   * a photo made with the earlier choice. The shots go back to the originals until then.
+   */
+  function changed(): void {
+    if (!edited) return;
+    edited = null;
+    showShots(shots);
+    run.textContent = 'Proses dengan AI';
+    status.textContent = 'Pilihan berubah. Ketuk Proses dengan AI untuk membuat hasil baru.';
+  }
 
   // The photo on one side and the choices on the other, so a booth screen shows it all at once.
   const view = document.createElement('div');
