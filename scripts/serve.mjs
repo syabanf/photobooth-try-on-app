@@ -48,6 +48,8 @@ const SECURITY = {
     "connect-src 'self' http: https: ws: wss:",
     "worker-src 'self' blob:",
     "font-src 'self' data:",
+    // Midtrans Snap's payment page draws the QRIS on the booth when MIDTRANS_QRIS=snap.
+    "frame-src 'self' https://app.midtrans.com https://app.sandbox.midtrans.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
