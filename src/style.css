@@ -9306,7 +9306,7 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 
 .ai-stage {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto 1fr auto;
   gap: calc(16 * var(--k));
   min-height: 0;
 }
@@ -9330,8 +9330,37 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   align-content: start;
   gap: calc(16 * var(--k));
   min-height: 0;
-  overflow-y: auto;
+  /* Pages, not scrolling: a touch screen guest pages with Sebelumnya / Berikutnya. */
+  overflow: hidden;
   padding: calc(4 * var(--k));
+}
+
+.ai-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(16 * var(--k));
+}
+
+.ai-pager[hidden] {
+  display: none;
+}
+
+.ai-page-btn {
+  min-width: calc(240 * var(--k));
+  height: calc(72 * var(--k));
+  font-size: calc(24 * var(--k));
+}
+
+.ai-page-btn svg {
+  width: calc(28 * var(--k));
+  height: calc(28 * var(--k));
+}
+
+.ai-page-count {
+  color: var(--body);
+  font-size: calc(22 * var(--k));
+  font-weight: 600;
 }
 
 .ai-stage--place .ai-grid {

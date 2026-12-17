@@ -74,8 +74,12 @@ export function mountAiPicker(): AiPicker {
     return (body[key] as T[]) ?? [];
   }
 
-  /** A grid that loads its items, with a reload button and a message when there are none. */
-  function grid(kind: 'faces' | 'place', fill: (host: HTMLElement, items: Item[]) => void): HTMLElement {
+  /**
+   * A grid that loads its items, with a reload button and a message when there are none. It shows
+   * one page at a time, as many tiles as fit the camera side, with large Sebelumnya / Berikutnya
+   * buttons: a touch screen guest never has to scroll.
+   */
+  function grid(kind: 'faces' | 'place', fill: (items: Item[]) => HTMLElement[]): HTMLElement {
     const stage = el('div', `ai-stage ai-stage--${kind}`);
     const head = el('div', 'ai-stage-head');
     const reload = el('button', 'btn btn-outline ai-reload');
@@ -83,14 +87,79 @@ export function mountAiPicker(): AiPicker {
     reload.append(icon('refresh'), el('span', '', 'Muat ulang'));
     head.append(el('strong', '', kind === 'faces' ? 'Wajah yang tertangkap kamera hari ini' : 'Latar Dusun Bambu'), reload);
     const host = el('div', 'ai-grid');
-    stage.append(head, host);
+    const pager = el('div', 'ai-pager');
+    const prev = el('button', 'btn btn-outline ai-page-btn');
+    prev.type = 'button';
+    prev.append(icon('back'), el('span', '', 'Sebelumnya'));
+    const nextPage = el('button', 'btn btn-outline ai-page-btn');
+    nextPage.type = 'button';
+    nextPage.append(el('span', '', 'Berikutnya'), icon('chevron'));
+    const where = el('span', 'ai-page-count');
+    pager.append(prev, where, nextPage);
+    pager.hidden = true;
+    stage.append(head, host, pager);
+
+    let tiles: HTMLElement[] = [];
+    let page = 0;
+    let perPage = 0;
+
+    /** How many tiles fit the grid's box: its columns times the rows a tile's height allows. */
+    const measure = (): number => {
+      const first = tiles[0];
+      if (!first || !host.clientHeight) return tiles.length;
+      const style = getComputedStyle(host);
+      const columns = style.gridTemplateColumns.split(' ').filter(Boolean).length || 1;
+      const gap = parseFloat(style.rowGap) || 0;
+      const inner = host.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0);
+      const rows = Math.max(1, Math.floor((inner + gap) / (first.offsetHeight + gap)));
+      return columns * rows;
+    };
+
+    const draw = () => {
+      const pages = Math.max(1, Math.ceil(tiles.length / perPage));
+      page = Math.min(page, pages - 1);
+      host.replaceChildren(...tiles.slice(page * perPage, (page + 1) * perPage));
+      pager.hidden = pages <= 1;
+      where.textContent = `Halaman ${page + 1} dari ${pages}`;
+      prev.disabled = page === 0;
+      nextPage.disabled = page >= pages - 1;
+    };
+
+    /** Lays the first tiles out to learn a tile's size, then fills the page with as many as fit. */
+    const layout = () => {
+      if (!tiles.length) return;
+      // Measure with the pager in place, so the last row never hides under it.
+      pager.hidden = false;
+      host.replaceChildren(...tiles.slice(0, Math.max(perPage, 1)));
+      const fits = measure();
+      perPage = fits >= tiles.length ? tiles.length : fits;
+      draw();
+    };
+
+    prev.addEventListener('click', () => {
+      page -= 1;
+      draw();
+    });
+    nextPage.addEventListener('click', () => {
+      page += 1;
+      draw();
+    });
+    new ResizeObserver(() => layout()).observe(host);
+
     const refresh = async () => {
       reload.disabled = true;
+      tiles = [];
+      page = 0;
+      pager.hidden = true;
       host.replaceChildren(el('p', 'ai-empty', 'Memuat…'));
       try {
         const items = kind === 'faces' ? await load<Item>('/api/facegen/faces', 'faces') : await load<Item>('/api/facegen/backgrounds', 'backgrounds');
         if (!items.length) host.replaceChildren(el('p', 'ai-empty', kind === 'faces' ? 'Belum ada wajah hari ini. Berdiri di depan kamera sebentar, lalu ketuk Muat ulang.' : 'Belum ada latar di server. Minta bantuan petugas.'));
-        else fill(host, items);
+        else {
+          tiles = fill(items);
+          perPage = 1;
+          layout();
+        }
       } catch (error) {
         host.replaceChildren(el('p', 'ai-empty', `${(error as Error).message} Ketuk Muat ulang, atau minta bantuan petugas.`));
       } finally {
@@ -134,12 +203,11 @@ export function mountAiPicker(): AiPicker {
       );
       ready(faces.length > 0);
     };
-    const stage = grid('faces', (host, items) => {
+    const stage = grid('faces', (items) => {
       // A face the server no longer lists cannot be generated.
       faces = faces.filter((id) => items.some((item) => item.id === id));
       drawSide();
-      host.replaceChildren(
-        ...items.map((item) =>
+      return items.map((item) =>
           tile(item, null, faces.includes(item.id), (button) => {
             const at = faces.indexOf(item.id);
             if (at >= 0) faces.splice(at, 1);
@@ -149,7 +217,6 @@ export function mountAiPicker(): AiPicker {
             button.setAttribute('aria-pressed', String(picked));
             drawSide();
           }),
-        ),
       );
     });
     drawSide();
@@ -162,18 +229,18 @@ export function mountAiPicker(): AiPicker {
       side.replaceChildren(el('p', 'ai-count', place ? placeLabel(place) : 'Belum ada latar dipilih'), el('p', 'booth-hint', `${faces.length} wajah akan digambar di latar ini. Prosesnya sekitar 1 menit.`));
       ready(place !== null);
     };
-    const stage = grid('place', (host, items) => {
+    const stage = grid('place', (items) => {
       if (place && !items.some((item) => item.id === place)) place = null;
       drawSide();
-      host.replaceChildren(
-        ...items.map((item) =>
-          tile(item, placeLabel(item.id), item.id === place, (button) => {
-            place = item.id;
-            for (const other of host.querySelectorAll('.ai-tile')) other.classList.toggle('is-picked', other === button);
-            drawSide();
-          }),
-        ),
+      // Every page's tiles, so picking one clears the mark on a tile of another page too.
+      const tiles: HTMLButtonElement[] = items.map((item) =>
+        tile(item, placeLabel(item.id), item.id === place, (button) => {
+          place = item.id;
+          for (const other of tiles) other.classList.toggle('is-picked', other === button);
+          drawSide();
+        }),
       );
+      return tiles;
     });
     drawSide();
     return { stage, side };
