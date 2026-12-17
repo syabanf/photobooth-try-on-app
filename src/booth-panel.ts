@@ -230,11 +230,22 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       showStage(ai.stage);
       $<HTMLElement>('#boothAi').replaceChildren(ai.side);
     }
-    if (target === 'frame') retake.hidden = service === 'ai' || retakes >= MAX_RETAKES;
+    if (target === 'frame') labelRetake();
     // The live preview redraws on its own beat; the frame screen draws the run's shots once.
     if (target === 'frame') handlers.onSettingsChange();
     describeRun();
     armIdle();
+  }
+
+  /**
+   * Ulangi foto says how many retakes are left. Once they are spent it stays on screen, switched
+   * off, so the guest sees why instead of a button that vanished. Photobooth AI has no retake.
+   */
+  function labelRetake(): void {
+    const left = MAX_RETAKES - retakes;
+    retake.hidden = service === 'ai';
+    retake.disabled = left <= 0;
+    retake.replaceChildren(icon('repeat'), left > 0 ? `Ulangi foto (sisa ${left})` : 'Jatah ulang habis');
   }
 
   function labelNext(): void {
