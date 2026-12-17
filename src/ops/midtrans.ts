@@ -49,11 +49,14 @@ export class MidtransGateway implements PaymentGateway {
       body: JSON.stringify({ reference, amount, expiresInMs }),
     }).catch(() => null);
     if (!reply) throw new Error('Komputer booth tidak menjawab. Periksa jaringan lalu coba lagi.');
-    const answer = (await reply.json().catch(() => ({}))) as { qrString?: string; testUrl?: string | null; error?: string };
-    if (!reply.ok || !answer.qrString) throw new Error(answer.error ?? 'Midtrans tidak membuat QR. Coba lagi.');
+    const answer = (await reply.json().catch(() => ({}))) as { qrString?: string; checkoutUrl?: string; testUrl?: string | null; error?: string };
+    // With MIDTRANS_QRIS=snap the booth server sends Midtrans's payment page instead of a QR; it
+    // travels as the payment's qrString, and payCode() shows it as that page.
+    const code = answer.qrString || answer.checkoutUrl;
+    if (!reply.ok || !code) throw new Error(answer.error ?? 'Midtrans tidak membuat QR. Coba lagi.');
     this.waiting.add(reference);
     if (answer.testUrl) this.testUrls.set(reference, answer.testUrl);
-    return { reference, amount, qrString: answer.qrString };
+    return { reference, amount, qrString: code };
   }
 
   onPaid(listener: PaidListener): () => void {

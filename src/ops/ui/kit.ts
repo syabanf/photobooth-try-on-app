@@ -254,6 +254,25 @@ export function notice(message: string, kind: 'info' | 'ok' | 'warn' | 'error' =
 }
 
 /** A QR code as a crisp canvas. */
+/** Midtrans Snap's payment page, which a payment carries in place of a QR when the booth uses Snap. */
+export function isCheckoutPage(code: string): boolean {
+  return /^https:\/\/app\.(sandbox\.)?midtrans\.com\/snap\//.test(code);
+}
+
+/**
+ * What the guest scans to pay: the QRIS code, or Midtrans's own Snap page, which draws the QR
+ * itself (accounts where QRIS runs through Snap's other_qris channel).
+ */
+export function payCode(code: string, size = 220): HTMLElement {
+  if (!isCheckoutPage(code)) return qrCanvas(code, size);
+  const frame = el('iframe', 'pay-checkout');
+  frame.src = code;
+  frame.title = 'Pembayaran QRIS Midtrans';
+  frame.setAttribute('allow', 'clipboard-write');
+  frame.style.setProperty('--pay-size', `${size}px`);
+  return frame;
+}
+
 export function qrCanvas(text: string, size = 220): HTMLCanvasElement {
   const qr = qrcode(0, 'M');
   qr.addData(text);

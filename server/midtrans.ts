@@ -25,6 +25,10 @@ const REFERENCE = /^[A-Za-z0-9_-]{1,40}$/;
 const SIGNATURE_KEY = /^[A-Za-z0-9_-]{16,200}$/;
 const PAID = new Set(['settlement', 'capture']);
 const OVER = new Set(['expire', 'cancel', 'deny', 'failure']);
+/** The Snap channel for QRIS from any acquirer, on accounts where Core API QRIS is not active. */
+const SNAP_QRIS = 'other_qris';
+/** MIDTRANS_QRIS=snap makes each QR through Snap instead of the Core API. */
+const snapChannel = () => process.env.MIDTRANS_QRIS === 'snap';
 /** A payment made in the QR's last seconds still counts. */
 const GRACE_MS = 120_000;
 /** How long a payment Midtrans announced waits for the booth that made the QR to ask about it. */
@@ -135,10 +139,11 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
   const reported = new Map<string, number>();
   const log: MidtransNotice[] = [];
 
-  async function call(path: string, init: RequestInit = {}): Promise<{ status: number; body: Record<string, unknown> }> {
+  async function call(path: string, init: RequestInit = {}, api: 'core' | 'snap' = 'core'): Promise<{ status: number; body: Record<string, unknown> }> {
     const key = serverKey();
     if (!key) throw new Error('Server key Midtrans belum dipasang di Pembayaran, tab Gateway QRIS.');
-    const base = modeOf(key) === 'production' ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com';
+    const production = modeOf(key) === 'production';
+    const base = api === 'snap' ? (production ? 'https://app.midtrans.com' : 'https://app.sandbox.midtrans.com') : production ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com';
     const reply = await fetcher(base + path, {
       ...init,
       headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Basic ${Buffer.from(`${key}:`).toString('base64')}` },
@@ -188,11 +193,22 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
       return { ok: false, message: `Midtrans menjawab ${status}. Coba lagi sebentar.` };
     },
 
-    async charge(reference: string, amount: number, expiresInMs: number): Promise<{ qrString: string; testUrl: string | null }> {
+    async charge(reference: string, amount: number, expiresInMs: number): Promise<QrisAnswer> {
       if (!REFERENCE.test(reference)) throw new Error('Referensi pembayaran tidak dikenal.');
       if (!Number.isSafeInteger(amount) || amount < 1 || amount > 10_000_000) throw new Error('Nominal QRIS harus Rp1 sampai Rp10.000.000.');
       const minutes = Math.min(120, Math.max(1, Math.round(expiresInMs / 60_000)));
       const orderId = orderOf(reference);
+      if (snapChannel()) {
+        // Accounts with only "other_qris" active take QRIS through Snap: the booth shows Midtrans's own
+        // payment page, which draws the QR. Get Status answers 404 until the guest opens it, then pending, then settlement.
+        const { status, body } = await call('/snap/v1/transactions', {
+          method: 'POST',
+          body: JSON.stringify({ transaction_details: { order_id: orderId, gross_amount: amount }, enabled_payments: [SNAP_QRIS], expiry: { duration: minutes, unit: 'minute' } }),
+        }, 'snap');
+        if (typeof body.redirect_url !== 'string' || !body.redirect_url.startsWith('https://')) throw new Error(`Midtrans tidak membuat halaman QRIS: ${refusal(status, body)}.`);
+        charges.set(reference, { orderId, until: Date.now() + minutes * 60_000 + GRACE_MS });
+        return { qrString: '', checkoutUrl: body.redirect_url, testUrl: null };
+      }
       const { status, body } = await call('/v2/charge', {
         method: 'POST',
         body: JSON.stringify({ payment_type: 'qris', transaction_details: { order_id: orderId, gross_amount: amount }, qris: { acquirer: 'gopay' }, custom_expiry: { expiry_duration: minutes, unit: 'minute' } }),
@@ -308,12 +324,19 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
 
 export type Midtrans = ReturnType<typeof createMidtrans>;
 
+/** A QR the booth draws (Core API), or Midtrans's Snap page that draws it (MIDTRANS_QRIS=snap). */
+export interface QrisAnswer {
+  qrString: string;
+  checkoutUrl?: string;
+  testUrl: string | null;
+}
+
 /** What the booth server needs from Midtrans: this computer's own keys, or the cloud payment service. */
 export interface PaymentGateway {
   view(): MidtransView | Promise<MidtransView>;
   save(change: { serverKey?: string | null; signatureKey?: string | null }, by: string): Promise<MidtransView>;
   test(): Promise<{ ok: boolean; message: string }>;
-  charge(reference: string, amount: number, expiresInMs: number): Promise<{ qrString: string; testUrl: string | null }>;
+  charge(reference: string, amount: number, expiresInMs: number): Promise<QrisAnswer>;
   paid(references: string[]): Promise<string[]>;
   notify(body: Record<string, unknown>): Promise<{ trusted: boolean; status: string }>;
   transaction(reference: string): Promise<MidtransTransaction>;

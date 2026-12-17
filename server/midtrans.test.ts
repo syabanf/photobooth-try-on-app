@@ -1,8 +1,14 @@
 import { mkdtempSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createMidtrans, modeOf, refusal, signatureOf, validServerKey } from './midtrans';
+
+// vite.config.ts loads the booth's .env, which may switch this computer to production or Snap.
+const ENV = ['MIDTRANS_ENV', 'MIDTRANS_QRIS'] as const;
+const before = Object.fromEntries(ENV.map((name) => [name, process.env[name]]));
+beforeEach(() => ENV.forEach((name) => delete process.env[name]));
+afterEach(() => ENV.forEach((name) => (before[name] === undefined ? delete process.env[name] : (process.env[name] = before[name]))));
 
 const SANDBOX_KEY = 'SB-Mid-server-abcdefghijklmnop';
 // vite.config loads .env, whose key would stand in for a removed one.
@@ -71,6 +77,21 @@ describe('QRIS through Midtrans', () => {
     expect(asked[0].url).toBe('https://api.sandbox.midtrans.com/v2/charge');
     expect(asked[0].auth).toBe(`Basic ${Buffer.from(`${SANDBOX_KEY}:`).toString('base64')}`);
     expect(asked[0].body).toMatchObject({ payment_type: 'qris', transaction_details: { order_id: 'vto-pay1', gross_amount: 35000 }, custom_expiry: { expiry_duration: 15, unit: 'minute' } });
+  });
+
+  it('makes a Snap page with only other_qris when MIDTRANS_QRIS=snap', async () => {
+    process.env.MIDTRANS_QRIS = 'snap';
+    try {
+      const { midtrans, asked } = await withKey({
+        '/snap/v1/transactions': { body: { token: 't1', redirect_url: 'https://app.sandbox.midtrans.com/snap/v4/redirection/t1' } },
+      });
+      const charge = await midtrans.charge('pay1', 45000, 10 * 60_000);
+      expect(charge).toEqual({ qrString: '', checkoutUrl: 'https://app.sandbox.midtrans.com/snap/v4/redirection/t1', testUrl: null });
+      expect(asked[0].url).toBe('https://app.sandbox.midtrans.com/snap/v1/transactions');
+      expect(asked[0].body).toMatchObject({ transaction_details: { order_id: 'vto-pay1', gross_amount: 45000 }, enabled_payments: ['other_qris'], expiry: { duration: 10, unit: 'minute' } });
+    } finally {
+      delete process.env.MIDTRANS_QRIS;
+    }
   });
 
   it('refuses odd amounts and references before calling Midtrans', async () => {

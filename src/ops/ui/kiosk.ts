@@ -16,7 +16,7 @@ import type { FaceRecord, Preset, Ticket } from '../model';
 import type { Ops } from '../ops';
 import { methodAllowed } from '../payments';
 import { renderPreset, type Placed } from '../presets';
-import { el, money, qrCanvas } from './kit';
+import { el, money, payCode, qrCanvas } from './kit';
 import { dueForReload } from './display-guard';
 import { qrClock, qrExact } from './pages/pos';
 import { faceBitmaps, fillTemplates, finishWithAi, type Render } from './preset-render';
@@ -648,7 +648,7 @@ export function renderKiosk(ops: Ops, root: HTMLElement, head: HTMLElement, came
     if (problem) right.append(problem);
     if (qr) {
       const frame = el('div', 'kiosk-qris-frame');
-      frame.append(qrCanvas(qr, 300));
+      frame.append(payCode(qr, 300));
       right.append(frame, el('p', 'kiosk-desc', 'Pindai QRIS dengan m-banking atau e-wallet.'));
       const payment = ops.order(orderId!).payments.find((entry) => entry.reference === reference);
       if (payment) {

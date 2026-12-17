@@ -11,7 +11,7 @@ import type { FaceRecord, Ticket, Voucher } from '../model';
 import type { Ops } from '../ops';
 import { methodAllowed } from '../payments';
 import { PRESET_SIZE, suggestPreset } from '../presets';
-import { act, actionButton, badge, el, money, notice, qrCanvas } from './kit';
+import { act, actionButton, badge, el, money, notice, payCode } from './kit';
 import { nameButton } from './face-tag';
 import { qrClock, qrExact } from './pages/pos';
 import { waitScreen } from '../../dialogs';
@@ -297,7 +297,7 @@ export function mountPresetPanel(ops: Ops, hooks: PresetHooks) {
 
     const qrArea = el('div', 'pay-qris');
     if (qr) {
-      qrArea.append(qrCanvas(qr, 260), el('p', 'card-desc', `Scan dengan aplikasi bank atau e-wallet apa saja · ${ops.gateway.label}`));
+      qrArea.append(payCode(qr, 260), el('p', 'card-desc', `Scan dengan aplikasi bank atau e-wallet apa saja · ${ops.gateway.label}`));
       const payment = ops.order(orderId!).payments.find((entry) => entry.reference === reference);
       if (payment) {
         qrArea.append(

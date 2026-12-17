@@ -14,7 +14,7 @@ import type { CartLine, Ops } from '../../ops';
 import { PAPER } from '../../printing';
 import { shiftSlip, type ShiftSlip } from '../../shift';
 import type { PageContext } from '../router';
-import { act, actionButton, badge, dateTime, el, money, notice, page, parseAmount, pills, qrCanvas } from '../kit';
+import { act, actionButton, badge, dateTime, el, money, notice, page, parseAmount, pills, payCode } from '../kit';
 import { displayChannel } from '../display-route';
 
 type Tab = 'sessions' | 'prints' | 'merch' | 'reprint';
@@ -387,7 +387,7 @@ function paymentDialog(context: PageContext, orderId: string): void {
           area.replaceChildren(el('p', 'field-error', status === 'expired' ? 'QR ini sudah kedaluwarsa.' : 'QR ini dibatalkan.'), again);
         };
         area.replaceChildren(
-          qrCanvas(payment.qrString ?? '', 240),
+          payCode(payment.qrString ?? '', 240),
           ...[qrExact(ops, payment, { showAmount: false })].filter((node) => node !== null),
           el('p', 'card-desc', `Pindai dengan aplikasi bank atau e-wallet apa saja. ${payment.gateway} · ${payment.reference}`),
           qrClock(ops, orderId, payment.id, ended),

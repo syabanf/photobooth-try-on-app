@@ -17,7 +17,7 @@ import { aheadOf, queueFor } from '../queue';
 import { mountLockControl } from './display-lock';
 import { displayChannel, type DisplayRoute } from './display-route';
 import { renderKiosk } from './kiosk';
-import { el, money, qrCanvas } from './kit';
+import { el, money, payCode } from './kit';
 
 /** Applies the workspace's brand colours to a standalone screen. */
 async function brand(ops: Ops, root: HTMLElement): Promise<HTMLElement> {
@@ -89,7 +89,7 @@ function customerScreen(ops: Ops, content: HTMLElement): void {
       }
       content.append(list, el('p', 'display-total', money(message.total as number)));
     } else if (message.type === 'qris') {
-      content.append(el('p', 'display-label', 'Scan untuk bayar'), qrCanvas(message.qr as string, 420), el('p', 'display-total', money(message.amount as number)));
+      content.append(el('p', 'display-label', 'Scan untuk bayar'), payCode(message.qr as string, 420), el('p', 'display-total', money(message.amount as number)));
     } else if (message.type === 'paid') {
       const tickets = message.tickets as string[];
       content.append(el('p', 'display-label', 'Terima kasih'), el('p', 'display-total', money(message.total as number)));

@@ -12,7 +12,7 @@ import { toCsv } from '../../reports';
 import { lockQrisAmount, qrisPayload, readQris } from '../../encoders';
 import type { PageContext } from '../router';
 import { loadQrisDesk, qrisHistoryTab, renewQrisToken } from './qris-history';
-import { act, actionButton, badge, dateTime, downloadText, el, money, notice, page, pills, qrCanvas, section, statRow, table, type BadgeKind } from '../kit';
+import { act, actionButton, badge, dateTime, downloadText, el, money, notice, page, pills, payCode, qrCanvas, section, statRow, table, type BadgeKind } from '../kit';
 
 type Tab = 'list' | 'methods' | 'gateway' | 'qris' | 'terminals';
 const STATUSES: PaymentStatus[] = ['pending', 'paid', 'expired', 'failed', 'cancelled'];
@@ -158,7 +158,7 @@ function paymentDialog(ops: Ops, { payment, order }: PaymentRow, nav: PageContex
   if (payment.tendered) rows.splice(4, 0, ['Uang diterima', `${money(payment.tendered)} · kembalian ${money(payment.tendered - payment.amount)}`]);
   for (const [label, value] of rows) facts.append(el('dt', '', label), el('dd', '', value));
   const body: Node[] = [facts];
-  if (payment.status === 'pending' && payment.qrString) body.unshift(qrCanvas(payment.qrString, 200));
+  if (payment.status === 'pending' && payment.qrString) body.unshift(payCode(payment.qrString, 200));
 
   const footer: Node[] = [];
   if (payment.status === 'pending') {

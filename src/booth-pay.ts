@@ -12,7 +12,7 @@ import { Ops, type CartLine } from './ops/ops';
 import { methodAllowed } from './ops/payments';
 import { openServerRecords } from './ops/server-store';
 import { OpsStore } from './ops/store';
-import { el, money, qrCanvas } from './ops/ui/kit';
+import { el, isCheckoutPage, money, payCode } from './ops/ui/kit';
 import { qrClock, qrExact } from './ops/ui/pages/pos';
 import { iconLine, SOFTCOPY_QR, type BoothService, type Paywall } from './booth-panel';
 import { icon } from './icons';
@@ -52,8 +52,8 @@ export function blockedPaywall(message: string): Paywall {
 
 /** The QRIS code where the camera was, with what to do under it. */
 function stageQr(code: string): HTMLElement {
-  const box = el('div', 'booth-stage-qr');
-  box.append(qrCanvas(code, 520), el('strong', '', 'Scan QRIS untuk membayar'), el('span', '', 'Selesaikan pembayaran di aplikasi m-banking atau e-wallet kamu.'));
+  const box = el('div', isCheckoutPage(code) ? 'booth-stage-qr booth-stage-checkout' : 'booth-stage-qr');
+  box.append(payCode(code, 520), el('strong', '', 'Scan QRIS untuk membayar'), el('span', '', 'Selesaikan pembayaran di aplikasi m-banking atau e-wallet kamu.'));
   return box;
 }
 

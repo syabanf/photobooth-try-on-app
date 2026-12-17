@@ -17,7 +17,7 @@ import { methodAllowed, payable } from '../payments';
 import { availableFrames } from '../vouchers';
 import { qrClock, qrExact } from './pages/pos';
 import { publishGallery } from '../delivery';
-import { act, actionButton, badge, el, money, notice, pills, qrCanvas } from './kit';
+import { act, actionButton, badge, el, money, notice, pills, payCode, qrCanvas } from './kit';
 
 export interface SessionHooks {
   /** The frame on screen, mirrored as shown, with the try-on overlay. */
@@ -191,7 +191,7 @@ export function mountSessionPanel(ops: Ops, hooks: SessionHooks) {
 
     const qrArea = el('div', 'pay-qris');
     if (flow.qr) {
-      qrArea.append(qrCanvas(flow.qr, 260), el('p', 'card-desc', `Scan dengan aplikasi bank atau e-wallet apa saja · ${ops.gateway.label}`));
+      qrArea.append(payCode(flow.qr, 260), el('p', 'card-desc', `Scan dengan aplikasi bank atau e-wallet apa saja · ${ops.gateway.label}`));
       const payment = ops.order(flow.orderId!).payments.find((entry) => entry.reference === flow.reference);
       if (payment) {
         qrArea.append(
@@ -568,7 +568,7 @@ export function mountSessionPanel(ops: Ops, hooks: SessionHooks) {
     const order = await ops.attempt(() => ops.createOrder({ lines: [{ kind: 'print', refId: printSize(), label: `Cetakan tambahan ${printSize()}`, unitPrice: printPrice(), qty, size: printSize() }], presetId: null, voucherCode: '', channel: 'booth', branchId: ops.branchOf(id) ?? '', boothId: id }));
     const payment = await ops.chargeQris(order.id);
     const area = el('div', 'pay-qris');
-    area.append(qrCanvas(payment.qrString ?? '', 240), el('p', 'pay-due', money(payable(payment))), ...[qrExact(ops, payment, { showAmount: false })].filter((node) => node !== null));
+    area.append(payCode(payment.qrString ?? '', 240), el('p', 'pay-due', money(payable(payment))), ...[qrExact(ops, payment, { showAmount: false })].filter((node) => node !== null));
     if (ops.gateway.simulated) {
       const simulate = actionButton('Simulasi bayar', 'btn btn-outline btn-sm');
       simulate.addEventListener('click', () => ops.gateway.simulatePaid!(payment.reference));

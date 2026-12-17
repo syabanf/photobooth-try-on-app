@@ -9299,6 +9299,38 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
   font-size: calc(20 * var(--k));
 }
 
+/* Midtrans Snap's own payment page, which draws the QRIS (MIDTRANS_QRIS=snap). */
+.pay-checkout {
+  display: block;
+  width: min(100%, max(var(--pay-size, 360px), 360px));
+  height: max(calc(var(--pay-size, 360px) * 1.4), 560px);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: #fff;
+}
+
+/* On the booth the page takes the camera side, and its own words replace the hint lines. */
+.booth-stage:has(.booth-stage-checkout) {
+  place-items: stretch;
+}
+
+.booth-stage-checkout {
+  width: 100%;
+  height: 100%;
+  align-content: stretch;
+}
+
+.booth-stage-checkout .pay-checkout {
+  width: min(100%, calc(560 * var(--k)));
+  height: 100%;
+  min-height: calc(560 * var(--k));
+}
+
+.booth-stage-checkout strong,
+.booth-stage-checkout span {
+  display: none;
+}
+
 /* Photobooth AI: the face and place pickers fill the camera side, large enough to find a face. */
 .booth-stage:has(.ai-stage) {
   place-items: stretch;
