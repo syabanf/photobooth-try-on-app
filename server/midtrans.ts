@@ -31,6 +31,8 @@ const SNAP_QRIS = 'other_qris';
 const snapChannel = () => process.env.MIDTRANS_QRIS === 'snap';
 /** A payment made in the QR's last seconds still counts. */
 const GRACE_MS = 120_000;
+/** How long a QR made before a restart is still asked about: the longest QR (120 minutes) and the grace. */
+const RECOVER_MS = 120 * 60_000 + GRACE_MS;
 /** How long a payment Midtrans announced waits for the booth that made the QR to ask about it. */
 const SETTLED_MS = 24 * 60 * 60_000;
 const LOG_SIZE = 30;
@@ -238,8 +240,11 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
           report(reference);
           continue;
         }
-        const charge = charges.get(reference);
-        if (!charge) continue;
+        // A QR this server does not know was made before it restarted: the guest may have paid it
+        // since, so ask Midtrans about it too rather than leave the booth waiting forever.
+        const known = charges.get(reference);
+        if (!known && (reported.has(reference) || !REFERENCE.test(reference))) continue;
+        const charge = known ?? { orderId: orderOf(reference), until: now + RECOVER_MS };
         // Taken out while Get Status runs, so a second request for the same QR cannot report it too.
         charges.delete(reference);
         if (charge.until < now) continue;

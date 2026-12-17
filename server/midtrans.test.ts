@@ -101,15 +101,26 @@ describe('QRIS through Midtrans', () => {
     expect(asked).toHaveLength(0);
   });
 
-  it('reports a settled QR once and never asks about a charge it did not make', async () => {
+  it('reports a settled QR once and stops asking about it', async () => {
     const { midtrans, asked } = await withKey({
       '/v2/charge': { body: { qr_string: 'QR' } },
       '/v2/vto-pay1/status': { body: { transaction_status: 'settlement' } },
     });
     await midtrans.charge('pay1', 1000, 60_000);
-    expect(await midtrans.paid(['pay1', 'stranger'])).toEqual(['pay1']);
+    expect(await midtrans.paid(['pay1'])).toEqual(['pay1']);
     expect(await midtrans.paid(['pay1'])).toEqual([]);
     expect(asked.filter((entry) => entry.url.includes('/status'))).toHaveLength(1);
+  });
+
+  it('still finds a QR paid after the booth server restarted', async () => {
+    // A fresh server knows no charges, as after a restart while a guest was paying.
+    const { midtrans, asked } = await withKey({
+      '/v2/vto-pay1/status': { body: { transaction_status: 'pending' } },
+      '/v2/vto-pay2/status': { body: { transaction_status: 'settlement' } },
+    });
+    expect(await midtrans.paid(['pay1', 'pay2', '../x'])).toEqual(['pay2']);
+    expect(asked.map((entry) => entry.url)).toEqual(['https://api.sandbox.midtrans.com/v2/vto-pay1/status', 'https://api.sandbox.midtrans.com/v2/vto-pay2/status']);
+    expect(await midtrans.paid(['pay2'])).toEqual([]);
   });
 
   it('reports a QR once when two polls ask about it at the same time', async () => {
