@@ -13,7 +13,7 @@ import { NO_HAND, getGestureRecognizer, readHand } from './tracking/gesture';
 import { HandCursor } from './hand-cursor';
 import { nextTimestamp } from './tracking/vision';
 import { CAMERA_VIEWS, isOpsView, mountUi, readStored, writeStored, type StatusKind, type View } from './ui';
-import { mountBoothPanel, screenTitle, type Receipt } from './booth-panel';
+import { mountBoothPanel, screenTitle, SOFTCOPY_QR, type Receipt } from './booth-panel';
 import { mountBoothHelp } from './booth-help';
 import { HELP_CATEGORIES } from './ops/help';
 import { blockedPaywall, GUEST_PRINT, openGuestSales, qrisPaywall } from './booth-pay';
@@ -516,7 +516,7 @@ async function finishRun(): Promise<void> {
     await saveShot(blob, kind, devicePoint(), run.settings.layout, null, { background: run.background, aiPlace: run.ai?.place });
     booth.setPrint(receipt?.print ? 'printing' : 'hidden');
     booth.setResult(blob);
-    void offerDownload(blob, kind, run.ai?.place);
+    if (SOFTCOPY_QR) void offerDownload(blob, kind, run.ai?.place);
     void gallery.refresh();
     if (receipt?.print) {
       paidPrint = { receipt, layout: run.settings.layout };

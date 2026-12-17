@@ -354,6 +354,37 @@ describe('printing on the booth computer', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('prints on a printer stored as offline once the booth computer reports it ready again', async () => {
+    const { ops } = setup();
+    ops.edit('devices.manage', 'printer.save', 'add', (draft) => void draft.printers.push({ ...dnp, status: 'offline', error: 'Printer tidak tersambung' }));
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      calls.push(url);
+      const body = url.startsWith('/api/printers/jobs') ? { job: 'DNP_DS_RX1-2', queue: 'DNP_DS_RX1' } : { system: 'cups', printers: [{ queue: 'DNP_DS_RX1', model: 'DNP DS-RX1', serial: 'CB2D67233046', state: 'idle', problem: '', paperLeft: 400 }] };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    try {
+      await ops.print('k1', new Blob(['x'], { type: 'image/png' }), '4R', 1);
+      expect(calls.map((url) => url.split('?')[0])).toEqual(['/api/printers', '/api/printers/jobs']);
+      expect(ops.state.printers[0]).toMatchObject({ status: 'ok', error: '', paperLeft: 399 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('names what the booth computer reports now when it refuses a stale printer', async () => {
+    const { ops } = setup();
+    ops.edit('devices.manage', 'printer.save', 'add', (draft) => void draft.printers.push({ ...dnp, status: 'error', error: 'Printer tidak tersambung' }));
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ system: 'cups', printers: [{ queue: 'DNP_DS_RX1', model: 'DNP DS-RX1', serial: 'CB2D67233046', state: 'stopped', problem: 'media-empty', paperLeft: 0 }] }), { status: 200 }));
+    try {
+      await expect(ops.print('k1', new Blob(['x']), '4R', 1)).rejects.toThrow('DNP DS-RX1HS: media-empty (dicek barusan)');
+      vi.stubGlobal('fetch', async () => new Response('{}', { status: 502 }));
+      await expect(ops.print('k1', new Blob(['x']), '4R', 1)).rejects.toThrow('Server booth tidak bisa membaca printer: Server booth menjawab 502');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('managing payments', () => {

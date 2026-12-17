@@ -23,6 +23,7 @@ import type {
   OrderLine,
   OpsState,
   PaperSize,
+  Printer,
   Payment,
   PaymentMethod,
   PaymentSettings,
@@ -1083,8 +1084,12 @@ export class Ops {
    * next job goes elsewhere and Devices shows why. `cut` asks for two strips cut from one sheet.
    */
   async print(boothId: string, image: Blob, size: PaperSize, copies: number, sessionId: string | null = null, cut = false): Promise<string> {
-    const printer = pickPrinter(this.state.printers, boothId, size);
-    if (!printer) throw new Error(noPrinterReason(this.state.printers, boothId, size));
+    let printer = pickPrinter(this.state.printers, boothId, size);
+    if (!printer) {
+      const live = await this.printerOnBooth(boothId, size);
+      printer = live.printer;
+      if (!printer) throw new Error(live.reason || noPrinterReason(this.state.printers, boothId, size));
+    }
     if (printer.serial || printer.queue) {
       try {
         await printOnBooth(printer, image, { size, copies, cut });
@@ -1103,12 +1108,34 @@ export class Ops {
     }
     this.commit('print', `${printer.name} mencetak ${copies}× ${size} untuk ${this.boothName(boothId)}.`, (draft) => {
       const target = draft.printers.find((entry) => entry.id === printer.id)!;
-      Object.assign(target, afterPrint(target, copies, this.dateAt(boothId)));
+      // A job that went through proves the printer works, whatever an earlier check stored.
+      Object.assign(target, afterPrint(target, copies, this.dateAt(boothId)), { status: 'ok', error: '' });
       const session = draft.sessions.find((entry) => entry.id === sessionId);
       if (session) session.prints += copies;
     }, { branchId: this.branchOf(boothId) });
     this.checkAlerts();
     return printer.name;
+  }
+
+  /**
+   * The printer the records call offline or in error but the booth computer reports ready. Its status
+   * is stored only when staff open Perangkat, so a printer plugged back in stays "error" there until then.
+   */
+  async printerOnBooth(boothId: string, size: PaperSize): Promise<{ printer: Printer | null; reason: string }> {
+    const candidates = this.state.printers.filter((printer) => printer.boothIds.includes(boothId) && printer.sizes.includes(size) && printer.paperLeft > 0 && (printer.serial || printer.queue));
+    if (candidates.length === 0) return { printer: null, reason: '' };
+    let detected: Awaited<ReturnType<typeof boothPrinters>>;
+    try {
+      detected = await boothPrinters();
+    } catch (error) {
+      return { printer: null, reason: `Server booth tidak bisa membaca printer: ${(error as Error).message.replace(/\.$/, '')}` };
+    }
+    // What the booth computer says now, which names the real cause when the stored status is stale.
+    const now = candidates.map((printer) => ({ printer, os: findPrinter(detected.printers, printer) }));
+    const ready = now.filter(({ os }) => os && os.state !== 'stopped').sort((a, b) => b.printer.paperLeft - a.printer.paperLeft)[0];
+    if (ready) return { printer: ready.printer, reason: '' };
+    const { printer, os } = now[0];
+    return { printer: null, reason: `${printer.name}: ${os ? os.problem || 'berhenti' : 'tidak terpasang di komputer booth'} (dicek barusan)` };
   }
 
   /**

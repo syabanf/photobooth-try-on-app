@@ -6,7 +6,7 @@
 import type { AccountBackend } from './account/backend';
 import { setRoleOverrides } from './ops/access';
 import { amountDue } from './ops/cart';
-import type { PaperSize } from './ops/model';
+import type { PaperSize, Printer } from './ops/model';
 import { pickPrinter } from './ops/printing';
 import { Ops, type CartLine } from './ops/ops';
 import { methodAllowed } from './ops/payments';
@@ -14,7 +14,7 @@ import { openServerRecords } from './ops/server-store';
 import { OpsStore } from './ops/store';
 import { el, money, qrCanvas } from './ops/ui/kit';
 import { qrClock, qrExact } from './ops/ui/pages/pos';
-import { iconLine, type BoothService, type Paywall } from './booth-panel';
+import { iconLine, SOFTCOPY_QR, type BoothService, type Paywall } from './booth-panel';
 import { icon } from './icons';
 import { APP_VERSION } from './version';
 
@@ -65,7 +65,10 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
    * A print is on offer while a printer here takes the size, has paper, and hangs on the booth
    * computer: guests never see the browser's print dialog.
    */
-  const printer = () => pickPrinter(ops.state.printers, boothId, GUEST_PRINT);
+  const printer = () => pickPrinter(ops.state.printers, boothId, GUEST_PRINT) ?? live;
+  /** A printer the records call not ready but the booth computer reports ready. */
+  let live: Printer | null = null;
+  let asked = 0;
   const canPrint = () => !!(printer()?.serial || printer()?.queue);
   /** Why Cetak is shut, in words staff can act on. */
   const printBlocked = () => (printer() ? 'Printer belum tersambung ke komputer booth' : 'Printer sedang tidak siap');
@@ -131,7 +134,7 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
       function product(total: number): HTMLElement {
         const card = el('div', 'booth-choice-option');
         card.setAttribute('aria-current', 'true');
-        card.append(iconLine('printer', `Cetak ${GUEST_PRINT} + digital`, 'strong'), el('span', 'booth-choice-detail', `1 foto ${GUEST_PRINT} dari printer, plus QR unduh`), el('span', 'booth-choice-price', total === 0 ? 'Gratis' : money(total)));
+        card.append(iconLine('printer', SOFTCOPY_QR ? `Cetak ${GUEST_PRINT} + digital` : `Cetak ${GUEST_PRINT}`, 'strong'), el('span', 'booth-choice-detail', `1 foto ${GUEST_PRINT} dari printer${SOFTCOPY_QR ? ', plus QR unduh' : ''}`), el('span', 'booth-choice-price', total === 0 ? 'Gratis' : money(total)));
         const row = el('div', 'booth-choice');
         row.append(card);
         return row;
@@ -175,6 +178,14 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
         if (note) parts.push(el('p', 'callout', note));
         if (!canPrint() && !orderId) {
           parts.push(el('p', 'callout', `${printBlocked()}. Minta bantuan petugas.`));
+          // The stored status changes only when staff open Perangkat, so ask the booth computer too.
+          if (Date.now() - asked > 5_000) {
+            asked = Date.now();
+            void ops.printerOnBooth(boothId, GUEST_PRINT).then((found) => {
+              live = found.printer;
+              if (live) draw();
+            });
+          }
         } else if (due === 0) {
           // No price set: the guest still passes through Ringkasan.
           parts.push(iconLine('sparkles', 'Gratis · harga belum diatur', 'strong'));

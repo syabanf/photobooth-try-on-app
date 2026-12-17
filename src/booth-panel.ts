@@ -120,6 +120,9 @@ interface Screen {
   back?: BoothStep;
 }
 
+/** The download QR and Bagikan at the end. Off for now: guests take the printed photo only. */
+export const SOFTCOPY_QR = false;
+
 const SCREENS: Record<BoothStep, Screen> = {
   welcome: { icon: 'aperture', title: 'Pilih jenis photobooth', hint: 'Ketuk salah satu untuk mulai.' },
   summary: { icon: 'receipt', title: 'Ringkasan', hint: 'Cek pesananmu, lalu bayar.', back: 'welcome' },
@@ -128,8 +131,8 @@ const SCREENS: Record<BoothStep, Screen> = {
   ready: { icon: 'camera', title: 'Siap foto!', hint: 'Tekan tombol di bawah untuk mulai foto.', next: 'Mulai Foto', back: 'layout' },
   faces: { icon: 'users', title: 'Pilih wajahmu', hint: 'Ketuk wajahmu dan temanmu, paling banyak 6.', next: 'Lanjut' },
   place: { icon: 'pin', title: 'Pilih latar', hint: 'Mau difoto di mana?', next: 'Buat Foto AI', back: 'faces' },
-  frame: { icon: 'frame', title: 'Pilih frame', hint: 'Pilih bingkai untuk fotomu.', next: 'Download' },
-  output: { icon: 'check', title: 'Selesai!', hint: 'Scan QR untuk download softcopy fotomu.', next: 'Selesai' },
+  frame: { icon: 'frame', title: 'Pilih frame', hint: 'Pilih bingkai untuk fotomu.', next: SOFTCOPY_QR ? 'Download' : 'Cetak' },
+  output: { icon: 'check', title: 'Selesai!', hint: SOFTCOPY_QR ? 'Scan QR untuk download softcopy fotomu.' : 'Ambil fotomu di printer.', next: 'Selesai' },
 };
 
 /** A step's title, as the guest reads it on screen. */
@@ -164,6 +167,8 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   const back = $<HTMLButtonElement>('#boothBack');
   const result = $<HTMLImageElement>('#boothResult');
   const qr = $<HTMLElement>('#boothQr');
+  qr.hidden = !SOFTCOPY_QR;
+  $<HTMLButtonElement>('#boothShare').hidden = !SOFTCOPY_QR;
   const outputs = $<HTMLElement>('#boothOutputs');
   const pictogram = $<HTMLElement>('#boothIcon');
   const title = $<HTMLElement>('#boothTitle');
@@ -249,7 +254,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   }
 
   function labelNext(): void {
-    const label = running ? 'Batal' : step === 'frame' && receipt?.print ? 'Cetak & Download' : SCREENS[step].next;
+    const label = running ? 'Batal' : step === 'frame' && receipt?.print && SOFTCOPY_QR ? 'Cetak & Download' : SCREENS[step].next;
     next.querySelector('span')!.textContent = label ?? '';
   }
 
@@ -325,7 +330,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   function drawOutputs(): void {
     const lines: HTMLElement[] = [];
     if (print !== 'hidden') lines.push(outputLine(print === 'done' ? 'check' : 'printer', PRINT_LINES[print], print));
-    lines.push(outputLine('download', 'Download softcopy lewat QR', 'done'));
+    if (SOFTCOPY_QR) lines.push(outputLine('download', 'Download softcopy lewat QR', 'done'));
     outputs.replaceChildren(...lines);
     printButton.hidden = print !== 'ready';
   }
