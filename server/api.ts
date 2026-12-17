@@ -555,7 +555,8 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
       const session = await signedIn(req);
       demand(session, 'settings.manage');
       const faces = aiServer();
-      const hide = (source: string) => source.replace(/\/\/[^/@]*@/, '//•••@');
+      // Every address in the text, since the AI server's error messages quote the address too.
+      const hide = (source: string) => source.replace(/\/\/[^/@\s'"]*@/g, '//•••@');
       try {
         if (method === 'POST') {
           const body = await json<{ source?: unknown; preset?: unknown }>(req);
@@ -571,7 +572,7 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
         }
         else if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
         const status = await faces.streamStatus();
-        return { running: status.running, source: hide(status.source), preset: status.preset, fps: status.fps, frames: status.frames_processed, faces: status.faces_count, error: status.error };
+        return { running: status.running, source: hide(status.source), preset: status.preset, fps: status.fps, frames: status.frames_processed, faces: status.faces_count, error: status.error ? hide(status.error) : status.error };
       } catch (error) {
         if (error instanceof FaceGenerateError) throw new HttpError(error.status, error.message);
         throw error;
