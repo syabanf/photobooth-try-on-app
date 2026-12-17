@@ -8,5 +8,7 @@ services:
       CUPS_SERVER: localhost:631
       # deploy/mac-usb.mjs on the Mac lists its USB devices, so an unplugged printer shows as such.
       USB_PROBE_URL: http://host.docker.internal:6310/usb
+      # The same helper runs gphoto2 for a DSLR on the Mac's USB (gphoto2://usb on Kamera).
+      USB_CAMERA_URL: http://host.docker.internal:6310/api/usb-camera
     volumes:
       - ./mac-cups.mjs:/mac-cups.mjs:ro

@@ -55,6 +55,8 @@ export function writeMirror(on: boolean): void {
 
 /** A DSLR on this computer's USB port, read by gphoto2 on the booth server. */
 export const USB_DSLR = 'gphoto2://usb';
+/** The photobooth camera, and the first one a device without a saved choice tries. */
+export const PHOTOBOOTH_CAMERA: CameraSource = { kind: 'ip', url: USB_DSLR, format: 'mjpeg' };
 const isUsb = (url: string) => url.toLowerCase().startsWith(USB_DSLR);
 /** Served by the booth server's bridge rather than by the camera itself. */
 const isRtsp = (url: string) => /^rtsps?:/i.test(url) || isUsb(url);

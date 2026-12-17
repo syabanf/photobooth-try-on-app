@@ -7,6 +7,7 @@
 // Like the camera proxy it is no open relay: only the booth computer (or, with BOOTH_LAN=1, a PC on
 // its network) may use it, only cameras on private addresses, and only a few streams at once. Shared by `pnpm serve` and the Vite dev server.
 import { spawn, spawnSync } from 'node:child_process';
+import { get } from 'node:http';
 import { fromBoothNetwork, privateIPv4 } from './booth-only.mjs';
 
 const MAX_STREAMS = 4;
@@ -92,7 +93,7 @@ function release(child) {
   });
 }
 
-async function usb(req, res) {
+export async function usb(req, res) {
   // Each live view is logged (journalctl --user -u photobooth), so a camera that hangs shows who
   // opened it, how long it ran and what gphoto2 last said.
   const who = req.headers['x-real-ip'] || req.socket.remoteAddress;
@@ -146,6 +147,22 @@ function usbError(reason) {
   return `DSLR USB tidak mengirim gambar: ${reason.trim().split('\n').pop()}`;
 }
 
+/**
+ * Docker on a Mac cannot see USB, so deploy/mac-usb.mjs runs gphoto2 on the Mac itself and the
+ * booth passes its live view through (USB_CAMERA_URL).
+ */
+function usbFromHost(res, target) {
+  const upstream = get(target, (answer) => {
+    res.writeHead(answer.statusCode ?? 502, answer.headers);
+    answer.pipe(res);
+  });
+  upstream.once('error', () => {
+    if (!res.headersSent) refuse(res, 502, 'Penghubung DSLR di Mac tidak menjawab. Jalankan node deploy/mac-usb.mjs di Mac.');
+    else res.end();
+  });
+  res.once('close', () => upstream.destroy());
+}
+
 /** Handles the request when it is for a camera bridge; returns false to let the server go on. */
 export function handleRtspBridge(req, res) {
   const url = new URL(req.url || '/', 'http://localhost');
@@ -153,6 +170,7 @@ export function handleRtspBridge(req, res) {
   if (req.method !== 'GET') return refuse(res, 405, 'Method not allowed.'), true;
   if (!fromBoothNetwork(req)) return refuse(res, 403, 'Only the booth computer may reach its cameras.'), true;
   if (url.pathname === '/api/rtsp') rtsp(req, res, url);
+  else if (process.env.USB_CAMERA_URL) usbFromHost(res, process.env.USB_CAMERA_URL);
   else void usb(req, res);
   return true;
 }

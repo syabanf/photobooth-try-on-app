@@ -1,6 +1,6 @@
 import type { FaceLandmarker, GestureRecognizer } from '@mediapipe/tasks-vision';
 import { CAMERA_MESSAGES, classifyCameraError, startCamera } from './camera';
-import { describeSource, readMirror, readSource, writeMirror, type OpenedSource } from './camera-source';
+import { PHOTOBOOTH_CAMERA, describeSource, readMirror, readSource, writeMirror, type OpenedSource } from './camera-source';
 import { pickCamera } from './camera-picker';
 import { publishGallery } from './ops/delivery';
 import { cropFace } from './faces';
@@ -597,7 +597,7 @@ document.querySelector('#cameraPick')!.addEventListener('click', () => void pick
 function showCameraName(): void {
   const track = (video.srcObject as MediaStream | null)?.getVideoTracks()[0];
   // USB cameras end their name with the vendor and product ids, such as "(04cb:02f1)".
-  cameraName.textContent = track?.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '') || describeSource(readSource());
+  cameraName.textContent = track?.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '') || describeSource(liveSource);
 }
 // The Kamera & CCTV page shows this camera live, so it may start it before any camera page opens.
 document.addEventListener('vto:start-camera', () => {
@@ -624,6 +624,8 @@ async function captureFaces(): Promise<HTMLCanvasElement[]> {
 }
 
 let cameraRequested = false;
+/** The source the preview is showing, which for "auto" may be the DSLR. */
+let liveSource = readSource();
 
 async function boot(): Promise<void> {
   const source = readSource();
@@ -632,7 +634,13 @@ async function boot(): Promise<void> {
   camera = null;
   state.cameraLive = false;
   try {
-    camera = await startCamera(video, source);
+    // Without a saved choice the DSLR comes first; the webcam is the fallback when none answers.
+    liveSource = source;
+    if (source.kind === 'auto') {
+      camera = await startCamera(video, PHOTOBOOTH_CAMERA).catch(() => null);
+      if (camera) liveSource = PHOTOBOOTH_CAMERA;
+    }
+    camera ??= await startCamera(video, source);
   } catch (e) {
     // IP camera failures carry their own explanation; browser errors map to a known message.
     const own = e instanceof Error && e.name === 'Error';

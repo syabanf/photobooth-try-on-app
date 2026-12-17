@@ -4,13 +4,12 @@
 // - CCTV untuk Photobooth AI sends an RTSP address to the AI server, which reads guests' faces from
 //   it (cctv-faces.ts).
 
-import { USB_DSLR, describeSource, readSource, writeSource, type CameraSource } from '../../../camera-source';
+import { PHOTOBOOTH_CAMERA, USB_DSLR, describeSource, readSource, writeSource, type CameraSource } from '../../../camera-source';
 import type { PageContext } from '../router';
 import { act, el, notice, page } from '../kit';
 import { cameraSection } from './cctv-faces';
 
 /** The one photobooth camera: the USB DSLR, as live view through the booth server. */
-export const PHOTOBOOTH_CAMERA: CameraSource = { kind: 'ip', url: USB_DSLR, format: 'mjpeg' };
 
 const usesUsbDslr = (source: CameraSource) => source.kind === 'ip' && source.url === USB_DSLR;
 
