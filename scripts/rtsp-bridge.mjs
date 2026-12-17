@@ -15,6 +15,9 @@ const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
 const GPHOTO2 = process.env.GPHOTO2_PATH || 'gphoto2';
 const MJPEG_OUT = ['-an', '-vf', 'scale=1280:-2', '-r', '15', '-q:v', '5', '-f', 'mpjpeg', '-boundary_tag', 'frame', 'pipe:1'];
 let open = 0;
+// Start and end of a JPEG, to cut the USB live view into frames.
+const SOI = Buffer.from([0xff, 0xd8]);
+const EOI = Buffer.from([0xff, 0xd9]);
 
 const refuse = (res, status, error) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -23,13 +26,12 @@ const refuse = (res, status, error) => {
 
 /**
  * Sends ffmpeg's multipart JPEG to the page. `noPicture()` gives the 502 message when ffmpeg ends
- * before its first frame. `source.stop()` runs when the stream ends, for the program feeding ffmpeg.
+ * before its first frame.
  */
-function relay(req, res, ffmpeg, noPicture, source = null) {
+function relay(req, res, ffmpeg, noPicture) {
   open += 1;
   let started = false;
   const stop = () => {
-    source?.stop();
     if (ffmpeg.exitCode === null) ffmpeg.kill('SIGKILL');
   };
   ffmpeg.once('close', () => {
@@ -73,8 +75,9 @@ function rtsp(req, res, url) {
   relay(req, res, ffmpeg, () => 'The camera sent no picture. Check the RTSP link, user and password.');
 }
 
-/** The gphoto2 run holding the camera, so a new page can wait until it lets go. */
-let usbRun = null;
+/** Pages watching the USB DSLR, and the one gphoto2 run that feeds them all: the camera serves one reader. */
+const viewers = new Set();
+let usbLive = null;
 const RETRIES = 3;
 
 /**
@@ -93,29 +96,89 @@ function release(child) {
   });
 }
 
+/** Sends one JPEG to a page as the next part of its multipart stream. */
+function sendFrame(viewer, frame) {
+  if (!viewer.started) {
+    viewer.started = true;
+    viewer.res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame', 'Cache-Control': 'no-store' });
+  }
+  viewer.res.write(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${frame.length}\r\n\r\n`);
+  viewer.res.write(frame);
+  viewer.res.write('\r\n');
+}
+
+/**
+ * Live view for every page that opens /api/usb-camera: the kiosk, the admin Kamera page and a
+ * tablet see the same frames. The camera is read once, and the run stops when the last page closes.
+ */
 export async function usb(req, res) {
   // Each live view is logged (journalctl --user -u photobooth), so a camera that hangs shows who
   // opened it, how long it ran and what gphoto2 last said.
   const who = req.headers['x-real-ip'] || req.socket.remoteAddress;
+  console.log(`USB camera: live view requested by ${who}${viewers.size ? `, shared with ${viewers.size} open` : ''}`);
+  // A run that is letting the camera go must finish first, or the new one gets 0 frames.
+  if (usbLive?.stopping) await usbLive.done;
+  if (res.destroyed) return;
+  const viewer = { res, started: false };
+  viewers.add(viewer);
+  res.once('close', () => {
+    viewers.delete(viewer);
+    if (!viewers.size) usbLive?.stop();
+  });
+  if (!usbLive) usbLive = startUsbLive();
+  else if (usbLive.frame) sendFrame(viewer, usbLive.frame);
+}
+
+/** Runs gphoto2 into ffmpeg, cuts ffmpeg's JPEGs apart and hands each one to every page. */
+function startUsbLive() {
   const opened = Date.now();
-  console.log(`USB camera: live view requested by ${who}${usbRun ? ', taking it over from the open one' : ''}`);
-  // The camera serves one reader: the newest page takes it over once the old run has let go.
-  await release(usbRun);
-  if (req.destroyed) return;
   // macOS opens a camera in its own PTPCamera helper as soon as it is plugged in, which keeps
   // gphoto2 from claiming it. The helper starts again on its own when Photos or Image Capture needs it.
   if (process.platform === 'darwin') spawnSync('pkill', ['-x', 'PTPCamera']);
-  const ffmpeg = spawn(FFMPEG, ['-loglevel', 'error', '-f', 'mjpeg', '-i', 'pipe:0', ...MJPEG_OUT]);
+  const ffmpeg = spawn(FFMPEG, ['-loglevel', 'error', '-f', 'mjpeg', '-i', 'pipe:0', '-an', '-vf', 'scale=1280:-2', '-r', '15', '-q:v', '5', '-f', 'mjpeg', 'pipe:1']);
   // ffmpeg quitting first must not crash the server on a write to its closed input.
   ffmpeg.stdin.on('error', () => {});
+  ffmpeg.once('error', (error) => console.warn('Camera bridge: ffmpeg could not start', error.message));
   let reason = '';
-  let stopped = false;
   let gphoto2 = null;
+  let finished;
+  const live = {
+    frame: null,
+    stopping: false,
+    done: new Promise((resolve) => (finished = resolve)),
+    stop() {
+      live.stopping = true;
+      // Between retries no gphoto2 runs, so end ffmpeg's input here too.
+      void release(gphoto2).then(() => ffmpeg.stdin.end());
+    },
+  };
+
+  // ffmpeg's own JPEGs carry no thumbnails, so each one ends at the first FF D9.
+  let pending = Buffer.alloc(0);
+  ffmpeg.stdout.on('data', (chunk) => {
+    pending = Buffer.concat([pending, chunk]);
+    for (let end = pending.indexOf(EOI); end !== -1; end = pending.indexOf(EOI)) {
+      const frame = pending.subarray(pending.indexOf(SOI), end + 2);
+      pending = pending.subarray(end + 2);
+      live.frame = frame;
+      for (const viewer of viewers) sendFrame(viewer, frame);
+    }
+  });
+  ffmpeg.once('close', () => {
+    for (const viewer of viewers) {
+      if (viewer.started) viewer.res.end();
+      else refuse(viewer.res, 502, usbError(reason));
+    }
+    viewers.clear();
+    if (usbLive === live) usbLive = null;
+    finished();
+  });
+
   // A camera that has just woken up often answers its first live view with 0 frames, so try again.
   const run = (attempt) => {
     let frames = false;
     const child = spawn(GPHOTO2, ['--quiet', '--stdout', '--capture-movie']);
-    gphoto2 = usbRun = child;
+    gphoto2 = child;
     child.once('error', (error) => (reason = error.message));
     child.stderr.on('data', (chunk) => (reason = (reason + chunk).slice(-400)));
     child.stdout.on('data', (chunk) => {
@@ -123,26 +186,20 @@ export async function usb(req, res) {
       ffmpeg.stdin.write(chunk);
     });
     child.once('close', (code, signal) => {
-      if (usbRun === child) usbRun = null;
       const said = reason.trim().split('\n').pop() || '-';
-      console.log(`USB camera: gphoto2 run ${attempt} for ${who} ended after ${Math.round((Date.now() - opened) / 1000)}s, exit ${code ?? signal}, frames ${frames ? 'yes' : 'none'}, last words: ${said}`);
-      if (!stopped && !frames && attempt < RETRIES) setTimeout(() => !stopped && run(attempt + 1), 1000);
+      console.log(`USB camera: gphoto2 run ${attempt} ended after ${Math.round((Date.now() - opened) / 1000)}s, exit ${code ?? signal}, frames ${frames ? 'yes' : 'none'}, last words: ${said}`);
+      if (!live.stopping && !frames && attempt < RETRIES) setTimeout(() => !live.stopping && run(attempt + 1), 1000);
       else ffmpeg.stdin.end();
     });
   };
   run(1);
-  relay(req, res, ffmpeg, () => usbError(reason), {
-    stop() {
-      stopped = true;
-      void release(gphoto2);
-    },
-  });
+  return live;
 }
 
 /** Turns gphoto2's last words into what staff should check (shown to staff, so in Indonesian). */
 function usbError(reason) {
   if (/no camera found|autodetect|unknown model/i.test(reason)) return 'Tidak ada kamera di USB. Sambungkan dengan kabel data, nyalakan, putar dial ke mode movie.';
-  if (/claim|busy|in use/i.test(reason)) return 'Kamera sedang dipakai aplikasi lain. Tutup EOS Utility, EOS Webcam Utility, Zoom, dan Image Capture, lalu coba lagi.';
+  if (/claim|busy|in use/i.test(reason)) return 'Kamera sedang dipakai aplikasi lain. Tutup EOS Utility, EOS Webcam Utility, Zoom, dan Image Capture. Di Linux: systemctl --user mask --now gvfs-gphoto2-volume-monitor. Lalu coba lagi.';
   if (!reason.trim()) return 'DSLR USB tidak mengirim gambar. Pastikan gphoto2 terpasang di komputer booth (brew install gphoto2).';
   return `DSLR USB tidak mengirim gambar: ${reason.trim().split('\n').pop()}`;
 }

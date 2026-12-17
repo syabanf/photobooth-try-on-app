@@ -230,7 +230,7 @@ Semua kamera diatur dari `/admin#cameras`: klik **Kamera**, pilih booth, lalu pi
 | Canon EOS dengan Wi-Fi (CCAPI) | Canon lewat Wi-Fi atau LAN | Semua | Resolusi penuh dari kamera |
 | Canon EOS lewat USB | EOS Webcam Utility, lalu Webcam | macOS, Windows | Seukuran video (1080p) |
 | Canon/Nikon lewat USB di PC Windows | DSLR lewat USB (digiCamControl) | Windows | Resolusi penuh dari kamera |
-| DSLR lewat USB ke booth Linux | gphoto2 | Linux | Live view sekitar 960×640 |
+| DSLR lewat USB (gphoto2) | Kamera photobooth | Linux, macOS lewat `deploy/mac-usb.mjs` | Live view sekitar 960×640 |
 | Fujifilm seri X | Webcam USB (UVC) atau FUJIFILM X Webcam | Semua | Seukuran video (1080p) |
 | Webcam biasa | Webcam atau stream IP | Semua | Seukuran video |
 
@@ -265,12 +265,18 @@ Paling mudah untuk Mac. Foto diambil dari video, jadi kualitasnya 1080p.
 
 ### D. DSLR lewat USB di booth Linux (gphoto2)
 
-Untuk booth Linux dengan `docker-compose.usb.yml` (ditambahkan `setup.sh`). Kamera seperti Canon EOS 200D II terbaca lewat libgphoto2.
+Untuk booth Linux dengan `docker-compose.usb.yml` (ditambahkan `setup.sh`). Kamera seperti Canon EOS 250D dan 200D II terbaca lewat libgphoto2 di dalam container booth.
 
-1. Colokkan kamera lewat USB dan nyalakan.
-2. Di admin: **Kamera → pilih booth → Webcam atau stream IP → Kamera IP**, isi `gphoto2://usb`.
+1. Di Ubuntu desktop, matikan gvfs untuk kamera sekali saja. Tanpa langkah ini, Ubuntu mengklaim kamera begitu dicolok dan gphoto2 mendapat "Could not claim the USB device":
+   ```bash
+   systemctl --user mask --now gvfs-gphoto2-volume-monitor
+   ```
+2. Colokkan kamera lewat USB dan nyalakan. Cek dari Linux: `docker compose exec booth gphoto2 --auto-detect` harus menampilkan nama kamera.
+3. Buka kiosk. Perangkat yang belum memilih kamera memakai DSLR lebih dulu, dan pindah ke webcam kalau DSLR tidak menjawab. Untuk memilih DSLR secara tegas: **Kamera → Kamera photobooth → Sambungkan**.
 
-Di Mac cara ini tidak jalan di Docker, karena Docker di Mac tidak melihat port USB. Pakai cara A atau B.
+Live view DSLR boleh dibuka di beberapa layar sekaligus, misalnya kiosk dan halaman Kamera di admin. Booth membaca kamera dengan satu proses gphoto2 dan membagikan frame yang sama ke semua layar. Proses itu berhenti saat layar terakhir ditutup.
+
+Di Mac, Docker tidak melihat port USB. Jalankan `node deploy/mac-usb.mjs` di Mac (butuh `brew install gphoto2`). Helper itu membaca kamera di Mac, dan booth di Docker mengambil live view darinya lewat `USB_CAMERA_URL` di `docker-compose.mac.yml`.
 
 ### E. Fujifilm seri X
 
