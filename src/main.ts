@@ -634,9 +634,10 @@ async function boot(): Promise<void> {
   camera = null;
   state.cameraLive = false;
   try {
-    // Without a saved choice the DSLR comes first; the webcam is the fallback when none answers.
+    // The USB DSLR comes first on every load, even where a webcam was picked before; the webcam is
+    // the fallback when the DSLR does not answer. A chosen IP or network camera is left as it is.
     liveSource = source;
-    if (source.kind === 'auto') {
+    if (source.kind === 'auto' || source.kind === 'device') {
       camera = await startCamera(video, PHOTOBOOTH_CAMERA).catch(() => null);
       if (camera) liveSource = PHOTOBOOTH_CAMERA;
     }

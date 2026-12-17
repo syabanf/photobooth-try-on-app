@@ -129,12 +129,17 @@ export async function usb(req, res) {
   else if (usbLive.frame) sendFrame(viewer, usbLive.frame);
 }
 
+/**
+ * macOS opens a camera in its own PTPCamera helper as soon as it is plugged in or reset, which keeps
+ * gphoto2 from claiming it. The helper starts again on its own when Photos or Image Capture needs it.
+ */
+function freeCamera() {
+  if (process.platform === 'darwin') spawnSync('pkill', ['-x', 'PTPCamera']);
+}
+
 /** Runs gphoto2 into ffmpeg, cuts ffmpeg's JPEGs apart and hands each one to every page. */
 function startUsbLive() {
   const opened = Date.now();
-  // macOS opens a camera in its own PTPCamera helper as soon as it is plugged in, which keeps
-  // gphoto2 from claiming it. The helper starts again on its own when Photos or Image Capture needs it.
-  if (process.platform === 'darwin') spawnSync('pkill', ['-x', 'PTPCamera']);
   const ffmpeg = spawn(FFMPEG, ['-loglevel', 'error', '-f', 'mjpeg', '-i', 'pipe:0', '-an', '-vf', 'scale=1280:-2', '-r', '15', '-q:v', '5', '-f', 'mjpeg', 'pipe:1']);
   // ffmpeg quitting first must not crash the server on a write to its closed input.
   ffmpeg.stdin.on('error', () => {});
@@ -177,7 +182,11 @@ function startUsbLive() {
   // A camera that has just woken up often answers its first live view with 0 frames, so try again.
   const run = (attempt) => {
     let frames = false;
-    const child = spawn(GPHOTO2, ['--quiet', '--stdout', '--capture-movie']);
+    // Continuous AF keeps faces sharp while guests move; Canon live view finds faces with its
+    // Face+Tracking AF method (afmethod LiveFace). The camera takes the setting only while live view is
+    // on, and a body without it refuses the whole command, so a retry runs without it.
+    const focus = attempt === 1 ? ['--set-config', 'viewfinder=1', '--set-config', 'continuousaf=1'] : [];
+    const child = spawn(GPHOTO2, ['--quiet', ...focus, '--stdout', '--capture-movie']);
     gphoto2 = child;
     child.once('error', (error) => (reason = error.message));
     child.stderr.on('data', (chunk) => (reason = (reason + chunk).slice(-400)));
@@ -188,11 +197,24 @@ function startUsbLive() {
     child.once('close', (code, signal) => {
       const said = reason.trim().split('\n').pop() || '-';
       console.log(`USB camera: gphoto2 run ${attempt} ended after ${Math.round((Date.now() - opened) / 1000)}s, exit ${code ?? signal}, frames ${frames ? 'yes' : 'none'}, last words: ${said}`);
-      if (!live.stopping && !frames && attempt < RETRIES) setTimeout(() => !live.stopping && run(attempt + 1), 1000);
+      if (!live.stopping && !frames && attempt < RETRIES) afterReset(() => run(attempt + 1));
       else ffmpeg.stdin.end();
     });
   };
-  run(1);
+  // A Canon left in a bad state by an earlier run answers live view with 0 frames until its USB link
+  // is reset. `gphoto2 --reset` does that without anyone switching the camera off and on, so every
+  // live view and every retry starts with one.
+  const afterReset = (next) => {
+    freeCamera();
+    const reset = spawn(GPHOTO2, ['--reset']);
+    reset.once('error', () => {});
+    reset.once('close', () => setTimeout(() => {
+      if (live.stopping) return ffmpeg.stdin.end();
+      freeCamera();
+      next();
+    }, 1000));
+  };
+  afterReset(() => run(1));
   return live;
 }
 

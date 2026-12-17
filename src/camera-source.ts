@@ -125,7 +125,9 @@ async function openIp(camera: string, format: 'mjpeg' | 'video'): Promise<Opened
   document.body.append(media);
 
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Tidak ada gambar dari ${host} setelah 10 detik.`)), 10_000);
+    // The USB bridge may reset a stuck camera and try again before its first frame.
+    const seconds = isUsb(camera) ? 25 : 10;
+    const timer = setTimeout(() => reject(new Error(`Tidak ada gambar dari ${host} setelah ${seconds} detik.`)), seconds * 1000);
     const ok = () => {
       clearTimeout(timer);
       resolve();
