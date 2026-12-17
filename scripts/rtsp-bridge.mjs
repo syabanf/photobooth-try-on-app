@@ -93,6 +93,11 @@ function release(child) {
 }
 
 async function usb(req, res) {
+  // Each live view is logged (journalctl --user -u photobooth), so a camera that hangs shows who
+  // opened it, how long it ran and what gphoto2 last said.
+  const who = req.headers['x-real-ip'] || req.socket.remoteAddress;
+  const opened = Date.now();
+  console.log(`USB camera: live view requested by ${who}${usbRun ? ', taking it over from the open one' : ''}`);
   // The camera serves one reader: the newest page takes it over once the old run has let go.
   await release(usbRun);
   if (req.destroyed) return;
@@ -116,8 +121,10 @@ async function usb(req, res) {
       frames = true;
       ffmpeg.stdin.write(chunk);
     });
-    child.once('close', () => {
+    child.once('close', (code, signal) => {
       if (usbRun === child) usbRun = null;
+      const said = reason.trim().split('\n').pop() || '-';
+      console.log(`USB camera: gphoto2 run ${attempt} for ${who} ended after ${Math.round((Date.now() - opened) / 1000)}s, exit ${code ?? signal}, frames ${frames ? 'yes' : 'none'}, last words: ${said}`);
       if (!stopped && !frames && attempt < RETRIES) setTimeout(() => !stopped && run(attempt + 1), 1000);
       else ffmpeg.stdin.end();
     });
