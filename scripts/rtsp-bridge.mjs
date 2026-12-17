@@ -137,6 +137,19 @@ function freeCamera() {
   if (process.platform === 'darwin') spawnSync('pkill', ['-x', 'PTPCamera']);
 }
 
+/**
+ * Resets the USB link of the camera gphoto2 finds, so a camera left stuck by the last run answers
+ * again without anyone switching it off and on. Resolves with gphoto2's exit code, -1 when it cannot run.
+ */
+export function resetUsbCamera() {
+  freeCamera();
+  return new Promise((resolve) => {
+    const reset = spawn(GPHOTO2, ['--reset']);
+    reset.once('error', () => resolve(-1));
+    reset.once('close', (code) => resolve(code ?? -1));
+  });
+}
+
 /** Runs gphoto2 into ffmpeg, cuts ffmpeg's JPEGs apart and hands each one to every page. */
 function startUsbLive() {
   const opened = Date.now();
@@ -204,16 +217,12 @@ function startUsbLive() {
   // A Canon left in a bad state by an earlier run answers live view with 0 frames until its USB link
   // is reset. `gphoto2 --reset` does that without anyone switching the camera off and on, so every
   // live view and every retry starts with one.
-  const afterReset = (next) => {
-    freeCamera();
-    const reset = spawn(GPHOTO2, ['--reset']);
-    reset.once('error', () => {});
-    reset.once('close', () => setTimeout(() => {
+  const afterReset = (next) =>
+    void resetUsbCamera().then(() => setTimeout(() => {
       if (live.stopping) return ffmpeg.stdin.end();
       freeCamera();
       next();
     }, 1000));
-  };
   afterReset(() => run(1));
   return live;
 }

@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip } from 'node:zlib';
 import { handleCameraProxy } from './camera-proxy.mjs';
-import { handleRtspBridge } from './rtsp-bridge.mjs';
+import { handleRtspBridge, resetUsbCamera } from './rtsp-bridge.mjs';
 import { faceGenerateHandler } from './face-generate.mjs';
 import { qrisHandler } from './qris-mutations.mjs';
 import { localAddress, photoGallery } from './photo-gallery.mjs';
@@ -133,6 +133,9 @@ if (process.env.BOOTH_ONLY_PORT) http.createServer(answer).listen(Number(process
 http.createServer(answer).listen(port, host, () => {
   console.log(`Booth: http://127.0.0.1:${port}`);
   console.log(`Customer photo links: ${publicOrigin}`);
+  // A DSLR left stuck by the last run gives live view no frames until its USB link is reset. On a Mac
+  // the camera hangs off the host, and deploy/mac-usb.mjs resets it there instead.
+  if (!process.env.USB_CAMERA_URL) void resetUsbCamera().then((code) => console.log(`USB camera: gphoto2 --reset at start, exit ${code}`));
   // Compress the big files now, so the first booth to load the camera does not wait for it.
   for (const name of ['vision_wasm_internal.wasm', 'vision_wasm_internal.js']) {
     const file = join(dist, 'wasm', name);

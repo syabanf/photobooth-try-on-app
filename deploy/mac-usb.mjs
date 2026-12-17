@@ -5,7 +5,7 @@
 //   node deploy/mac-usb.mjs
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
-import { usb as usbCamera } from '../scripts/rtsp-bridge.mjs';
+import { resetUsbCamera, usb as usbCamera } from '../scripts/rtsp-bridge.mjs';
 
 createServer((req, res) => {
   if (req.url === '/api/usb-camera') return void usbCamera(req, res);
@@ -15,3 +15,6 @@ createServer((req, res) => {
     res.end(error ? '' : stdout);
   });
 }).listen(6310, '127.0.0.1', () => console.log('USB list at http://127.0.0.1:6310/usb, DSLR live view at /api/usb-camera'));
+
+// A DSLR left stuck by the last run gives live view no frames until its USB link is reset.
+void resetUsbCamera().then((code) => console.log(`USB camera: gphoto2 --reset at start, exit ${code}`));

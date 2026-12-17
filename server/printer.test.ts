@@ -66,6 +66,19 @@ describe('booth printers', () => {
     ]);
   });
 
+  it('cancels every waiting job at start, and runs no cancel when the queues are empty', async () => {
+    const calls: string[] = [];
+    const queue = (jobs: string): Run => async (command, args) => {
+      calls.push([command, ...args].join(' '));
+      return command === 'lpstat' ? jobs : '';
+    };
+    expect(await createPrintDriver('linux', queue('DNP_DS_RX1-12 booth 1024 Thu 18 Dec\nDNP_DS_RX1-13 booth 1024 Thu 18 Dec\n')).cancelAll()).toBe(2);
+    expect(calls).toEqual(['lpstat -o', 'cancel -a']);
+    calls.length = 0;
+    expect(await createPrintDriver('linux', queue('')).cancelAll()).toBe(0);
+    expect(calls).toEqual(['lpstat -o']);
+  });
+
   it('shows a DNP the Mac no longer sees on USB as not connected, although CUPS calls it idle', async () => {
     const run: Run = async (command) => (command === 'lpstat' ? 'DNP_DS_RX1\n' : command === 'lpinfo' ? '' : LPOPTIONS);
     const [unplugged] = await createPrintDriver('darwin', run, async () => '+-o Root  <class IOUSBHostDevice>\n  "USB Product Name" = "Magic Keyboard"\n').list();

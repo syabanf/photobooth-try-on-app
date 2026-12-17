@@ -41,6 +41,8 @@ export interface PrintDriver {
   list(): Promise<OsPrinter[]>;
   /** Sends an image file to the queue and returns the OS's job id. */
   print(queue: string, file: string, job: PrintJob): Promise<string>;
+  /** Cancels every job waiting in every queue and returns how many there were. */
+  cancelAll(): Promise<number>;
 }
 
 const execRun: Run = (command, args, env) =>
@@ -100,6 +102,7 @@ export function createPrintDriver(platform: NodeJS.Platform = process.platform, 
   return {
     system,
     list: async () => [],
+    cancelAll: async () => 0,
     print: async () => {
       throw new Error(`Komputer booth (${platform}) tidak punya sistem cetak yang dikenal.`);
     },
@@ -193,6 +196,11 @@ function cupsDriver(run: Run, usb: UsbProbe): PrintDriver {
       const out = await run('lp', [...args, '--', file]);
       return /request id is (\S+)/.exec(out)?.[1] ?? out.trim();
     },
+    async cancelAll() {
+      const waiting = (await run('lpstat', ['-o'])).split('\n').filter((line) => line.trim()).length;
+      if (waiting) await run('cancel', ['-a']);
+      return waiting;
+    },
   };
 }
 
@@ -203,6 +211,13 @@ $serials = @(Get-CimInstance Win32_PnPEntity -Filter "DeviceID LIKE 'USB\\\\VID_
 @(Get-CimInstance Win32_Printer | ForEach-Object {
   [pscustomobject]@{ queue = $_.Name; model = $_.DriverName; port = $_.PortName; offline = [bool]$_.WorkOffline; status = [int]$_.PrinterStatus; error = [int]$_.DetectedErrorState; serials = $serials }
 }) | ConvertTo-Json -Depth 3 -Compress
+`;
+
+const WINDOWS_CANCEL_ALL = `
+$ErrorActionPreference = 'Stop'
+$jobs = @(Get-Printer | ForEach-Object { Get-PrintJob -PrinterName $_.Name })
+$jobs | Remove-PrintJob
+$jobs.Count
 `;
 
 const WINDOWS_PRINT = `
@@ -274,6 +289,7 @@ function windowsDriver(run: Run): PrintDriver {
   return {
     system: 'windows',
     list: async () => parseWindowsPrinters(await powershell(WINDOWS_LIST)),
+    cancelAll: async () => Number(await powershell(WINDOWS_CANCEL_ALL)) || 0,
     async print(queue, file, job) {
       await powershell(WINDOWS_PRINT, { PRINT_FILE: file, PRINT_QUEUE: queue, PRINT_COPIES: String(job.copies), PRINT_W: String(job.widthMm), PRINT_H: String(job.heightMm), PRINT_CUT: job.cut ? '1' : '0' });
       return `${queue}-${Date.now()}`;
