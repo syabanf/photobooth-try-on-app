@@ -1,46 +1,18 @@
-// The camera source dialog: a USB or built-in camera by name, or an IP camera by URL.
+// The camera dialog on the photobooth. The photobooth camera is always the DSLR on the booth
+// computer's USB port, read by gphoto2 (gphoto2://usb), so the dialog only reconnects it and sets
+// the mirror. CCTV for Photobooth AI is set on the admin Kamera page.
 
-import { checkIpUrl, describeSource, guessFormat, listCameras, readMirror, readSource, writeMirror, writeSource, type CameraSource } from './camera-source';
+import { USB_DSLR, readMirror, writeMirror, writeSource, type CameraSource } from './camera-source';
 import { formDialog } from './dialogs';
 
+const PHOTOBOOTH_CAMERA: CameraSource = { kind: 'ip', url: USB_DSLR, format: 'mjpeg' };
+
 export async function pickCamera(onPick: (source: CameraSource) => void): Promise<void> {
-  const current = readSource();
-  const cameras = await listCameras();
-  const value = current.kind === 'device' ? current.deviceId : current.kind;
-  const dialog = formDialog({
-    title: 'Kamera',
-    description: 'Pilih kamera untuk perangkat ini. Kamera IP tersambung lewat link MJPEG atau HLS. DSLR disambungkan dari Perangkat → Kamera → Atur kamera.',
-    submitLabel: 'Pakai kamera',
+  formDialog({
+    title: 'Kamera photobooth',
+    description: 'DSLR (Canon) di port USB komputer booth, lewat gphoto2. Nyalakan kamera dan sambungkan kabel USB, lalu ketuk Sambungkan.',
+    submitLabel: 'Sambungkan',
     fields: [
-      {
-        name: 'source',
-        label: 'Sumber',
-        value,
-        options: [
-          { value: 'auto', label: 'Kamera bawaan' },
-          ...cameras.map((camera, index) => ({ value: camera.deviceId, label: camera.label || `Kamera ${index + 1}` })),
-          { value: 'ip', label: 'Kamera IP (link)' },
-          ...(current.kind === 'dslr' ? [{ value: 'dslr', label: `${describeSource(current)} (live view)` }] : []),
-        ],
-        hint: cameras.some((camera) => !camera.label) ? 'Nama kamera muncul setelah browser diberi izin kamera.' : undefined,
-      },
-      {
-        name: 'url',
-        label: 'Link kamera IP',
-        value: current.kind === 'ip' ? current.url : '',
-        placeholder: 'rtsp://admin:sandi@192.168.1.20:554/stream1',
-        hint: 'Link RTSP (rtsp://user:sandi@IP:554/...), MJPEG atau HLS. RTSP diputar lewat server booth; DSLR di USB komputer booth: gphoto2://usb. Kamera MJPEG atau HLS harus mengizinkan halaman ini (CORS).',
-      },
-      {
-        name: 'format',
-        label: 'Jenis stream',
-        value: current.kind === 'ip' ? current.format : 'auto',
-        options: [
-          { value: 'auto', label: 'Deteksi dari link' },
-          { value: 'mjpeg', label: 'MJPEG (motion JPEG)' },
-          { value: 'video', label: 'Video (HLS, MP4, WebM)' },
-        ],
-      },
       {
         name: 'mirror',
         label: 'Cermin',
@@ -49,25 +21,9 @@ export async function pickCamera(onPick: (source: CameraSource) => void): Promis
       },
     ],
     async submit(values) {
-      const choice = String(values.source);
-      let source: CameraSource;
-      if (choice === 'auto') source = { kind: 'auto' };
-      else if (choice === 'dslr') source = current;
-      else if (choice === 'ip') {
-        const url = checkIpUrl(String(values.url));
-        source = { kind: 'ip', url, format: values.format === 'auto' ? guessFormat(url) : (values.format as 'mjpeg' | 'video') };
-      } else {
-        source = { kind: 'device', deviceId: choice, label: cameras.find((camera) => camera.deviceId === choice)?.label ?? '' };
-      }
       writeMirror(Boolean(values.mirror));
-      writeSource(source);
-      onPick(source);
+      writeSource(PHOTOBOOTH_CAMERA);
+      onPick(PHOTOBOOTH_CAMERA);
     },
   });
-
-  // The link and stream type only matter for an IP camera.
-  const ipOnly = [dialog.input('url'), dialog.input('format')].map((input) => input.closest('.field') as HTMLElement);
-  const sync = () => ipOnly.forEach((field) => (field.hidden = dialog.input('source').value !== 'ip'));
-  dialog.input('source').addEventListener('change', sync);
-  sync();
 }
