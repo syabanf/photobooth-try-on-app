@@ -1,7 +1,7 @@
 // Edit AI on Pilih frame, before the sheet prints: the guest or staff pick a new background, a retouch, or both, the booth
 // server sends each shot to the local face-generate server (scripts/face-generate.mjs), which draws the
 // faces into the Dusun Bambu photo of the place picked, and the edited shots go back into the same
-// sheet layout. The places come from Konten booth. Retouch, Makkah and typed places need a model
+// sheet layout. The places come from Konten booth. Retouch and typed places need a model
 // that edits a whole photo, which the local server does not have, so it refuses them.
 
 import { SCENERY, loadBackground, type Background } from './backgrounds';
@@ -12,12 +12,6 @@ import type { AiPlace } from './ops/model';
 import { detectFaces } from './tracking/face';
 
 type Mode = 'background' | 'retouch' | 'both';
-
-/**
- * The Makkah tile closes the place list. It sends its own instruction (scripts/ai-edit.mjs): only
- * the faces stay, everyone wears ihram in front of the Ka'bah.
- */
-const MAKKAH: AiPlace = { id: 'makkah', label: 'Foto di Makkah', backgroundId: null, prompt: '', active: true };
 
 const MODES: readonly [Mode, string, string][] = [
   ['both', 'Tempat + retouch', 'Wajahmu dipakai, badan dan baju digambar baru, kulit dihaluskan'],
@@ -33,6 +27,8 @@ const photoOf = (place: AiPlace): Background | undefined =>
 
 /** Where the people go: a venue photo sent as a reference, or a place staff describe in words. */
 interface Place {
+  /** A background on the face-generate server, sent by its file name. */
+  backgroundName?: string;
   reference?: string;
   text?: string;
 }
@@ -89,13 +85,13 @@ async function stepBack(shot: HTMLCanvasElement): Promise<HTMLCanvasElement> {
 }
 
 /** Sends one shot to the booth server and returns the edit in the shot's own shape. */
-async function editShot(shot: HTMLCanvasElement, mode: Mode | 'makkah' | 'preset', place: Place, note: string): Promise<HTMLCanvasElement> {
+async function editShot(shot: HTMLCanvasElement, mode: Mode | 'preset', place: Place, note: string): Promise<HTMLCanvasElement> {
   // A retouch keeps the picture, and a template already has its people placed.
   const sent = mode === 'retouch' || mode === 'preset' ? shot : await stepBack(shot);
   const response = await fetch('/api/ai/edit', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ image: sent.toDataURL('image/jpeg', 0.9), width: shot.width, height: shot.height, mode, reference: place.reference, background: place.text, note }),
+    body: JSON.stringify({ image: sent.toDataURL('image/jpeg', 0.9), width: shot.width, height: shot.height, mode, backgroundName: place.backgroundName, reference: place.reference, background: place.text, note }),
   });
   if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? `Edit AI gagal (${response.status}).`);
   const picture = await createImageBitmap(await response.blob());
@@ -132,7 +128,7 @@ function choiceGrid<T>(items: readonly [T, string, string?][], current: T, pick:
 function placeGrid(places: readonly AiPlace[], current: AiPlace | undefined, pick: (place: AiPlace) => void): HTMLElement {
   const grid = document.createElement('div');
   grid.className = 'ai-venues';
-  for (const place of [...places, MAKKAH]) {
+  for (const place of places) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `ai-venue${place === current ? ' is-active' : ''}`;
@@ -144,7 +140,7 @@ function placeGrid(places: readonly AiPlace[], current: AiPlace | undefined, pic
       art.alt = '';
     } else {
       art.className = 'ai-venue-text';
-      art.textContent = place === MAKKAH ? '🕋' : '✨';
+      art.textContent = '✨';
     }
     const label = document.createElement('span');
     label.textContent = place.label;
@@ -254,9 +250,7 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
       const typed = custom.value.trim();
       const photo = chosen && photoOf(chosen);
       if (mode !== 'retouch' && !typed && !chosen) throw new Error('Pilih latar atau tulis tempatnya.');
-      // Makkah keeps only the faces, so it runs as its own edit whatever the mode says.
-      const makkah = mode !== 'retouch' && !typed && chosen === MAKKAH;
-      const place: Place = mode === 'retouch' || makkah ? {} : typed ? { text: typed } : photo ? { reference: await referenceOf(photo, shots[0]) } : { text: chosen!.prompt };
+      const place: Place = mode === 'retouch' ? {} : typed ? { text: typed } : chosen!.photoUrl ? { backgroundName: chosen!.id } : photo ? { reference: await referenceOf(photo, shots[0]) } : { text: chosen!.prompt };
       used = mode === 'retouch' ? 'retouch' : typed ? 'custom' : chosen!.id;
       // Each shot takes the local GPU about a minute.
       wait = waitScreen('Silakan tunggu', 'AI sedang mengedit fotomu. Jangan tutup halaman ini.', 40_000);
@@ -264,7 +258,7 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
         const text = `Memproses foto ${index + 1} dari ${shots.length}…`;
         status.textContent = text;
         wait.step(index, shots.length, text);
-        results.push(await editShot(shot, makkah ? 'makkah' : mode, place, note.value.trim()));
+        results.push(await editShot(shot, mode, place, note.value.trim()));
         showShots([...results, ...shots.slice(results.length)]);
       }
       edited = results;

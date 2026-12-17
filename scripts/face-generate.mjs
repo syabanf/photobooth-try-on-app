@@ -246,9 +246,15 @@ export function faceGenerateHandler(dataDir, env = process.env, fetcher = fetch)
     }
     const photo = decodeImage(input.image);
     if (!photo) return reply(res, 400, { error: 'Kirim foto sebagai data URL JPEG, PNG atau WebP.' });
-    const place = ['background', 'both'].includes(input.mode) ? decodeImage(input.reference) : null;
-    if (!place) return reply(res, 422, { error: 'AI lokal hanya bisa memindahkan foto ke tempat yang punya foto latar. Pilih salah satu tempat Dusun Bambu.' });
+    const moves = ['background', 'both'].includes(input.mode);
     const format = Number(input.width) >= Number(input.height) ? '4r_landscape' : '4r_portrait';
+    // A background already on the face-generate server (the Photobooth AI list) goes by its name, so
+    // Edit AI does not upload a re-cut copy of it that would then show twice in that list.
+    if (moves && typeof input.backgroundName === 'string' && safeName(input.backgroundName)) {
+      return generate(res, server, { ...photo, background: input.backgroundName, format });
+    }
+    const place = moves ? decodeImage(input.reference) : null;
+    if (!place) return reply(res, 422, { error: 'AI lokal hanya bisa memindahkan foto ke tempat yang punya foto latar. Pilih salah satu tempat Dusun Bambu.' });
     return generate(res, server, { ...photo, background: await server.scene(place.image, place.type), format });
   }
 
