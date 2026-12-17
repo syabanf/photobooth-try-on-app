@@ -112,6 +112,7 @@ const FPS = 25;
  * it, must send CORS headers: without them the browser hides the pixels and nothing can capture.
  */
 async function openIp(camera: string, format: 'mjpeg' | 'video'): Promise<OpenedSource> {
+  if (isRtsp(camera)) return openBridge(camera);
   const url = playableUrl(camera);
   const host = new URL(camera).host;
   const media = format === 'video' ? document.createElement('video') : document.createElement('img');
@@ -173,6 +174,156 @@ async function openIp(camera: string, format: 'mjpeg' | 'video'): Promise<Opened
       if (media instanceof HTMLVideoElement) media.pause();
       media.removeAttribute('src');
       media.remove();
+    },
+  };
+}
+
+const SOI = [0xff, 0xd8];
+const EOI = [0xff, 0xd9];
+
+function indexOf(bytes: Uint8Array, pair: number[], from: number): number {
+  for (let i = from; i < bytes.length - 1; i++) if (bytes[i] === pair[0] && bytes[i + 1] === pair[1]) return i;
+  return -1;
+}
+
+/**
+ * Cuts the JPEGs out of a multipart MJPEG stream. Returns the whole frames found and the bytes
+ * that belong to a frame still arriving. The bridge's JPEGs come from ffmpeg and carry no
+ * thumbnails, so each one ends at its first FF D9.
+ */
+export function splitJpegs(bytes: Uint8Array): { frames: Uint8Array[]; rest: Uint8Array } {
+  const frames: Uint8Array[] = [];
+  let at = 0;
+  for (;;) {
+    const start = indexOf(bytes, SOI, at);
+    if (start === -1) return { frames, rest: new Uint8Array(0) };
+    const end = indexOf(bytes, EOI, start + 2);
+    if (end === -1) return { frames, rest: bytes.slice(start) };
+    frames.push(bytes.slice(start, end + 2));
+    at = end + 2;
+  }
+}
+
+/** No new picture for this long means the stream stalled, so it is opened again. */
+const STALL_MS = 5_000;
+
+/**
+ * Reads the booth server's camera bridge (USB DSLR or RTSP) with fetch and draws each JPEG on a
+ * canvas. An <img> showing the stream froze on its last picture when Firefox stopped updating the
+ * hidden element or the stream ended, and nothing noticed; here a stall reopens the stream.
+ */
+async function openBridge(camera: string): Promise<OpenedSource> {
+  const url = playableUrl(camera);
+  const host = new URL(camera).host || 'DSLR USB';
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  let closed = false;
+  let abort = new AbortController();
+  let lastFrame = 0;
+  let drawing = false;
+
+  const draw = async (jpeg: Uint8Array) => {
+    // Decoding falls behind on a slow machine: skip frames rather than queue them.
+    if (drawing) return;
+    drawing = true;
+    try {
+      const bitmap = await createImageBitmap(new Blob([jpeg as BlobPart], { type: 'image/jpeg' }));
+      if (!closed) {
+        if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+        }
+        ctx.drawImage(bitmap, 0, 0);
+      }
+      bitmap.close();
+    } catch {
+      // A damaged JPEG: the next one replaces it.
+    } finally {
+      drawing = false;
+    }
+  };
+
+  /** Reads one connection until it ends or is aborted; calls onFirst after its first picture. */
+  const read = async (signal: AbortSignal, onFirst: () => void) => {
+    const response = await fetch(url, { signal, cache: 'no-store' });
+    if (!response.ok || !response.body) throw new Error(await bridgeError(url, host));
+    const reader = response.body.getReader();
+    let pending: Uint8Array = new Uint8Array(0);
+    let first = true;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      const joined = new Uint8Array(pending.length + value.length);
+      joined.set(pending);
+      joined.set(value, pending.length);
+      const { frames, rest } = splitJpegs(joined);
+      pending = rest;
+      const newest = frames.at(-1);
+      if (!newest) continue;
+      lastFrame = Date.now();
+      await draw(newest);
+      if (first) {
+        first = false;
+        onFirst();
+      }
+    }
+  };
+
+  // One connection at a time: when it ends or stalls the next one opens, and the canvas keeps its
+  // last picture meanwhile. Before the first picture any failure is shown instead.
+  let gotFirst = false;
+  const timeout = () => new Error(`Tidak ada gambar dari ${host} setelah 10 detik.`);
+  const firstPicture = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (gotFirst) return;
+      closed = true;
+      abort.abort();
+      reject(timeout());
+    }, 10_000);
+    void (async () => {
+      while (!closed) {
+        abort = new AbortController();
+        lastFrame = Date.now();
+        let failure: unknown = null;
+        await read(abort.signal, () => {
+          if (gotFirst) return;
+          gotFirst = true;
+          clearTimeout(timer);
+          resolve();
+        }).catch((error: unknown) => (failure = error));
+        if (!gotFirst) {
+          clearTimeout(timer);
+          closed = true;
+          const aborted = failure instanceof Error && failure.name === 'AbortError';
+          reject(failure instanceof Error && !aborted ? failure : failure ? timeout() : new Error(`${host} terputus. Coba lagi.`));
+          return;
+        }
+        if (!closed) await new Promise((wait) => setTimeout(wait, 1000));
+      }
+    })();
+  });
+  const watchdog = setInterval(() => {
+    if (gotFirst && !closed && Date.now() - lastFrame > STALL_MS) {
+      console.warn(`Camera: no picture from ${host} for ${STALL_MS / 1000}s, reconnecting.`);
+      lastFrame = Date.now();
+      abort.abort();
+    }
+  }, 1000);
+  try {
+    await firstPicture;
+  } catch (error) {
+    clearInterval(watchdog);
+    throw error;
+  }
+
+  const stream = canvas.captureStream(FPS);
+  return {
+    stream,
+    close() {
+      closed = true;
+      clearInterval(watchdog);
+      abort.abort();
+      stream.getTracks().forEach((track) => track.stop());
     },
   };
 }
