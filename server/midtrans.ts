@@ -36,6 +36,8 @@ export function refusal(httpStatus: number, body: Record<string, unknown>): stri
   // Core API often answers HTTP 200 and puts the real code in the body.
   const status = Number(body.status_code) || httpStatus;
   if (status === 401) return `server key ditolak (401). ${WHICH_KEY}`;
+  // An outage answers 5xx in plain text, such as "no healthy upstream": nothing to fix at the booth.
+  if (status >= 500) return `Midtrans sedang gangguan (HTTP ${status}), coba lagi sebentar`;
   const reason = body.status_message ?? body.error_messages ?? body.error;
   return reason ? `${Array.isArray(reason) ? reason.join(', ') : String(reason)} (${status})` : `tanpa keterangan (HTTP ${status})`;
 }

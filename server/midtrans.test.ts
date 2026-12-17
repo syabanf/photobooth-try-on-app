@@ -217,6 +217,8 @@ describe('refusal', () => {
     expect(refusal(401, { error: 'Unauthorized' })).toMatch(/server key ditolak/);
     expect(refusal(200, { status_code: '401', status_message: 'Unknown Merchant server_key/id' })).toMatch(/server key ditolak/);
     expect(refusal(200, { status_code: '402', status_message: 'Payment channel is not activated.' })).toBe('Payment channel is not activated. (402)');
-    expect(refusal(500, {})).toBe('tanpa keterangan (HTTP 500)');
+    expect(refusal(500, {})).toBe('Midtrans sedang gangguan (HTTP 500), coba lagi sebentar');
+    expect(refusal(503, {})).toMatch(/sedang gangguan \(HTTP 503\)/);
+    expect(refusal(400, {})).toBe('tanpa keterangan (HTTP 400)');
   });
 });
