@@ -9,6 +9,7 @@
 // prints left on the ribbon; the Windows driver does not, so there the app keeps counting down.
 
 import { execFile } from 'node:child_process';
+import { readdir, readFile } from 'node:fs/promises';
 
 export { findPrinter } from '../src/ops/printing';
 
@@ -57,7 +58,8 @@ export function systemFor(platform: NodeJS.Platform): PrintSystem {
 
 /**
  * The USB devices this computer sees, as `ioreg -p IOUSB -l -w0` prints them on a Mac, or null when
- * it cannot tell. CUPS on a Mac keeps an unplugged printer "idle", so the list is what shows it gone.
+ * it cannot tell. CUPS keeps an unplugged printer "idle" (on a Mac, and on Linux with Gutenprint's
+ * backend), so the list is what shows it gone. On Linux it is read from sysfs in the same form.
  * In Docker on a Mac the booth asks deploy/mac-usb.mjs on the host (USB_PROBE_URL) instead.
  */
 export type UsbProbe = () => Promise<string | null>;
@@ -66,13 +68,29 @@ function usbProbeFor(platform: NodeJS.Platform, run: Run): UsbProbe {
   const url = process.env.USB_PROBE_URL;
   if (url) return () => fetch(url, { signal: AbortSignal.timeout(3000) }).then((response) => (response.ok ? response.text() : null), () => null);
   if (platform === 'darwin') return () => run('ioreg', ['-p', 'IOUSB', '-l', '-w0']).catch(() => null);
+  if (platform === 'linux') return () => linuxUsb().catch(() => null);
   return async () => null;
 }
 
-/** Whether a USB listing holds this printer: its serial, or a DNP (USB vendor 0x1452) for DNP models. */
+/** Linux's USB devices from /sys/bus/usb/devices, written the way ioreg names a vendor and a serial. */
+export async function linuxUsb(root = '/sys/bus/usb/devices'): Promise<string> {
+  const lines: string[] = [];
+  for (const name of await readdir(root)) {
+    const read = (file: string) => readFile(`${root}/${name}/${file}`, 'utf8').then((text) => text.trim(), () => '');
+    const vendor = await read('idVendor');
+    if (!vendor) continue;
+    lines.push(`"idVendor" = ${parseInt(vendor, 16)}`, `"USB Serial Number" = "${await read('serial')}"`);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Whether a USB listing holds this printer: its serial, or a DNP for DNP models. DNP printers carry
+ * DNP's USB vendor (0x1452) or Citizen's (0x1343): the DS-RX1HS at the booth reads 1343:0005.
+ */
 export function usbHolds(listing: string, printer: Pick<OsPrinter, 'serial' | 'model'>): boolean {
   if (printer.serial && listing.includes(`"${printer.serial}"`)) return true;
-  return /dnp|dai nippon/i.test(printer.model) && /"idVendor" = 5202\b/.test(listing);
+  return /dnp|dai nippon/i.test(printer.model) && /"idVendor" = (5202|4931)\b/.test(listing);
 }
 
 export function createPrintDriver(platform: NodeJS.Platform = process.platform, run: Run = execRun, usb: UsbProbe = usbProbeFor(platform, run)): PrintDriver {

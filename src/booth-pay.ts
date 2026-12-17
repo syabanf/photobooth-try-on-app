@@ -103,6 +103,18 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
       const pay = async () => {
         if (qr) return show(false);
         try {
+          // The stored printer status changes only when staff open Perangkat, so a printer unplugged
+          // since then still looks ready. Ask the booth computer before the guest pays for a print.
+          const chosen = printer();
+          if (!orderId && (chosen?.serial || chosen?.queue)) {
+            const found = await ops.printerOnBooth(boothId, GUEST_PRINT);
+            live = found.printer;
+            if (!found.printer) {
+              error = `${found.reason || printBlocked()}. Minta bantuan petugas.`;
+              draw();
+              return;
+            }
+          }
           const payment = await ops.chargeQris((await order()).id);
           qr = payment.qrString ?? '';
           reference = payment.reference;

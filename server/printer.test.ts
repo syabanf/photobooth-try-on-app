@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createPrintDriver, findPrinter, pageSizeFor, parseOptions, parseWindowsPrinters, printsLeft, serialOf, systemFor, type OsPrinter, type Run } from './printer';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createPrintDriver, findPrinter, linuxUsb, pageSizeFor, parseOptions, parseWindowsPrinters, printsLeft, serialOf, systemFor, type OsPrinter, type Run } from './printer';
 
 const LPOPTIONS = `copies=1 device-uri=gutenprint53+usb://dnp-dsrx1/CB2D67233046 finishings=3 marker-message='37 prints remaining on \\'PC\\' ribbon' printer-info=DNP\\ DS-RX1HS printer-is-accepting-jobs=true printer-make-and-model='DNP DS-RX1 - CUPS+Gutenprint v5.3.4' printer-state=3 printer-state-reasons=none`;
 const LISTING = `PageSize/Media Size: *w288h432 w288h432-div2 w252h360 w360h504 w432h576\nStpLaminate/Overcoat: *Glossy Matte`;
@@ -53,7 +56,8 @@ describe('booth printers', () => {
       if (args[1] === 'Office') return "device-uri=ipp://10.0.0.5/ipp printer-make-and-model='HP LaserJet' printer-state=3";
       return LPOPTIONS;
     };
-    const printers = await createPrintDriver('linux', run).list();
+    // No USB listing: this computer's own USB devices must not decide the test.
+    const printers = await createPrintDriver('linux', run, async () => null).list();
     expect(printers).toEqual([
       { queue: 'DNP_DS_RX1', model: 'DNP DS-RX1 - CUPS+Gutenprint v5.3.4', serial: 'CB2D67233046', state: 'idle', problem: '', paperLeft: 37 },
       { queue: 'Old_DNP', model: 'DNP DS-RX1', serial: 'AA11BB22', state: 'stopped', problem: 'media-empty-error', paperLeft: null },
@@ -71,6 +75,23 @@ describe('booth printers', () => {
     expect(plugged).toMatchObject({ state: 'idle', paperLeft: 37 });
     const [unknown] = await createPrintDriver('darwin', run, async () => null).list();
     expect(unknown.state).toBe('idle');
+  });
+
+  it('reads Linux USB devices from sysfs, so an unplugged DNP is not called ready', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'usb-'));
+    const device = (name: string, files: Record<string, string>) => {
+      mkdirSync(join(root, name));
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(root, name, file), `${text}\n`);
+    };
+    device('1-5', { idVendor: '04a9', serial: '' });
+    device('1-5:1.0', { bInterfaceClass: '06' });
+    const run: Run = async (command) => (command === 'lpstat' ? 'DNP_DSRX1\n' : command === 'lpinfo' ? '' : LPOPTIONS);
+    const [unplugged] = await createPrintDriver('linux', run, () => linuxUsb(root)).list();
+    expect(unplugged).toMatchObject({ state: 'stopped' });
+    expect(unplugged.problem).toContain('kabel USB');
+    device('1-6', { idVendor: '1452', serial: 'CB2D67233046' });
+    const [plugged] = await createPrintDriver('linux', run, () => linuxUsb(root)).list();
+    expect(plugged).toMatchObject({ state: 'idle', paperLeft: 37 });
   });
 
   it('sends lp the queue, copies and page size', async () => {
