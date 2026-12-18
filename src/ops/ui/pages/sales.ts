@@ -6,13 +6,13 @@ import { getShots } from '../../../gallery';
 import { seesBranch } from '../../access';
 import { lineGross, lineNet, paidAmount } from '../../cart';
 import { publishGallery } from '../../delivery';
-import { matchesFilter, NO_FILTER, type ReportFilter } from '../../insights';
+import { jenisOf, matchesFilter, NO_FILTER, type Jenis, type ReportFilter } from '../../insights';
 import { PAYMENT_LABELS, SESSION_MODES, type BoothSession, type LineKind, type Order, type PaymentMethod, type SessionMode } from '../../model';
 import { localTimeZone, zonedTime } from '../../time';
 import type { Ops } from '../../ops';
 import { shiftSlip } from '../../shift';
 import type { PageContext } from '../router';
-import { act, actionButton, badge, dateRange, inRange, dateTime, el, money, page, pills, qrCanvas, table } from '../kit';
+import { act, actionButton, badge, dateRange, inRange, dateTime, el, exportButtons, filteredRows, money, page, pills, qrCanvas, table, type Column } from '../kit';
 import { printReceipt, showSlip } from './pos';
 
 type Tab = 'orders' | 'sessions' | 'refunds' | 'shifts' | 'activity';
@@ -42,14 +42,7 @@ export interface Drill {
   search?: string;
 }
 
-type Jenis = 'biasa' | 'ai' | 'lain';
-const JENIS: Record<Jenis, string> = { biasa: 'Photobooth Biasa', ai: 'Photobooth AI', lain: 'Lainnya' };
-
-/** Which photobooth an order paid for: an AI line makes it Photobooth AI, any other booth order Photobooth Biasa. */
-function jenisOf(order: Order): Jenis {
-  if (order.lines.some((line) => line.kind === 'preset')) return 'ai';
-  return order.channel === 'booth' || order.lines.some((line) => line.kind === 'session') ? 'biasa' : 'lain';
-}
+export const JENIS: Record<Jenis, string> = { biasa: 'Photobooth Biasa', ai: 'Photobooth AI', lain: 'Lainnya' };
 
 const view = { tab: 'orders' as Tab, search: '', branchId: '', from: '', to: '', jenis: '' as Jenis | '', drill: null as Drill | null };
 
@@ -161,22 +154,18 @@ export function renderSales(context: PageContext): HTMLElement {
       const paid = orders.filter((order) => order.status === 'paid');
       root.body.append(el('p', 'card-desc', `${orders.length.toLocaleString('id-ID')} pesanan, ${paid.length.toLocaleString('id-ID')} lunas senilai ${money(paid.reduce((total, order) => total + paidAmount(order.payments), 0))}.${orders.length > 300 ? ' Tabel menampilkan 300 terbaru.' : ''}`));
     }
-    root.body.append(
-      table(
-        [
-          { label: 'Pesanan', className: 'nowrap', cell: (order) => order.number },
-          { label: 'Waktu', cell: (order) => dateTime(order.paidAt ?? order.createdAt) },
-          { label: 'Jenis', cell: (order) => badge(JENIS[jenisOf(order)], jenisOf(order) === 'ai' ? 'info' : 'muted') },
-          { label: 'Tempat', cell: (order) => (order.channel === 'booth' ? ops.boothName(order.boothId) : `Kasir · ${ops.branchName(order.branchId)}`) },
-          { label: 'Item', cell: (order) => order.lines.map((line) => `${line.qty}× ${line.label}`).join(', ') },
-          { label: 'Dibayar dengan', cell: (order) => order.payments.filter((p) => p.status === 'paid').map((p) => PAYMENT_LABELS[p.method]).join(' + ') || '—' },
-          { label: 'Total', className: 'num', cell: (order) => money(order.total) },
-          { label: 'Status', cell: (order) => statusBadge(order) },
-        ],
-        orders.slice(0, 300),
-        { empty: 'Belum ada pesanan.', onRow: (order) => orderDialog(ops, order.id) },
-      ),
-    );
+    const columns: Column<Order>[] = [
+      { label: 'Pesanan', className: 'nowrap', cell: (order) => order.number },
+      { label: 'Waktu', cell: (order) => dateTime(order.paidAt ?? order.createdAt) },
+      { label: 'Jenis', cell: (order) => badge(JENIS[jenisOf(order)], jenisOf(order) === 'ai' ? 'info' : 'muted') },
+      { label: 'Tempat', cell: (order) => placeOf(ops, order) },
+      { label: 'Item', cell: itemsOf },
+      { label: 'Dibayar dengan', cell: (order) => methodsOf(order) || '—' },
+      { label: 'Total', className: 'num', cell: (order) => money(order.total) },
+      { label: 'Status', cell: (order) => badge(...statusOf(order)) },
+    ];
+    exportOrders(ops, root.actions, () => filteredRows(columns, orders));
+    root.body.append(table(columns, orders.slice(0, 300), { empty: 'Belum ada pesanan.', onRow: (order) => orderDialog(ops, order.id) }));
   } else if (view.tab === 'sessions') {
     const sessions = state.sessions.filter((session) => inScope(session.branchId) && withinDays(session.startedAt) && keepsSession(session, drill) && matches(ops.boothName(session.boothId), session.voucherCode ?? '', session.mode));
     root.body.append(
@@ -259,13 +248,47 @@ export function renderSales(context: PageContext): HTMLElement {
   return root.root;
 }
 
-function statusBadge(order: Order): HTMLElement {
-  if (order.status === 'void') return badge('Batal', 'muted');
-  if (order.status === 'open') return badge('Menunggu pembayaran', 'warn');
+const placeOf = (ops: Ops, order: Order) => (order.channel === 'booth' ? ops.boothName(order.boothId) : `Kasir · ${ops.branchName(order.branchId)}`);
+const itemsOf = (order: Order) => order.lines.map((line) => `${line.qty}× ${line.label}`).join(', ');
+const paidOf = (order: Order) => order.payments.filter((payment) => payment.status === 'paid');
+const methodsOf = (order: Order) => paidOf(order).map((payment) => PAYMENT_LABELS[payment.method]).join(' + ');
+
+/** Every order the filters keep, one row each, past the 300 the table shows. */
+function exportOrders(ops: Ops, actions: HTMLElement, orders: () => readonly Order[]): void {
+  const refunded = new Map<string, number>();
+  for (const refund of ops.state.refunds) refunded.set(refund.orderId, (refunded.get(refund.orderId) ?? 0) + refund.amount);
+  const headers = ['Pesanan', 'Tanggal', 'Jam', 'Jenis', 'Tempat', 'Item', 'Subtotal', 'Diskon', 'Voucher', 'Total', 'Dibayar', 'Refund', 'Dibayar dengan', 'Referensi', 'Kasir', 'Status'];
+  const rows = () => orders().map((order) => {
+    const at = order.paidAt ?? order.createdAt;
+    return [
+      order.number,
+      zonedTime(at, zone).date,
+      new Date(at).toLocaleTimeString('en-GB', { timeZone: zone }),
+      JENIS[jenisOf(order)],
+      placeOf(ops, order),
+      itemsOf(order),
+      order.subtotal,
+      order.discount,
+      order.voucherCode ?? '',
+      order.total,
+      paidAmount(order.payments),
+      refunded.get(order.id) ?? 0,
+      methodsOf(order),
+      paidOf(order).map((payment) => payment.reference).filter(Boolean).join(', '),
+      ops.state.staff.find((person) => person.id === order.staffId)?.name ?? '',
+      statusOf(order)[0],
+    ];
+  });
+  exportButtons(actions, `transaksi-${view.from || 'awal'}-sampai-${view.to || zonedTime(Date.now(), zone).date}`, headers, rows, 'Transaksi');
+}
+
+function statusOf(order: Order): Parameters<typeof badge> {
+  if (order.status === 'void') return ['Batal', 'muted'];
+  if (order.status === 'open') return ['Menunggu pembayaran', 'warn'];
   const refunded = order.lines.filter((line) => line.refunded).length;
-  if (refunded === order.lines.length) return badge('Sudah refund', 'error');
-  if (refunded) return badge('Refund sebagian', 'warn');
-  return badge('Lunas', 'ok');
+  if (refunded === order.lines.length) return ['Sudah refund', 'error'];
+  if (refunded) return ['Refund sebagian', 'warn'];
+  return ['Lunas', 'ok'];
 }
 
 /** One order: lines with per-item refund, payments, codes, receipt. */
@@ -302,12 +325,12 @@ function orderDialog(ops: Ops, orderId: string): void {
   const facts = el('dl', 'facts');
   const rows: [string, string][] = [
     ['Waktu', dateTime(order.paidAt ?? order.createdAt)],
-    ['Tempat', order.channel === 'booth' ? ops.boothName(order.boothId) : `Kasir · ${ops.branchName(order.branchId)}`],
+    ['Tempat', placeOf(ops, order)],
     ['Kasir', ops.state.staff.find((person) => person.id === order.staffId)?.name ?? '—'],
     ['Subtotal', money(order.subtotal)],
     ['Diskon', order.discount ? `−${money(order.discount)}${order.voucherCode ? ` (${order.voucherCode})` : ''}` : '—'],
     ['Total', money(order.total)],
-    ['Lunas', `${money(paidAmount(order.payments))} dengan ${order.payments.filter((p) => p.status === 'paid').map((p) => `${PAYMENT_LABELS[p.method]}${p.reference ? ` ${p.reference}` : ''}`).join(', ') || '—'}`],
+    ['Lunas', `${money(paidAmount(order.payments))} dengan ${paidOf(order).map((p) => `${PAYMENT_LABELS[p.method]}${p.reference ? ` ${p.reference}` : ''}`).join(', ') || '—'}`],
     ['Antrean', order.ticketNumbers.join(', ') || '—'],
     ['Kode sesi', order.sessionVouchers.join(', ') || '—'],
   ];

@@ -103,6 +103,9 @@ function send(res: ServerResponse, status: number, body: unknown, headers: Recor
   res.end(JSON.stringify(body));
 }
 
+/** The ?from= and ?to= of a report, in milliseconds; everything up to now without them. */
+const span = (url: URL) => ({ from: Number(url.searchParams.get('from')) || 0, to: Number(url.searchParams.get('to')) || Date.now() });
+
 function cookieOf(req: IncomingMessage): string | null {
   const match = /(?:^|;\s*)booth_session=([a-f0-9]{64})/.exec(req.headers.cookie ?? '');
   return match ? match[1] : null;
@@ -445,14 +448,22 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
     // What guests did with their QR pages, for Laporan. Emails go only to people who manage settings.
     if (path === '/api/reports/galleries' && method === 'GET') {
       demand(await signedIn(req), 'reports.view');
-      const from = Number(url.searchParams.get('from')) || 0;
-      const to = Number(url.searchParams.get('to')) || Date.now();
+      const { from, to } = span(url);
       const all = await galleryStats(dataDir).read();
       return { galleries: Object.values(all).filter((entry: GalleryStat) => entry.at >= from && entry.at <= to) };
     }
     if (path === '/api/reports/contacts' && method === 'GET') {
       demand(await signedIn(req), 'settings.manage');
       return { contacts: await galleryContacts(dataDir) };
+    }
+
+    // Guests' taps on a service, beside `since`: the first tap ever counted, before which nothing compares.
+    if (path === '/api/reports/taps' && method === 'GET') {
+      demand(await signedIn(req), 'reports.view');
+      const { from, to } = span(url);
+      const taps = (await db.query('select at, booth_id, service from booth_taps where at between $1 and $2 order by at', [from, to])).rows;
+      const first = (await db.query('select min(at) as at from booth_taps')).rows[0]?.at;
+      return { since: first ? Number(first) : null, taps: taps.map((row) => ({ at: Number(row.at), boothId: row.booth_id, service: row.service })) };
     }
 
     if (path === '/api/records' && method === 'GET') {
@@ -605,6 +616,16 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
         throw error;
       }
       throw new HttpError(405, 'Method not allowed.');
+    }
+
+    // A guest tapped a service on the first screen. Only the booth's own screens are counted.
+    if (path === '/api/public/taps' && method === 'POST') {
+      if (!(await sessionOf(req)) && !fromBoothNetwork(req)) throw new HttpError(403, 'Klik hanya dicatat dari perangkat booth.');
+      const { boothId, service } = await json<{ boothId?: unknown; service?: unknown }>(req);
+      if (service !== 'biasa' && service !== 'ai') throw new HttpError(400, 'Layanan tidak dikenal.');
+      const saved = await db.query('insert into booth_taps (at, booth_id, service) select $1, id, $3 from points where id = $2', [Date.now(), String(boothId ?? ''), service]);
+      if (!saved.rowCount) throw new HttpError(400, 'Booth tidak dikenal.');
+      return { ok: true };
     }
 
     // What the photobooth offers guests (src/ops/booth-content.ts): switches and place names, nothing private.

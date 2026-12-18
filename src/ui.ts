@@ -62,7 +62,7 @@ const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = 
   queue: { kicker: 'Pelanggan menunggu', title: 'Antrean', capture: 'Buka kamera' },
   sales: { kicker: 'Setiap rupiah', title: 'Transaksi', capture: 'Buka kamera' },
   payments: { kicker: 'Metode, biaya dan gateway', title: 'Pembayaran', capture: 'Buka kamera' },
-  reports: { kicker: 'Penjualan, kasir, jam ramai dan tutup hari', title: 'Rekap penjualan', capture: 'Buka kamera' },
+  reports: { kicker: 'Penjualan, kasir, jam ramai dan tutup hari', title: 'Laporan', capture: 'Buka kamera' },
   vouchers: { kicker: 'Kode dan acara', title: 'Voucher', capture: 'Buka kamera' },
   frames: { kicker: 'Template cetak', title: 'Bingkai', capture: 'Buka kamera' },
   branding: { kicker: 'Layar booth dan galeri', title: 'Merek', capture: 'Buka kamera' },
@@ -76,7 +76,7 @@ const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = 
 };
 
 /** Every page in the More sheet, grouped, with the icon its row shows. */
-// The admin shows six pages for now: sales, help calls, devices, the photos, the CCTV faces and the
+// The admin shows these pages for now: sales, reports, help calls, devices, the photos, the CCTV faces and the
 // logins. The other pages still open by their address; they come back to the menu when needed.
 const MENU: { group: string; items: [View, string, IconName][] }[] = [
   {
@@ -84,6 +84,8 @@ const MENU: { group: string; items: [View, string, IconName][] }[] = [
     items: [
       // Every order, as Photobooth Biasa or Photobooth AI, with its payments and refunds.
       ['sales', 'Transaksi', 'receipt'],
+      // Taps against payments, the softcopy pages and the sales reports.
+      ['reports', 'Laporan', 'chart'],
       // Guests at a booth asking for staff.
       ['help', 'Panggilan petugas', 'headset'],
       // The booths, printers and cameras: their state and setup.

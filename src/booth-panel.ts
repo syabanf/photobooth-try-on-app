@@ -3,8 +3,9 @@
 // and print with a download QR. Photobooth AI swaps the layout and shots for picking faces the
 // venue cameras caught and a place to draw them in (src/ai-booth.ts). Each screen is one step with
 // a pictogram, a title, a short instruction and one main button.
-// The camera side shows the live view, the QRIS code, or the finished sheet.
+// The camera side shows the AI photos (src/ai-showcase.ts) on the first screen, then the live view, the QRIS code, or the finished sheet.
 
+import { mountShowcase } from './ai-showcase';
 import { paintedBackdrop, type Background } from './backgrounds';
 import { icon, type IconName } from './icons';
 import { FRAMES, LAYOUTS, PAPER_LABELS, shotsFor, type BoothFrame, type BoothLayout, type LayoutDef } from './photobooth';
@@ -23,6 +24,8 @@ export interface BoothPanelHandlers {
   /** Takes the shots: the first run, or a retake. */
   onStart(): void;
   onCancel(): void;
+  /** A guest tapped a service on the first screen. */
+  onService(service: BoothService): void;
   /** The guest settled on a frame: compose the sheet, save it, print it if paid for, and show the QR. */
   onFinish(): Promise<void>;
   /** The guest left the finished screen; the next guest starts over. */
@@ -187,6 +190,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   const retake = $<HTMLButtonElement>('#boothRetake');
   const printButton = $<HTMLButtonElement>('#boothPrint');
   const aiUndo = $<HTMLButtonElement>('#boothAiUndo');
+  const showcase = mountShowcase();
   const previewCanvas = document.createElement('canvas');
   preview.append(previewCanvas);
 
@@ -229,7 +233,9 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     // The sheet takes the camera's place on the last two screens; the live view comes back after.
     result.hidden = target !== 'output';
     if (target !== 'frame' && target !== 'layout' && target !== 'ready') preview.hidden = true;
-    if (target !== 'pay') showStage(null);
+    if (target !== 'pay') showStage(target === 'welcome' ? showcase.stage : null);
+    if (target === 'welcome') showcase.start();
+    else showcase.stop();
     stageView.dataset.service = service;
     // The pickers fill the camera side; the panel shows what is picked.
     if (target === 'faces' || target === 'place') {
@@ -354,6 +360,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   drawLayouts($('#boothLayouts'), settings.layout, hiddenLayouts);
   /** A service picked on the welcome screen: its own bill, then Ringkasan. */
   function pickService(picked: BoothService): void {
+    handlers.onService(picked);
     service = picked;
     openPayment();
     goTo('summary');

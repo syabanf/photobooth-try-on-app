@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { busyHours, change, compareRange, dailySeries, daysBetween, digitalReport, discountReport, printerDays, printerReport, uptimeDays, uptimeReport, marketingReport, matchesFilter, NO_FILTER, previousRange, staffReport, takenByMethod, totals } from './insights';
+import { busyHours, change, compareRange, dailySeries, daysBetween, digitalReport, discountReport, printerDays, printerReport, uptimeDays, uptimeReport, marketingReport, matchesFilter, NO_FILTER, previousRange, staffReport, takenByMethod, tapFunnel, totals } from './insights';
 import type { ActivityEntry, Order, PaymentMethod, Refund, Voucher } from './model';
 
 const ZONE = 'Asia/Jakarta';
@@ -199,5 +199,24 @@ describe('uptimeReport', () => {
     const health = [{ boothId: 'saung', lastHeartbeat: 0, version: '', cameraConnected: true, cameraBattery: null, online: true, seen: { '2026-12-09T09': 120, '2026-12-09T10': 10, '2026-12-09T11': 120, '2026-12-10T13': 60, '2026-11-30T09': 120 } }];
     expect(uptimeReport(health, '2026-12-09', '2026-12-10')).toEqual([{ boothId: 'saung', hours: 2.6, days: 2, gaps: 1, uptime: 65 }]);
     expect(uptimeDays(health, '2026-12-09', '2026-12-10').map((day) => [day.date, day.open, day.gaps, day.uptime])).toEqual([['2026-12-09', 3, 1, 69], ['2026-12-10', 1, 0, 50]]);
+  });
+});
+
+describe('tapFunnel', () => {
+  const line = (kind: string) => ({ id: kind, kind, refId: kind, label: kind, unitPrice: 35_000, qty: 1, discount: 0, refunded: false }) as Order['lines'][number];
+  const guest = (id: string, kinds: string[], overrides: Partial<Order> = {}) => order(id, { channel: 'booth', boothId: 'saung', lines: kinds.map(line), ...overrides });
+  const tap = (service: string, at = SAT_2PM) => ({ at, boothId: 'saung', service });
+
+  it('sets taps beside the QRIS opened and the orders paid, per service', () => {
+    const orders = [guest('a', ['print']), guest('b', ['print'], { status: 'void' }), guest('c', ['preset', 'print'])];
+    const report = tapFunnel([tap('biasa'), tap('biasa'), tap('biasa'), tap('biasa'), tap('ai')], orders, [], SAT_2PM, ZONE);
+    expect(report.all).toMatchObject({ taps: 5, opened: 3, paid: 2, rate: 40, net: 70_000 });
+    expect(report.byService).toMatchObject([{ key: 'biasa', taps: 4, opened: 2, paid: 1, rate: 25 }, { key: 'ai', taps: 1, opened: 1, paid: 1, rate: 100 }]);
+    expect(report.byDay).toMatchObject([{ key: '2026-11-21', taps: 5, paid: 2 }]);
+  });
+
+  it('leaves out cashier and kiosk orders, and orders from before taps were counted', () => {
+    const orders = [order('cashier'), guest('kiosk', ['session']), guest('early', ['print'], { createdAt: SAT_2PM - 1 })];
+    expect(tapFunnel([], orders, [], SAT_2PM, ZONE).all).toMatchObject({ taps: 0, opened: 0, paid: 0, rate: 0 });
   });
 });

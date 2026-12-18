@@ -7,6 +7,8 @@ import { actionButton, el } from '../../dom';
 import type { IconName } from '../../icons';
 import { downloadBlob } from '../../render/overlay';
 import { formatRupiah } from '../cart';
+import { xlsx } from '../encoders';
+import { toCsv } from '../reports';
 import { localTimeZone, zonedTime } from '../time';
 
 export { actionButton, el };
@@ -118,16 +120,33 @@ export function table<T>(columns: Column<T>[], rows: readonly T[], options: { em
       if (column.className) td.className = column.className;
       const content = column.cell(row);
       td.append(content);
-      texts.push((typeof content === 'string' ? content : (content.textContent ?? '')).trim());
+      texts.push(cellText(content));
     }
     drawn.push({ tr, texts });
   }
-  if (rows.length >= FILTER_FROM) wrap.append(tableTools(columns.map((column) => (column.className?.includes('num') ? null : column.label)), drawn, () => emptyRow('Tidak ada baris yang cocok dengan saringan.')));
+  if (rows.length >= FILTER_FROM) wrap.append(tableTools(pickLabels(columns), drawn, () => emptyRow('Tidak ada baris yang cocok dengan saringan.')));
   wrap.append(tableEl);
   return wrap;
 }
 
+const cellText = (content: string | Node) => (typeof content === 'string' ? content : (content.textContent ?? '')).trim();
 /** Labels of the columns to offer a picker for; null for number columns, which the search box covers. */
+const pickLabels = <T>(columns: readonly Column<T>[]) => columns.map((column) => (column.className?.includes('num') ? null : column.label));
+
+/** Whether a row's cell texts pass the search box and the pickers. */
+function passes(filter: TableFilter, labels: readonly (string | null)[], texts: readonly string[]): boolean {
+  const line = texts.join(' ').toLowerCase();
+  return filter.query.toLowerCase().split(/\s+/).every((word) => line.includes(word)) && labels.every((label, at) => label === null || !filter.picked[label] || texts[at] === filter.picked[label]);
+}
+
+/** The rows a table's own search box and pickers keep, for an export of more rows than the table draws. */
+export function filteredRows<T>(columns: readonly Column<T>[], rows: readonly T[]): readonly T[] {
+  const labels = pickLabels(columns);
+  const filter = tableFilters.get(labels.join('|'));
+  if (!filter || rows.length < FILTER_FROM) return rows;
+  return rows.filter((row) => passes(filter, labels, columns.map((column) => cellText(column.cell(row)))));
+}
+
 function tableTools(labels: (string | null)[], drawn: { tr: HTMLTableRowElement; texts: string[] }[], noMatch: () => HTMLTableRowElement): HTMLElement {
   const key = labels.join('|');
   const filter = tableFilters.get(key) ?? { query: '', picked: {} };
@@ -140,18 +159,21 @@ function tableTools(labels: (string | null)[], drawn: { tr: HTMLTableRowElement;
   search.value = filter.query;
   tools.append(search);
 
-  const picks: { at: number; select: HTMLSelectElement }[] = [];
+  const picks: HTMLSelectElement[] = [];
   labels.forEach((label, at) => {
     if (label === null) return;
     const values = [...new Set(drawn.map((entry) => entry.texts[at]).filter(Boolean))];
     // A column of mostly different values (numbers, times, names of orders) is for the search box.
-    if (values.length < 2 || values.length > PICK_UP_TO || values.length === drawn.length) return;
+    if (values.length < 2 || values.length > PICK_UP_TO || values.length === drawn.length) {
+      delete filter.picked[label];
+      return;
+    }
     const select = el('select', 'input select table-pick');
     select.setAttribute('aria-label', `Saring ${label}`);
     select.add(new Option(`Semua ${label.toLowerCase()}`, ''));
     for (const value of values.sort((a, b) => a.localeCompare(b, 'id'))) select.add(new Option(value, value, false, value === filter.picked[label]));
     if (!values.includes(filter.picked[label] ?? '')) delete filter.picked[label];
-    picks.push({ at, select });
+    picks.push(select);
     tools.append(select);
     select.addEventListener('change', () => {
       if (select.value) filter.picked[label] = select.value;
@@ -166,24 +188,22 @@ function tableTools(labels: (string | null)[], drawn: { tr: HTMLTableRowElement;
     filter.query = '';
     filter.picked = {};
     search.value = '';
-    for (const { select } of picks) select.value = '';
+    for (const select of picks) select.value = '';
     apply();
   });
   tools.append(count, clear);
 
   let none: HTMLTableRowElement | null = null;
   function apply(): void {
-    const words = filter.query.toLowerCase().split(/\s+/).filter(Boolean);
     let shown = 0;
     for (const { tr, texts } of drawn) {
-      const line = texts.join(' ').toLowerCase();
-      const keep = words.every((word) => line.includes(word)) && picks.every(({ at, select }) => !select.value || texts[at] === select.value);
+      const keep = passes(filter, labels, texts);
       tr.hidden = !keep;
       if (keep) shown += 1;
     }
     const narrowed = shown < drawn.length;
     count.textContent = narrowed ? `${shown.toLocaleString('id-ID')} dari ${drawn.length.toLocaleString('id-ID')} baris` : `${drawn.length.toLocaleString('id-ID')} baris`;
-    clear.hidden = !filter.query && picks.every(({ select }) => !select.value);
+    clear.hidden = !filter.query && picks.every((select) => !select.value);
     if (shown === 0 && !none) none = noMatch();
     if (none) none.hidden = shown > 0;
   }
@@ -298,6 +318,12 @@ export function downloadText(text: string, name: string, type = 'text/csv'): voi
 
 export function downloadBytes(bytes: Uint8Array, name: string, type: string): void {
   downloadBlob(new Blob([bytes as BlobPart], { type }), name);
+}
+
+/** CSV and, with a sheet name, XLSX buttons for one table's rows, read when a button is pressed. */
+export function exportButtons(actions: HTMLElement, file: string, headers: readonly string[], rows: () => readonly (readonly (string | number)[])[], sheet?: string): void {
+  actions.append(act('CSV', 'btn btn-outline btn-sm', () => downloadText(toCsv(headers, rows()), `${file}.csv`), 'download'));
+  if (sheet) actions.append(act('XLSX', 'btn btn-outline btn-sm', () => downloadBytes(xlsx(sheet, headers, rows()), `${file}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), 'download'));
 }
 
 export function fileInput(accept: string, onFile: (file: File) => void): HTMLInputElement {

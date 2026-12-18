@@ -471,3 +471,69 @@ export function printerDays(printers: readonly Printer[], from: string, to: stri
   }
   return days.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
 }
+
+// ---------- taps against payments ----------
+
+function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+  return groups;
+}
+
+export type Jenis = 'biasa' | 'ai' | 'lain';
+
+/** Which photobooth an order paid for: an AI line makes it Photobooth AI, any other booth order Photobooth Biasa. */
+export function jenisOf(order: Order): Jenis {
+  if (order.lines.some((line) => line.kind === 'preset')) return 'ai';
+  return order.channel === 'booth' || order.lines.some((line) => line.kind === 'session') ? 'biasa' : 'lain';
+}
+
+/** One tap on a service on a booth's first screen (GET /api/reports/taps). */
+export interface Tap {
+  at: number;
+  boothId: string;
+  service: string;
+}
+
+export interface FunnelGroup {
+  key: string;
+  taps: number;
+  /** Orders whose QRIS the guest opened, paid or not. */
+  opened: number;
+  paid: number;
+  net: Rupiah;
+  /** Whole percent of taps that ended in a payment. */
+  rate: number;
+}
+
+/**
+ * Taps on a service beside the QRIS codes opened and the orders paid, in all and by service, booth
+ * and day. Only the guest screen's orders count: the kiosk sells sessions and has no tap to match.
+ * Orders made before `since`, the first tap ever counted, stay out.
+ */
+export function tapFunnel(taps: readonly Tap[], orders: readonly Order[], refunds: readonly Refund[], since: number, timeZone: string) {
+  const sold = orders.filter((order) => order.channel === 'booth' && order.createdAt >= since && !order.lines.some((line) => line.kind === 'session'));
+  const day = (time: number) => zonedTime(time, timeZone).date;
+  const group = (tapKey: (tap: Tap) => string, orderKey: (order: Order) => string): FunnelGroup[] => {
+    const tapped = groupBy(taps, tapKey);
+    const bought = groupBy(sold, orderKey);
+    return [...new Set([...tapped.keys(), ...bought.keys()])].map((key) => {
+      const own = bought.get(key) ?? [];
+      const clicks = tapped.get(key)?.length ?? 0;
+      const { orders: paid, net } = totals(own, refunds);
+      return { key, taps: clicks, opened: own.length, paid, net, rate: clicks ? Math.round((paid / clicks) * 100) : 0 };
+    });
+  };
+  const byTaps = (a: FunnelGroup, b: FunnelGroup) => b.taps - a.taps;
+  return {
+    all: group(() => '', () => '')[0] ?? { key: '', taps: 0, opened: 0, paid: 0, net: 0, rate: 0 },
+    byService: group((tap) => tap.service, jenisOf).sort(byTaps),
+    byBooth: group((tap) => tap.boothId, (order) => order.boothId ?? '').sort(byTaps),
+    byDay: group((tap) => day(tap.at), (order) => day(order.createdAt)).sort((a, b) => b.key.localeCompare(a.key)),
+  };
+}

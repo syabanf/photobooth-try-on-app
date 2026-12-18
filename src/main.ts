@@ -216,6 +216,10 @@ async function generateForGuest(): Promise<void> {
 
 const booth = mountBoothPanel({
   onStart: () => void startPhotobooth(),
+  onService(service) {
+    // Counted for Laporan, Klik dan bayar; a tap that fails to save never holds the guest up.
+    void fetch('/api/public/taps', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ boothId: guestSales?.boothId, service }) }).catch(() => {});
+  },
   onFinish: finishRun,
   onDone() {
     paidPrint = null;

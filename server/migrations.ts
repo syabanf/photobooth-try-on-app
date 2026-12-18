@@ -193,4 +193,18 @@ from records
 where collection = 'refunds';
 `,
   },
+  {
+    name: '002_booth_taps',
+    sql: `
+-- Every tap on Photobooth Biasa or Photobooth AI on a booth's first screen, so Laporan can set the
+-- taps beside the payments. No guest is named: only when, which booth and which service.
+create table booth_taps (
+  id bigint generated always as identity primary key,
+  at bigint not null,
+  booth_id text not null,
+  service text not null
+);
+create index booth_taps_at on booth_taps (at);
+`,
+  },
 ];
