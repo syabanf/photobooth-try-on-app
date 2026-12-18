@@ -97,7 +97,7 @@ const MENU: { group: string; items: [View, string, IconName][] }[] = [
       // The camera each booth photographs with: Canon, Fujifilm, a webcam or a stream.
       ['cameras', 'Kamera', 'camera'],
       // The one price per photo.
-      ['price', 'Harga', 'receipt'],
+      ['price', 'Harga', 'wallet'],
     ],
   },
   {
@@ -106,7 +106,7 @@ const MENU: { group: string; items: [View, string, IconName][] }[] = [
       // Every sheet the booths made, Photobooth AI results included.
       ['gallery', 'Galeri hasil foto', 'images'],
       // The faces the venue cameras caught for Photobooth AI, deleted per day.
-      ['cctvFaces', 'Data wajah CCTV', 'trash'],
+      ['cctvFaces', 'Data wajah CCTV', 'video'],
     ],
   },
   {

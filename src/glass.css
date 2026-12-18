@@ -51,10 +51,14 @@ body {
   box-shadow: none;
 }
 
-.stat .tile--soft,
 .card .pill-tabs,
 .card .input {
   background-color: rgb(255 255 255 / 0.62);
+}
+
+.stat-row--cards .stat .tile--soft {
+  background: linear-gradient(145deg, rgb(92 192 247 / 0.28), rgb(23 105 173 / 0.2));
+  color: var(--ink);
 }
 
 .card .input:not(:focus),
@@ -93,10 +97,35 @@ body {
   backdrop-filter: var(--glass-blur);
 }
 
-/* The help dialog's questions scroll behind its button. */
+/* Once the request is sent there is nothing left to pick. */
+.booth-help-dialog:has(.booth-help-title) .card-desc {
+  display: none;
+}
+
+/* The help dialog's questions fade out behind its button. */
+.booth-help-dialog .dialog {
+  overflow-x: hidden;
+  background: rgb(247 250 252 / 0.97);
+}
+
 .booth-help-dialog .dialog-foot {
-  background: rgb(255 255 255 / 0.7);
-  backdrop-filter: var(--glass-blur);
+  background: linear-gradient(transparent, rgb(247 250 252) 30%);
+}
+
+.booth-help-icon {
+  background: linear-gradient(145deg, #5cc0f7, #1769ad);
+}
+
+.booth-help-icon[data-tone='payment'] {
+  background: linear-gradient(145deg, #f6a94f, #cf6a12);
+}
+
+.booth-help-icon[data-tone='photo'] {
+  background: linear-gradient(145deg, #f28b88, #d83e39);
+}
+
+.booth-help-icon[data-tone='print'] {
+  background: linear-gradient(145deg, #86c48a, #3f7d44);
 }
 
 .dialog-backdrop,
@@ -263,10 +292,23 @@ body {
   color: #fff;
 }
 
-/* The service on the bill, its pictogram as tall as its name. */
-.booth-pay-service .icon {
-  width: 1em;
-  height: 1em;
+/* Every pictogram beside a name: a little taller than the text, with the same gap. */
+.shell[data-view='photobooth'] .booth-flow .icon-line {
+  gap: calc(12 * var(--k));
+}
+
+.shell[data-view='photobooth'] .booth-flow .icon-line svg {
+  width: 1.15em;
+  height: 1.15em;
+}
+
+/* The bill, on the spec's 8, 16 and 24 steps. */
+.booth-pay {
+  gap: calc(24 * var(--k));
+}
+
+.booth-pay-service {
+  gap: calc(8 * var(--k));
 }
 
 /* Photobooth AI wears the rainbow as its border. */

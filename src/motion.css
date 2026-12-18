@@ -24,6 +24,14 @@
     transform: scale(0.96);
   }
 
+  .booth-help-faq-item summary svg {
+    transition: transform 0.3s var(--ease-out);
+  }
+
+  .booth-help-faq-item[open] p {
+    animation: rise-in 0.35s var(--ease-out);
+  }
+
   /* ---------- dialogs ---------- */
 
   .dialog-backdrop,
@@ -158,6 +166,69 @@
 
   #stageView[data-step='output'] .booth-icon {
     animation: cheer 1.1s var(--ease-spring);
+  }
+}
+
+/* Under a mouse or trackpad. A touchscreen has no hover, and would leave the last tap raised. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .btn:hover:not(:active, :disabled),
+  .booth-help:hover:not(:active),
+  .booth-help-option:hover:not(:active),
+  .account-pill:hover {
+    transform: translateY(-2px);
+  }
+
+  :is(.btn-primary, .btn-secondary, .rail-action, .bar-action):hover:not(:disabled) {
+    box-shadow: 0 14px 26px -12px rgb(25 78 118 / 0.75);
+  }
+
+  :is(.booth-service, .booth-choice-option, .booth-frame, .ai-tile):hover:not(:active, :disabled) {
+    transform: translateY(-4px) scale(1.015);
+    box-shadow: 0 22px 40px -22px rgb(25 78 118 / 0.6);
+  }
+
+  .showcase > .btn:hover:not(:active) {
+    transform: scale(1.12);
+  }
+
+  .stat-row--cards .stat:hover,
+  .gallery-grid > *:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 22px 36px -22px rgb(25 78 118 / 0.55);
+  }
+
+  .stat-row--cards .stat,
+  .gallery-grid > *,
+  .booth-help-option,
+  .account-pill {
+    transition: transform 0.35s var(--ease-spring), box-shadow 0.25s ease;
+  }
+
+  /* The pictogram answers too: it tilts in a tile, and the arrow points the way. */
+  :is(.booth-service-icon, .booth-help-icon, .stat .tile--soft, .rail-item .icon, .rail-action .icon, .booth-service > svg) {
+    transition: transform 0.4s var(--ease-spring);
+  }
+
+  .booth-service:hover .booth-service-icon,
+  .booth-help-option:hover .booth-help-icon,
+  .stat:hover .tile--soft {
+    transform: rotate(-8deg) scale(1.1);
+  }
+
+  .booth-service:hover > svg {
+    transform: translateX(6px);
+  }
+
+  :is(.rail-item, .rail-action):hover .icon {
+    transform: scale(1.2) rotate(-6deg);
+  }
+
+  .data-table tbody tr {
+    transition: background-color 0.2s ease;
+  }
+
+  .data-table tbody tr:hover {
+    background-color: rgb(255 255 255 / 0.6);
   }
 }
 

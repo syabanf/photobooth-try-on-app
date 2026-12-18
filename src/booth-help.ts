@@ -25,6 +25,14 @@ export interface HelpSource {
 const CATEGORY_ICONS: Record<HelpCategory, IconName> = { screen: 'hand', payment: 'qr', photo: 'camera', print: 'printer' };
 const CALL_NEAREST = 'Panggil petugas terdekat, ya.';
 
+/** A pictogram on a coloured tile. `tone` picks the colour in src/glass.css. */
+function tile(name: IconName, tone: string): HTMLElement {
+  const box = el('span', 'booth-help-icon');
+  box.dataset.tone = tone;
+  box.append(icon(name));
+  return box;
+}
+
 /** What guests ask most, answered without calling anyone. */
 const faq = (retentionDays: number): [question: string, answer: string][] => [
   ['Sudah bayar, tapi layar belum lanjut?', 'Tunggu sebentar, booth mengecek pembayaran setiap beberapa detik. Kalau masih belum lanjut, jangan bayar lagi. Pilih Masalah pembayaran di atas dan tunjukkan bukti bayarmu ke petugas.'],
@@ -68,15 +76,13 @@ export function mountBoothHelp(button: HTMLButtonElement, source: HelpSource): {
     const draw = () => {
       const help = sales?.ops.state.helps.find((entry) => entry.id === id);
       const staff = help?.staffId ? sales?.ops.state.staff.find((person) => person.id === help.staffId)?.name : null;
-      const [title, line] =
+      const [name, tone, title, line]: [IconName, string, string, string] =
         help?.status === 'handling'
-          ? ['Sedang ditangani', `${staff ?? 'Petugas'} sedang menuju ke booth.`]
+          ? ['headset', 'screen', 'Sedang ditangani', `${staff ?? 'Petugas'} sedang menuju ke booth.`]
           : help?.status === 'done'
-            ? ['Sudah selesai', 'Petugas menandai bantuan ini selesai. Silakan lanjutkan.']
-            : ['Permintaan terkirim', 'Petugas segera datang. Fotomu dan pembayaranmu tetap aman.'];
-      const mark = el('span', 'booth-help-mark');
-      mark.append(icon(help && help.status !== 'waiting' ? 'ok' : 'clock'));
-      body.replaceChildren(mark, el('strong', 'booth-help-title', title), el('p', 'booth-help-line', line));
+            ? ['check', 'print', 'Sudah selesai', 'Petugas menandai bantuan ini selesai. Silakan lanjutkan.']
+            : ['clock', 'payment', 'Permintaan terkirim', 'Petugas segera datang. Fotomu dan pembayaranmu tetap aman.'];
+      body.replaceChildren(tile(name, tone), el('strong', 'booth-help-title', title), el('p', 'booth-help-line', line));
     };
     draw();
     if (sales) stop = sales.ops.store.subscribe(draw);
@@ -89,7 +95,7 @@ export function mountBoothHelp(button: HTMLButtonElement, source: HelpSource): {
     for (const category of Object.keys(HELP_CATEGORIES) as HelpCategory[]) {
       const option = el('button', 'booth-help-option');
       option.type = 'button';
-      option.append(icon(CATEGORY_ICONS[category]), el('span', '', HELP_CATEGORIES[category]));
+      option.append(tile(CATEGORY_ICONS[category], category), el('span', '', HELP_CATEGORIES[category]));
       option.addEventListener('click', async () => {
         for (const other of options.querySelectorAll('button')) other.disabled = true;
         try {
@@ -97,7 +103,7 @@ export function mountBoothHelp(button: HTMLButtonElement, source: HelpSource): {
           follow(body, help.id);
         } catch (error) {
           console.error(error);
-          body.replaceChildren(el('strong', 'booth-help-title', 'Permintaan belum terkirim'), el('p', 'booth-help-line', CALL_NEAREST));
+          body.replaceChildren(tile('alert', 'photo'), el('strong', 'booth-help-title', 'Permintaan belum terkirim'), el('p', 'booth-help-line', CALL_NEAREST));
         }
       });
       options.append(option);
@@ -108,7 +114,9 @@ export function mountBoothHelp(button: HTMLButtonElement, source: HelpSource): {
       const item = el('details', 'booth-help-faq-item');
       // One shared name, so opening an answer closes the last one.
       item.name = 'booth-faq';
-      item.append(el('summary', '', question), el('p', '', answer));
+      const summary = el('summary', '', question);
+      summary.append(icon('chevron'));
+      item.append(summary, el('p', '', answer));
       questions.append(item);
     }
     body.append(options, questions);
@@ -117,6 +125,7 @@ export function mountBoothHelp(button: HTMLButtonElement, source: HelpSource): {
     done.addEventListener('click', close);
     dialog = openDialog({ title: 'Butuh bantuan?', description: 'Pilih kendalanya dan petugas akan datang, atau baca jawaban di bawah.', body: [body], footer: [done] });
     dialog.root.classList.add('booth-help-dialog');
+    dialog.root.querySelector('.dialog-head')!.prepend(tile('headset', 'screen'));
     // The dialog's own close button and backdrop end the follow-up too.
     for (const closer of dialog.root.querySelectorAll('[data-close]')) closer.addEventListener('click', () => stop());
   };
