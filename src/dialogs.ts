@@ -3,6 +3,7 @@
 
 import { AccountError } from './account/model';
 import { iconButton } from './icons';
+import { leave } from './motion';
 
 export interface DialogHandle {
   root: HTMLElement;
@@ -60,7 +61,7 @@ export function openDialog({ title, description, body, footer }: DialogOptions):
     root,
     close() {
       document.removeEventListener('keydown', onKey);
-      root.remove();
+      leave(root);
       returnFocus?.focus();
     },
   };
@@ -137,7 +138,7 @@ export function waitScreen(title: string, hint: string, stepMs: number): WaitHan
     close() {
       window.clearInterval(timer);
       window.removeEventListener('keydown', holdKeys, true);
-      root.remove();
+      leave(root);
     },
   };
 }

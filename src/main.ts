@@ -311,7 +311,9 @@ async function reloadContent(): Promise<void> {
   const [enabled, next, faceServer] = await Promise.all([aiEditEnabled(), fetchBoothContent(), aiBoothEnabled()]);
   aiKey = enabled;
   applyContent(next);
-  booth.setAiService(faceServer);
+  // A booth server that is restarting says nothing about AI: keep what is on screen and ask again soon.
+  if (faceServer === null) setTimeout(reloadContent, 3_000);
+  else booth.setAiService(faceServer);
 }
 void reloadContent();
 // A guest booth has no live connection, so it checks again on focus and every minute. That also

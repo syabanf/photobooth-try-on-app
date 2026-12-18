@@ -2,6 +2,8 @@
 // photo page) or the staff app with the camera. A tab locked to a display goes back to it first.
 
 import './style.css';
+import './glass.css';
+import './motion.css';
 import { displayRoute } from './ops/ui/display-route';
 import { enforceDisplayLock } from './ops/ui/display-lock';
 

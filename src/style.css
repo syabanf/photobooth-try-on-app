@@ -10072,48 +10072,94 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 }
 
 /* ---------- The first screen: the booth's AI photos, one after another ---------- */
-.booth-stage:has(.showcase) {
-  place-items: stretch;
+.showcase,
+.showcase-slides,
+.showcase-slide {
+  position: absolute;
+  inset: 0;
 }
 
-.showcase {
+.showcase-slide {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  justify-items: center;
-  gap: calc(20 * var(--k));
-  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  padding: calc(40 * var(--k)) calc(40 * var(--k)) calc(124 * var(--k));
+  overflow: hidden;
+}
+
+/* The photo on show, blurred, fills the stage behind itself (--photo from src/ai-showcase.ts). */
+.showcase-slide::before {
+  content: '';
+  position: absolute;
+  inset: calc(-60 * var(--k));
+  background: var(--photo) center / cover;
+  filter: blur(calc(44 * var(--k))) saturate(1.4);
 }
 
 .showcase-photo {
-  align-self: center;
+  position: relative;
   max-width: 100%;
   max-height: 100%;
-  border-radius: var(--radius-card);
-  box-shadow: 0 calc(12 * var(--k)) calc(40 * var(--k)) rgb(25 78 118 / 0.2);
-  animation: showcase-in 0.6s ease-out;
+  border-radius: calc(24 * var(--k));
+  box-shadow: 0 calc(30 * var(--k)) calc(70 * var(--k)) calc(-20 * var(--k)) rgb(8 26 40 / 0.65);
 }
 
-/* Scenery is a plain photo, so it fills the frame a 4R sheet would. */
-.showcase[data-source='scenery'] .showcase-photo {
+/* Scenery runs to the stage's edges. */
+.showcase-slide[data-source='scenery'] .showcase-photo {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+  border-radius: 0;
   object-fit: cover;
 }
 
 .showcase-caption {
-  margin: 0;
+  position: absolute;
+  bottom: calc(36 * var(--k));
+  left: 50%;
   padding: calc(12 * var(--k)) calc(28 * var(--k));
   border-radius: var(--radius-pill);
-  background: var(--card);
   color: var(--ink);
   font-size: calc(26 * var(--k));
   font-weight: 600;
+  white-space: nowrap;
+  transform: translateX(-50%);
 }
 
-@keyframes showcase-in {
-  from {
-    opacity: 0;
-  }
+.showcase-slides {
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.showcase > .btn {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: max(48px, calc(80 * var(--k)));
+  height: max(48px, calc(80 * var(--k)));
+  margin-top: calc(-40 * var(--k));
+  padding: 0;
+  border-radius: 50%;
+  color: var(--ink);
+}
+
+.showcase > .btn .icon {
+  width: calc(36 * var(--k));
+  height: calc(36 * var(--k));
+}
+
+.showcase-back {
+  left: calc(36 * var(--k));
+}
+
+.showcase-back .icon {
+  rotate: 180deg;
+}
+
+.showcase-next {
+  right: calc(36 * var(--k));
 }
 
 /* ---------- The bill: the faces the venue cameras caught, scrolling up (src/face-reel.ts) ---------- */

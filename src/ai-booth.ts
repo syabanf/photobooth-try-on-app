@@ -9,13 +9,13 @@ import { el } from './ops/ui/kit';
 
 export const MAX_AI_FACES = 6;
 
-/** Whether this booth's server has a face-generate server to talk to. */
-export async function aiBoothEnabled(): Promise<boolean> {
+/** Whether this booth's server has a face-generate server to talk to; null when it did not answer. */
+export async function aiBoothEnabled(): Promise<boolean | null> {
   try {
     const response = await fetch('/api/facegen/status', { cache: 'no-store' });
-    return response.ok && Boolean(((await response.json()) as { enabled?: boolean }).enabled);
+    return response.ok ? Boolean(((await response.json()) as { enabled?: boolean }).enabled) : null;
   } catch {
-    return false;
+    return null;
   }
 }
 

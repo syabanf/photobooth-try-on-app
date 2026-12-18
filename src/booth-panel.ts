@@ -10,6 +10,7 @@
 
 import { mountShowcase } from './ai-showcase';
 import { mountFaceReel } from './face-reel';
+import { enter } from './motion';
 import { paintedBackdrop, type Background } from './backgrounds';
 import { icon, type IconName } from './icons';
 import { FRAMES, LAYOUTS, PAPER_LABELS, shotsFor, type BoothFrame, type BoothLayout, type LayoutDef } from './photobooth';
@@ -157,6 +158,9 @@ const SCREENS: Record<BoothStep, Screen> = {
   output: { icon: 'check', title: 'Selesai!', hint: SOFTCOPY_QR ? 'Scan QR untuk download softcopy fotomu.' : 'Ambil fotomu di printer.', next: 'Selesai' },
 };
 
+/** The screens in visit order, which tells Kembali from going on. */
+const ORDER = Object.keys(SCREENS) as BoothStep[];
+
 /** A step's title, as the guest reads it on screen. */
 export const screenTitle = (step: BoothStep): string => SCREENS[step].title;
 
@@ -240,6 +244,10 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   const backOf = (from: BoothStep): BoothStep | undefined => (from === 'ready' && oneLayout() ? undefined : SCREENS[from].back);
 
   function goTo(target: BoothStep): void {
+    if (target !== step) {
+      const x = ORDER.indexOf(target) > ORDER.indexOf(step) ? 48 : -48;
+      enter([pictogram, title, hint, $('.booth-body'), next], { x });
+    }
     step = target;
     const screen = SCREENS[target];
     const shown = target === 'summary' ? 'pay' : target === 'faces' || target === 'place' ? 'ai' : target;
@@ -474,6 +482,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     settings: () => ({ ...settings, ...(service === 'ai' ? { layout: 'L' as const } : {}) }),
     step: () => step,
     setAiService(available) {
+      if (available === aiService) return;
       aiService = available;
       drawServices($('#boothServices'), aiService, pickService);
     },

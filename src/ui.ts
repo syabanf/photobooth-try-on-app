@@ -1,3 +1,4 @@
+import { enter } from './motion';
 import { openDialog } from './dialogs';
 import { hydrateIcons, icon, type IconName } from './icons';
 
@@ -284,6 +285,7 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
       retry.hidden = !showRetry;
     },
     setView(view) {
+      const moved = $<HTMLElement>('.shell').dataset.view !== view;
       const railView = RAIL_PARENT[view] ?? view;
       for (const button of navButtons) button.dataset.active = String(button.dataset.view === railView);
       // The open page's group unfolds, so the rail always shows where you are.
@@ -313,6 +315,8 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
       $<HTMLElement>('#studioView').hidden = view !== 'presets';
       $<HTMLElement>('#gatePanel').hidden = view !== 'gate';
       $<HTMLElement>('#boothPanel').hidden = view !== 'photobooth';
+      if (moved && view === 'dashboard') enter($('#dashboardView').children, { y: 16 });
+      else if (moved && isOpsView(view)) enter([$('#opsView')], { y: 16 });
       for (const button of captureButtons) {
         button.setAttribute('aria-label', VIEWS[view].capture);
         button.title = VIEWS[view].capture;

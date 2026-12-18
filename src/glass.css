@@ -1,0 +1,416 @@
+/* The glass look, layered over style.css: frosted panels over a soft wash of the logo's colours.
+
+   The wash is already soft, so most surfaces are only translucent. backdrop-filter runs where
+   sharp content can pass behind (menu, dialogs, captions over a photo) and never over the live
+   view, which already loads the booth computer. */
+
+:root {
+  --glass: rgb(255 255 255 / 0.58);
+  --glass-strong: rgb(255 255 255 / 0.8);
+  --glass-line: rgb(255 255 255 / 0.85);
+  --glass-ink: rgb(18 62 96 / 0.92);
+  /* Darker than the flat look's: small text sits on the wash's blue corner too. */
+  --muted: #4f5659;
+  --glass-shadow: 0 10px 34px -14px rgb(25 78 118 / 0.32), inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --glass-blur: blur(28px) saturate(1.6);
+  --radius-card: 18px;
+  --radius-hero: 26px;
+  --wash:
+    radial-gradient(48% 56% at 6% 4%, rgb(115 205 238 / 0.62), transparent 70%),
+    radial-gradient(42% 50% at 96% 8%, rgb(243 208 62 / 0.34), transparent 70%),
+    radial-gradient(46% 54% at 100% 92%, rgb(90 151 94 / 0.36), transparent 70%),
+    radial-gradient(40% 48% at 52% 104%, rgb(246 188 147 / 0.46), transparent 70%),
+    radial-gradient(40% 44% at 40% 46%, rgb(57 169 245 / 0.2), transparent 70%),
+    #e6f1f8;
+}
+
+body {
+  background: var(--wash) fixed;
+}
+
+.ambient {
+  display: none;
+}
+
+/* ---------- surfaces ---------- */
+
+.card,
+.stat-row--cards .stat,
+.table-wrap,
+.usage-track {
+  border: 1px solid var(--glass-line);
+  background-color: var(--glass);
+  box-shadow: var(--glass-shadow);
+}
+
+/* A panel inside a panel is a lighter pane, without a second shadow. */
+.card :is(.card, .table-wrap),
+.stat {
+  border: 1px solid rgb(255 255 255 / 0.7);
+  background-color: rgb(255 255 255 / 0.46);
+  box-shadow: none;
+}
+
+.stat .tile--soft,
+.card .pill-tabs,
+.card .input {
+  background-color: rgb(255 255 255 / 0.62);
+}
+
+.card .input:not(:focus),
+.input:not(:focus) {
+  border-color: rgb(25 78 118 / 0.16);
+}
+
+.pill-tabs,
+.btn-outline,
+.account-pill {
+  border: 1px solid var(--glass-line);
+  background-color: var(--glass-strong);
+}
+
+.btn-outline:hover {
+  background-color: #fff;
+}
+
+/* ---------- menu ---------- */
+
+.rail,
+.bottombar {
+  border: 1px solid rgb(255 255 255 / 0.22);
+  background: linear-gradient(160deg, rgb(39 105 155 / 0.86), var(--glass-ink) 45%);
+  box-shadow: var(--shadow-float), inset 0 1px 0 rgb(255 255 255 / 0.28);
+  backdrop-filter: var(--glass-blur);
+}
+
+/* ---------- over everything ---------- */
+
+.dialog,
+.wait-card {
+  border: 1px solid var(--glass-line);
+  background: rgb(255 255 255 / 0.84);
+  box-shadow: var(--shadow-float), inset 0 1px 0 #fff;
+  backdrop-filter: var(--glass-blur);
+}
+
+/* The help dialog's questions scroll behind its button. */
+.booth-help-dialog .dialog-foot {
+  background: rgb(255 255 255 / 0.7);
+  backdrop-filter: var(--glass-blur);
+}
+
+.dialog-backdrop,
+.wait-root {
+  background: rgb(18 58 89 / 0.42);
+  backdrop-filter: blur(6px);
+}
+
+/* ---------- photobooth ---------- */
+
+/* The mascot sheet's rainbow and hills, seen through the frosted panel. */
+.shell:is([data-view='photobooth'], [data-view='presets']) .workspace {
+  --arc: min(52vw, 1000px);
+  background:
+    url('/we/trees.png') right -40px bottom -14px / min(34vw, 560px) auto no-repeat,
+    url('/we/trees.png') left -60px bottom -14px / min(30vw, 460px) auto no-repeat,
+    radial-gradient(circle at 50% 100%, transparent 44%, #8ae0ff 44.3% 48.5%, #bffd66 48.8% 53%, #fff384 53.3% 57.5%, #ffc574 57.8% 62%, #ff7d77 62.3% 66.5%, transparent 66.8%) right calc(var(--arc) * -0.24) bottom 0 / var(--arc) calc(var(--arc) * 0.5) no-repeat,
+    var(--wash);
+}
+
+.shell.booth-customer-mode .workspace {
+  border-radius: 0;
+}
+
+.shell.booth-customer-mode .topbar {
+  padding: 0 calc(36 * var(--k));
+  background: none;
+}
+
+/* Under those sizes the panel sits below the stage, and the page scrolls to it. */
+@media (max-width: 1023px) and (orientation: landscape), (max-width: 699px) {
+  .shell.booth-customer-mode .main {
+    padding: 0 12px 12px !important;
+    overflow-y: auto;
+  }
+
+  .shell.booth-customer-mode .stage {
+    max-height: 42dvh;
+  }
+}
+
+/* The stage and the panel float on the scene. The bar above them is 72 spec pixels. */
+@media (min-width: 1024px) and (orientation: landscape), (min-width: 700px) and (orientation: portrait) {
+  .shell.booth-customer-mode .stage-layout {
+    gap: calc(24 * var(--k));
+    height: calc(100dvh - 72 * var(--k));
+    padding: 0 calc(24 * var(--k)) calc(24 * var(--k));
+  }
+
+  .shell.booth-customer-mode :is(.stage-card, .booth-flow) {
+    border-radius: calc(40 * var(--k));
+  }
+}
+
+/* The blue shows only while the camera is off or starting. */
+.shell[data-view='photobooth'] .stage-card {
+  background: linear-gradient(150deg, #2a75ac, #123a59);
+  box-shadow: 0 calc(24 * var(--k)) calc(60 * var(--k)) calc(-28 * var(--k)) rgb(18 58 89 / 0.5);
+}
+
+.shell[data-view='photobooth'] .stage-card::after {
+  display: none;
+}
+
+.shell[data-view='photobooth'] :is(.booth-stage, #stageView[data-step='frame'] .sheet-float, #stageView[data-step='output'] .stage-result),
+.shell #stageView:is([data-step='frame'], [data-step='output']) .stage-card {
+  background:
+    url('/we/sky.png') right calc(48 * var(--k)) top calc(40 * var(--k)) / min(40%, calc(420 * var(--k))) auto no-repeat,
+    url('/we/trees.png') left -40px bottom -10px / min(30%, calc(360 * var(--k))) auto no-repeat,
+    url('/we/trees.png') right -60px bottom -10px / min(26%, calc(320 * var(--k))) auto no-repeat,
+    var(--wash);
+}
+
+.shell[data-view='photobooth'] .booth-flow {
+  padding: calc(40 * var(--k));
+  border: 1px solid var(--glass-line);
+  background: linear-gradient(165deg, rgb(255 255 255 / 0.86), rgb(255 255 255 / 0.62));
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur);
+}
+
+/* The title block reads from the left, its pictogram on a blue tile. */
+.booth-head {
+  justify-items: start;
+  text-align: left;
+}
+
+.booth-icon {
+  display: grid;
+  place-items: center;
+  width: calc(72 * var(--k));
+  height: calc(72 * var(--k));
+  margin-bottom: calc(8 * var(--k));
+  border-radius: calc(22 * var(--k));
+  background: linear-gradient(145deg, var(--primary), #1769ad);
+  box-shadow: 0 calc(10 * var(--k)) calc(24 * var(--k)) calc(-8 * var(--k)) rgb(23 105 173 / 0.7);
+}
+
+.booth-icon svg {
+  width: calc(38 * var(--k));
+  height: calc(38 * var(--k));
+  color: #fff;
+}
+
+.booth-title {
+  font-size: calc(44 * var(--k));
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+/* Room for the cards' shadows, which the scrolling body would cut. */
+.booth-body {
+  margin: calc(-20 * var(--k));
+  padding: calc(20 * var(--k));
+}
+
+.shell.booth-customer-mode .topbar .badge:empty {
+  display: none;
+}
+
+/* How far along the visit is. The first screen has no bar. */
+#stageView {
+  --done: 0%;
+}
+
+#stageView[data-step='summary'] { --done: 20%; }
+#stageView[data-step='pay'] { --done: 35%; }
+#stageView:is([data-step='layout'], [data-step='faces']) { --done: 50%; }
+#stageView:is([data-step='ready'], [data-step='place']) { --done: 65%; }
+#stageView[data-step='frame'] { --done: 85%; }
+#stageView[data-step='output'] { --done: 100%; }
+
+#stageView:not([data-step='welcome']) .booth-head::before {
+  content: '';
+  width: 100%;
+  height: calc(8 * var(--k));
+  margin-bottom: calc(16 * var(--k));
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--we-red), var(--we-orange), var(--we-yellow), var(--we-green), var(--we-sky)) left / var(--done) 100% no-repeat, rgb(25 78 118 / 0.12);
+  transition: background-size 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ---------- photobooth: choices and buttons ---------- */
+
+.shell[data-view='photobooth'] :is(.booth-service, .booth-choice-option, .booth-frame, .layout-tile, .ai-tile) {
+  border-color: var(--glass-line);
+  border-radius: calc(26 * var(--k));
+  background-color: rgb(255 255 255 / 0.6);
+}
+
+/* Shadow only where no ring marks the picked one. */
+.shell[data-view='photobooth'] .booth-service {
+  min-height: calc(152 * var(--k));
+  box-shadow: var(--glass-shadow);
+}
+
+.shell[data-view='photobooth'] .booth-service:hover {
+  background-color: rgb(255 255 255 / 0.86);
+}
+
+.booth-service-icon {
+  border-radius: calc(24 * var(--k));
+  background: linear-gradient(145deg, #5cc0f7, #1769ad);
+  color: #fff;
+}
+
+/* The service on the bill, its pictogram as tall as its name. */
+.booth-pay-service .icon {
+  width: 1em;
+  height: 1em;
+}
+
+/* Photobooth AI wears the rainbow as its border. */
+.shell[data-view='photobooth'] .booth-service[data-service='ai'] {
+  border-color: transparent;
+  background:
+    linear-gradient(rgb(255 255 255 / 0.94), rgb(255 255 255 / 0.94)) padding-box,
+    linear-gradient(100deg, var(--we-red), var(--we-orange), var(--we-yellow), var(--we-green), var(--we-sky)) border-box;
+}
+
+.booth-service[data-service='ai'] .booth-service-icon {
+  background: linear-gradient(145deg, #f6a94f, #d83e39);
+}
+
+.shell[data-view='photobooth'] .booth-choice-option[aria-checked='true'],
+.shell[data-view='photobooth'] .booth-frame.is-active {
+  border-color: var(--primary);
+  background-color: rgb(255 255 255 / 0.9);
+}
+
+.shell[data-view='photobooth'] .booth-flow .btn.booth-primary,
+.shell[data-view='photobooth'] .booth-flow #boothPay .btn-primary {
+  background: linear-gradient(145deg, #2f9ae8, #1769ad);
+  box-shadow: 0 calc(16 * var(--k)) calc(32 * var(--k)) calc(-14 * var(--k)) rgb(23 105 173 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.4);
+}
+
+.shell[data-view='photobooth'] .booth-flow .btn.booth-back,
+.shell[data-view='photobooth'] .booth-help {
+  border: 1px solid var(--glass-line);
+  background: rgb(255 255 255 / 0.5);
+  box-shadow: none;
+}
+
+.shell[data-view='photobooth'] .booth-help {
+  font-size: calc(24 * var(--k));
+}
+
+.booth-guide {
+  padding: 0;
+  gap: calc(14 * var(--k));
+  list-style: none;
+  counter-reset: guide;
+}
+
+.booth-guide li {
+  position: relative;
+  min-height: calc(32 * var(--k));
+  padding: calc(3 * var(--k)) 0 0 calc(46 * var(--k));
+  counter-increment: guide;
+}
+
+.booth-guide li::before {
+  content: counter(guide);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: calc(32 * var(--k));
+  height: calc(32 * var(--k));
+  border-radius: 50%;
+  background: rgb(25 78 118 / 0.1);
+  color: var(--ink);
+  font-size: calc(16 * var(--k));
+  font-weight: 700;
+}
+
+/* The first screen drops the pictogram, so Mounty fits beside the hello under the steps. */
+#stageView[data-step='welcome'] .booth-icon {
+  display: none;
+}
+
+.booth-hello {
+  flex-direction: row-reverse;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.booth-hello-bubble {
+  align-self: center;
+}
+
+.booth-hello-bubble::after {
+  display: none;
+}
+
+.booth-mascot {
+  height: 100%;
+  max-height: calc(220 * var(--k));
+}
+
+/* A small upright screen has no room left for the hello. */
+@media (orientation: portrait) and (min-width: 700px) and (max-height: 1500px) {
+  .booth-hello {
+    display: none;
+  }
+}
+
+/* ---------- photobooth: the camera side ---------- */
+
+/* A gold hairline inside the stage's edge, like the mat of a framed print. */
+.booth-stage::after {
+  content: '';
+  position: absolute;
+  inset: calc(16 * var(--k));
+  z-index: 1;
+  border: 1.5px solid rgb(243 208 62 / 0.75);
+  border-radius: calc(26 * var(--k));
+  pointer-events: none;
+}
+
+/* The pickers and the payment page need the whole stage. */
+.booth-stage:is(:has(.ai-stage), :has(.booth-stage-checkout))::after {
+  display: none;
+}
+
+.showcase > .btn,
+.showcase-caption,
+.face-reel-caption,
+.booth-hello-bubble {
+  border: 1px solid var(--glass-line);
+  background: rgb(255 255 255 / 0.72);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur);
+}
+
+/* ---------- where glass does not work ---------- */
+
+@media (prefers-contrast: more) {
+  :root {
+    --glass: #fff;
+    --glass-strong: #fff;
+    --glass-ink: var(--ink);
+  }
+
+  .dialog,
+  .wait-card,
+  .shell[data-view='photobooth'] .booth-flow {
+    background: #fff;
+  }
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+}
