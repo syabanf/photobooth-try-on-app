@@ -10115,3 +10115,63 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
     opacity: 0;
   }
 }
+
+/* ---------- The bill: the faces the venue cameras caught, scrolling up (src/face-reel.ts) ---------- */
+.booth-stage:has(.face-reel) {
+  place-items: stretch;
+}
+
+.face-reel {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: calc(20 * var(--k));
+  min-height: 0;
+}
+
+.face-reel-window {
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  /* The faces fade in at the bottom and out at the top. */
+  mask-image: linear-gradient(transparent, #000 8%, #000 92%, transparent);
+}
+
+.face-reel-track {
+  will-change: transform;
+}
+
+.face-reel-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: calc(16 * var(--k));
+  padding-bottom: calc(16 * var(--k));
+}
+
+.face-reel-grid img {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: calc(18 * var(--k));
+  background: rgb(255 255 255 / 0.15);
+  box-shadow: 0 calc(6 * var(--k)) calc(20 * var(--k)) rgb(25 78 118 / 0.18);
+}
+
+.face-reel-caption {
+  margin: 0;
+  padding: calc(12 * var(--k)) calc(28 * var(--k));
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  color: var(--ink);
+  font-size: calc(26 * var(--k));
+  font-weight: 600;
+}
+
+.face-reel[data-empty='true'] .face-reel-window {
+  display: none;
+}
+
+.face-reel[data-empty='true'] {
+  align-content: center;
+}

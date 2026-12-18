@@ -214,7 +214,15 @@ async function generateForGuest(): Promise<void> {
   }
 }
 
+/** Whether the photobooth screen now open shows the live view (CAMERA_STEPS in src/booth-panel.ts). */
+let boothWantsCamera = false;
+
 const booth = mountBoothPanel({
+  onCameraNeeded(on) {
+    boothWantsCamera = on;
+    // The panel reports its first screen while this module is still loading.
+    setTimeout(syncBoothCamera);
+  },
   onStart: () => void startPhotobooth(),
   onService(service) {
     // Counted for Laporan, Klik dan bayar; a tap that fails to save never holds the guest up.
@@ -367,7 +375,9 @@ function showView(view: View): void {
   state.view = view;
   ui.setView(view);
   // The camera starts on the first page that needs it, so a manager's laptop never asks for it.
-  if (CAMERA_VIEWS.includes(view) && !cameraRequested) {
+  // The photobooth turns it on and off by screen (syncBoothCamera).
+  if (view === 'photobooth') syncBoothCamera();
+  else if (CAMERA_VIEWS.includes(view) && !cameraRequested) {
     cameraRequested = true;
     void boot();
   }
@@ -630,27 +640,71 @@ async function captureFaces(): Promise<HTMLCanvasElement[]> {
 let cameraRequested = false;
 /** The source the preview is showing, which for "auto" may be the DSLR. */
 let liveSource = readSource();
+/** Counts boots and stops, so a camera that answers after the guest moved on is closed, not shown. */
+let cameraTurn = 0;
+/** The status line the camera wrote last, which stopping it takes away again. */
+let cameraMessage = '';
 
-async function boot(): Promise<void> {
-  const source = readSource();
-  setStatus(`Menyalakan ${describeSource(source).toLowerCase()}…`);
+function cameraStatus(text: string, kind: StatusKind = 'info', retry = false): void {
+  cameraMessage = text;
+  setStatus(text, kind, retry);
+}
+
+/**
+ * The photobooth's live view runs only on the screens that show it: the DSLR's stream loads the
+ * booth computer, and the other screens hide it anyway. Leaving them closes the camera, which also
+ * stops gphoto2 on the booth server; the next screen with the live view starts it again.
+ */
+function syncBoothCamera(): void {
+  if (state.view !== 'photobooth') return;
+  if (boothWantsCamera && !cameraRequested) {
+    cameraRequested = true;
+    void boot();
+  } else if (!boothWantsCamera && cameraRequested) {
+    cameraRequested = false;
+    stopCamera();
+  }
+}
+
+function stopCamera(): void {
+  cameraTurn += 1;
   camera?.close();
   camera = null;
   state.cameraLive = false;
+  video.srcObject = null;
+  cancelAnimationFrame(state.rafId);
+  // A camera message, and its Coba lagi, belong to the screen that shows the camera. Another
+  // message, such as the print's, stays.
+  if (state.status === cameraMessage) setStatus('');
+}
+
+async function boot(): Promise<void> {
+  const source = readSource();
+  const turn = ++cameraTurn;
+  cameraStatus(`Menyalakan ${describeSource(source).toLowerCase()}…`);
+  camera?.close();
+  camera = null;
+  state.cameraLive = false;
+  let opened: OpenedSource | null = null;
   try {
     // The USB DSLR comes first on every load, even where a webcam was picked before; the webcam is
     // the fallback when the DSLR does not answer. A chosen IP or network camera is left as it is.
-    liveSource = source;
+    let shows = source;
     if (source.kind === 'auto' || source.kind === 'device') {
-      camera = await startCamera(video, PHOTOBOOTH_CAMERA).catch(() => null);
-      if (camera) liveSource = PHOTOBOOTH_CAMERA;
+      opened = await startCamera(video, PHOTOBOOTH_CAMERA).catch(() => null);
+      if (opened) shows = PHOTOBOOTH_CAMERA;
     }
-    camera ??= await startCamera(video, source);
+    if (turn !== cameraTurn) return opened?.close();
+    opened ??= await startCamera(video, source);
+    if (turn !== cameraTurn) return opened.close();
+    camera = opened;
+    liveSource = shows;
   } catch (e) {
+    if (turn !== cameraTurn) return;
     // IP camera failures carry their own explanation; browser errors map to a known message.
     const own = e instanceof Error && e.name === 'Error';
     const message = own ? (e as Error).message : CAMERA_MESSAGES[classifyCameraError(e)];
-    setStatus(message, 'error', true);
+    cameraStatus(message, 'error', true);
     if (customerMode) help.ask('photo', message);
     console.error(e);
     return;
@@ -658,7 +712,7 @@ async function boot(): Promise<void> {
   state.cameraLive = true;
   state.lastVideoTime = -1;
   showCameraName();
-  setStatus('Siap', 'ok');
+  cameraStatus('Siap', 'ok');
   void loadGestureRecognizer();
   if (loopShouldRun()) startLoop();
 }
@@ -836,7 +890,8 @@ async function startBusiness(account: Account): Promise<Ops> {
   attachCamera();
   document.addEventListener('vto:camera-changed', () => {
     attachCamera();
-    void boot();
+    // On a photobooth screen without the live view, the new camera waits for the next one that has it.
+    if (state.view !== 'photobooth' || boothWantsCamera) void boot();
   });
 
   return ops;
