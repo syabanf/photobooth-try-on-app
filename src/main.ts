@@ -472,14 +472,18 @@ function schedulePreview(): void {
   previewTimer = window.setTimeout(() => void refreshPreview(), 120);
 }
 
+/** A run asked for before the camera was on. boot() starts it. */
+let startWhenLive = false;
+
 async function startPhotobooth(): Promise<void> {
   if (state.booth.running) return;
-  if (!state.cameraLive) {
-    setStatus('Nyalakan kamera dulu.', 'warn');
-    return;
-  }
   if (!booth.canStart()) {
     setStatus('Bayar dulu dengan QRIS, lalu buka Siap Foto.', 'warn');
+    return;
+  }
+  // The camera was off on the screen before this one. The status line already says how it is doing.
+  if (!state.cameraLive) {
+    startWhenLive = true;
     return;
   }
   const settings = booth.settings();
@@ -674,6 +678,7 @@ function stopCamera(): void {
   camera?.close();
   camera = null;
   state.cameraLive = false;
+  startWhenLive = false;
   video.srcObject = null;
   cancelAnimationFrame(state.rafId);
   // A camera message, and its Coba lagi, belong to the screen that shows the camera. Another
@@ -718,6 +723,9 @@ async function boot(): Promise<void> {
   cameraStatus('Siap', 'ok');
   void loadGestureRecognizer();
   if (loopShouldRun()) startLoop();
+  const wanted = startWhenLive;
+  startWhenLive = false;
+  if (wanted && state.view === 'photobooth' && booth.step() === 'ready') void startPhotobooth();
 }
 
 ui.setView(state.view);

@@ -341,7 +341,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     }, service);
   }
 
-  /** The countdown starts on its own; Siap Foto waits only after Batal or with no camera. */
+  /** The countdown starts on its own once the camera is on; Siap Foto waits only after Batal. */
   function startRun(): void {
     goTo('ready');
     handlers.onStart();

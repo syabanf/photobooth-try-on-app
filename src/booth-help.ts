@@ -4,7 +4,7 @@
 // here touches the run: the photos, the payment and the step stay where they were. The booth also
 // asks on its own when the printer or the camera fails.
 
-import { MAX_RETAKES } from './booth-panel';
+import { MAX_RETAKES, SOFTCOPY_QR } from './booth-panel';
 import { openDialog, type DialogHandle } from './dialogs';
 import { el } from './dom';
 import { HELP_CATEGORIES } from './ops/help';
@@ -37,7 +37,7 @@ function tile(name: IconName, tone: string): HTMLElement {
 const faq = (retentionDays: number): [question: string, answer: string][] => [
   ['Sudah bayar, tapi layar belum lanjut?', 'Tunggu sebentar, booth mengecek pembayaran setiap beberapa detik. Kalau masih belum lanjut, jangan bayar lagi. Pilih Masalah pembayaran di atas dan tunjukkan bukti bayarmu ke petugas.'],
   ['Bisa ulangi foto?', `Bisa, sampai ${MAX_RETAKES} kali tanpa bayar lagi. Ketuk Ulangi foto setelah sesi selesai, sebelum fotomu dicetak.`],
-  ['Bagaimana cara download fotonya?', `Scan QR di layar Selesai dengan kamera ponsel. Link-nya berlaku ${retentionDays} hari.`],
+  ...(SOFTCOPY_QR ? [['Bagaimana cara download fotonya?', `Scan QR di layar Selesai dengan kamera ponsel. Link-nya berlaku ${retentionDays} hari.`] as [string, string]] : []),
   ['Fotonya tidak keluar dari printer?', 'Cetak satu lembar butuh sekitar 15 detik. Kalau layar menulis foto belum tercetak, ketuk Cetak ulang atau pilih Foto tidak tercetak di atas.'],
   ['Bisa ganti latar dengan AI?', 'Ketuk Edit AI di layar Pilih frame, kalau tombolnya ada. AI memakai wajahmu dan menggambar badan serta bajunya baru. Tiap foto butuh 20 sampai 60 detik.'],
 ];
