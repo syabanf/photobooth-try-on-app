@@ -22,7 +22,7 @@ function fakeServer(detected = [{ filename: '2026-12-15/face_0001.jpg' }]) {
     if (path === '/api/backgrounds') return Response.json({ backgrounds: [] });
     if (path === '/api/backgrounds/upload') return Response.json({ status: 'ok' });
     if (path === '/api/image') return Response.json({ faces: detected });
-    if (path === '/api/generate' || path === '/api/generate/selfie') return Response.json({ filename: '2026-12-15/out.png', elapsed_ms: 42000 });
+    if (path === '/api/generate') return Response.json({ filename: '2026-12-15/out.png', elapsed_ms: 42000 });
     if (path === '/api/generated/2026-12-15/out.png' && method === 'GET') return new Response(new Uint8Array([137, 80, 78, 71]));
     if (method === 'DELETE') return Response.json({ status: 'ok' });
     return Response.json({ detail: 'not found' }, { status: 404 });
@@ -113,19 +113,20 @@ describe('face generate', () => {
       return { status, generate: calls.find((call) => call.path.startsWith('/api/generate')) };
     }
 
-    it('sends each mode to the selfie endpoint with its selfie_mode and the guest\'s note', async () => {
+    it('draws the faces into the place through /api/generate, never the selfie endpoint', async () => {
       expect(await edit({ mode: 'background', backgroundName: 'Danau.jpg', note: 'pakai topi' })).toMatchObject({
         status: 200,
-        generate: { path: '/api/generate/selfie', body: { background: 'Danau.jpg', selfie_mode: 'pindah_tempat', notes: 'pakai topi', output_format: '4r_landscape' } },
+        generate: { path: '/api/generate', body: { background: 'Danau.jpg', notes: 'pakai topi', output_format: '4r_landscape' } },
       });
-      expect((await edit({ mode: 'both', backgroundName: 'Danau.jpg' })).generate?.body).toMatchObject({ selfie_mode: 'tempat_retouch', notes: '' });
+      const portrait = await edit({ mode: 'background', backgroundName: 'Danau.jpg', height: 1800, width: 1200 });
+      expect(portrait.generate).toMatchObject({ path: '/api/generate', body: { output_format: '4r_portrait' } });
+      expect(portrait.generate?.body).not.toHaveProperty('selfie_mode');
+      expect(portrait.generate?.body).not.toHaveProperty('notes');
     });
 
-    it('retouches without a background', async () => {
-      expect(await edit({ mode: 'retouch', height: 1800, width: 1200 })).toMatchObject({ status: 200, generate: { body: { background: '', selfie_mode: 'retouch', output_format: '4r_portrait' } } });
-    });
-
-    it('refuses a template redraw and a move with no place photo', async () => {
+    it('refuses a retouch, a template redraw and a move with no place photo', async () => {
+      expect(await edit({ mode: 'retouch' })).toMatchObject({ status: 422, generate: undefined });
+      expect(await edit({ mode: 'both', backgroundName: 'Danau.jpg' })).toMatchObject({ status: 422, generate: undefined });
       expect(await edit({ mode: 'preset' })).toMatchObject({ status: 422, generate: undefined });
       expect(await edit({ mode: 'background', background: 'pantai' })).toMatchObject({ status: 422, generate: undefined });
     });

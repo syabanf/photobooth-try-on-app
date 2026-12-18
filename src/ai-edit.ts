@@ -1,8 +1,9 @@
-// Edit AI on Pilih frame, before the sheet prints: the guest or staff pick a new background, a retouch, or both, the booth
-// server sends each shot to the local face-generate server (scripts/face-generate.mjs), which draws the
-// faces into the Dusun Bambu photo of the place picked, and the edited shots go back into the same
-// sheet layout. The places come from Konten booth. Retouch and typed places need a model
-// that edits a whole photo, which the local server does not have, so it refuses them.
+// Edit AI on Pilih frame, before the sheet prints: the guest or staff pick a new background, the booth
+// server sends each shot to the local face-generate server (scripts/face-generate.mjs), whose
+// /api/generate draws the faces into the Dusun Bambu photo of the place picked, the same call as
+// Photobooth AI, and the edited shots go back into the same sheet layout. The places come from
+// Konten booth. A retouch and typed places need a model that edits a whole photo, which the local
+// server does not have, so the dialog offers moving to a place only.
 
 import { SCENERY, loadBackground, type Background } from './backgrounds';
 import { openDialog, waitScreen } from './dialogs';
@@ -13,11 +14,12 @@ import { detectFaces } from './tracking/face';
 
 type Mode = 'background' | 'retouch' | 'both';
 
-const MODES: readonly [Mode, string, string][] = [
-  ['both', 'Tempat + retouch', 'Wajahmu dipakai, badan dan baju digambar baru, kulit dihaluskan'],
-  ['background', 'Pindah tempat', 'Wajahmu dipakai, badan, baju dan pose digambar baru'],
-  ['retouch', 'Retouch', 'Latar, badan dan baju tetap, wajah dirapikan'],
-];
+/**
+ * The modes the dialog offers. Retouch and Tempat + retouch went through the face-generate server's
+ * selfie endpoint, which the booth no longer calls, so moving to a place is the one left and the
+ * picker stays hidden while it is.
+ */
+const MODES: readonly [Mode, string, string][] = [['background', 'Pindah tempat', 'Wajahmu dipakai, badan, baju dan pose digambar baru']];
 
 /** The backdrop photo a place sends along, if it has one: a face-generate server photo, or a built-in scenery. */
 const photoOf = (place: AiPlace): Background | undefined =>
@@ -177,7 +179,7 @@ function textInput(placeholder: string): HTMLInputElement {
  * what the reports count: the place id, 'custom' for a typed place, or 'retouch' for a retouch alone.
  */
 export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly AiPlace[], apply: (edited: HTMLCanvasElement[], aiPlace: string) => void): void {
-  let mode: Mode = 'both';
+  let mode: Mode = MODES[0][0];
   let chosen: AiPlace | undefined = places[0];
   let edited: HTMLCanvasElement[] | null = null;
   let used = '';
@@ -242,11 +244,12 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
   texts.append(custom, note);
   const controls = document.createElement('div');
   controls.className = 'ai-controls';
-  controls.append(modeField, backgroundField, texts);
+  if (MODES.length > 1) controls.append(modeField);
+  controls.append(backgroundField, texts);
 
   const dialog = openDialog({
     title: 'Edit AI',
-    description: 'Ganti latar atau rapikan wajah di semua foto lembar ini. Hasilnya dipakai di lembar yang akan dicetak.',
+    description: 'Ganti latar semua foto di lembar ini. Hasilnya dipakai di lembar yang akan dicetak.',
     body: [view, controls],
     footer: [cancel, run],
   });

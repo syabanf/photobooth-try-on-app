@@ -1,14 +1,18 @@
-// Beranda: photos over time, one card per sidebar menu, the busiest booths and layouts, and what
-// needs attention before the booths run well.
+// Dashboard (once Beranda): the printers and the USB DSLR as the booth computer reads them, photos
+// over time, one card per sidebar menu, the busiest booths and layouts, and what needs attention
+// before the booths run well.
 
 import type { AccountBackend } from './account/backend';
 import type { Point, Sites } from './account/model';
+import { renderDeviceStatus } from './device-status';
 import { dayStarts, percentChange, summarize, type DayCount, type Ranked, type Summary } from './dashboard-stats';
 import { actionButton, el, stat } from './dom';
 import { SHOT_LABELS, listShots, type Shot } from './gallery';
 import { shotMedia, type GalleryFilter } from './gallery-view';
 import { drillable } from './ops/ui/kit';
 import { icon } from './icons';
+import { formatRupiah } from './ops/cart';
+import type { Order, Printer } from './ops/model';
 import type { Attention } from './ops/ui/overview';
 import { LAYOUTS } from './photobooth';
 import { readStored, segmented, writeStored, type View } from './ui';
@@ -22,6 +26,10 @@ export interface DashboardHandlers {
   menu(): HTMLElement;
   /** Warnings from the menus: Edit AI without a key, booths offline. */
   attention(): Promise<Attention[]>;
+  /** The printers in the records, for today's prints beside what the booth computer reads. */
+  printers(): readonly Printer[];
+  /** Every order, for the transactions in the chosen period. */
+  orders(): readonly Order[];
 }
 
 export interface DashboardView {
@@ -123,6 +131,12 @@ function emptyNote(text: string): HTMLElement {
   return el('p', 'rank-empty', text);
 }
 
+/**
+ * With one booth there is nothing to compare, so the booth cards (Booth aktif, Booth teratas) and the
+ * booth warnings (offline, not shooting) stay hidden. Turn on once the venue runs more booths.
+ */
+const SHOW_BOOTHS = false;
+
 export function mountDashboard(backend: AccountBackend, handlers: DashboardHandlers): DashboardView {
   const $ = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
   let days = readStored(PERIOD_KEY) === '30' ? 30 : 7;
@@ -137,6 +151,27 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
     void view.refresh();
   });
   $('#dashOpenGallery').addEventListener('click', () => handlers.onNavigate('gallery'));
+
+  /** Printer & kamera reads the devices again every 30 seconds while the Dashboard is open. */
+  const devices = $<HTMLElement>('#dashDevices');
+  const deviceButton = $<HTMLButtonElement>('#dashDevicesRefresh');
+  let readingDevices = false;
+  async function refreshDevices(): Promise<void> {
+    if (readingDevices) return;
+    readingDevices = true;
+    deviceButton.disabled = true;
+    if (!devices.childElementCount) devices.replaceChildren(emptyNote('Membaca printer dan kamera…'));
+    try {
+      await renderDeviceStatus(devices, handlers.printers());
+    } finally {
+      readingDevices = false;
+      deviceButton.disabled = false;
+    }
+  }
+  deviceButton.addEventListener('click', () => void refreshDevices());
+  setInterval(() => {
+    if (!$<HTMLElement>('#dashboardView').hidden && !document.hidden) void refreshDevices();
+  }, 30_000);
   /** The shots of the chosen period behind a number, narrowed by `extra`. */
   const period = () => ({ from: dayStarts(days, Date.now())[0] });
   const open = (label: string, extra: Omit<GalleryFilter, 'label'> = {}) => handlers.onShots({ ...period(), ...extra, label: `${label}, ${days} hari terakhir` });
@@ -163,8 +198,8 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
 
   function renderAttention(summary: Summary, menuItems: Attention[]): void {
     const card = $<HTMLElement>('#dashAttention');
-    const items: Attention[] = [...menuItems];
-    if (summary.idlePoints.length) {
+    const items: Attention[] = SHOW_BOOTHS ? [...menuItems] : menuItems.filter((item) => item.icon !== 'offline');
+    if (SHOW_BOOTHS && summary.idlePoints.length) {
       const names = summary.idlePoints.slice(0, 3).map((point) => point.name).join(', ');
       const more = summary.idlePoints.length > 3 ? ` dan ${summary.idlePoints.length - 3} lainnya` : '';
       items.push({
@@ -179,7 +214,7 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
     head.append(el('p', 'kicker', 'Perlu perhatian'), el('span', 'attention-count', String(items.length)));
     if (items.length === 0) {
       const clear = el('div', 'attention-clear');
-      clear.append(icon('ok'), el('span', '', 'Semua aman. Booth memotret dan Edit AI siap.'));
+      clear.append(icon('ok'), el('span', '', SHOW_BOOTHS ? 'Semua aman. Booth memotret dan Edit AI siap.' : 'Semua aman. Edit AI siap.'));
       card.replaceChildren(head, clear);
       return;
     }
@@ -198,6 +233,28 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
     card.replaceChildren(head, list);
   }
 
+  /** Transaksi: the orders of the period, how many are paid, how many still wait for payment. */
+  function renderSales(): void {
+    const from = dayStarts(days, Date.now())[0];
+    const startOfToday = dayStarts(1, Date.now())[0];
+    const orders = handlers.orders().filter((order) => order.createdAt >= from);
+    const sum = (list: readonly Order[]) => formatRupiah(list.reduce((total, order) => total + order.total, 0));
+    const paid = orders.filter((order) => order.status === 'paid');
+    const open = orders.filter((order) => order.status === 'open');
+    const voided = orders.filter((order) => order.status === 'void');
+    const now = Date.now();
+    // An open order whose every QR has run out is no longer waiting on the guest.
+    const expired = open.filter((order) => order.payments.length > 0 && order.payments.every((payment) => payment.status !== 'pending' || (payment.expiresAt ?? Infinity) < now));
+    const today = orders.filter((order) => order.createdAt >= startOfToday).length;
+    const toSales = (card: HTMLElement, label: string) => drillable(card, () => handlers.onNavigate('sales'), label);
+    $('#dashSales').replaceChildren(
+      toSales(stat('Transaksi', orders.length.toLocaleString('id-ID'), `dalam ${days} hari · ${today.toLocaleString('id-ID')} hari ini`, 'receipt', 'soft'), 'Transaksi'),
+      toSales(stat('Lunas', paid.length.toLocaleString('id-ID'), sum(paid), 'check', 'soft'), 'Transaksi lunas'),
+      toSales(stat('Pending', open.length.toLocaleString('id-ID'), `${sum(open)}${expired.length ? ` · ${expired.length} QR kedaluwarsa` : ''}`, 'clock', 'soft'), 'Transaksi pending'),
+      toSales(stat('Dibatalkan', voided.length.toLocaleString('id-ID'), sum(voided), 'close', 'soft'), 'Transaksi dibatalkan'),
+    );
+  }
+
   function renderStats(summary: Summary, sites: Sites): void {
     const active = sites.points.filter((point) => point.active).length;
     const perDay = Math.round((summary.total / days) * 10) / 10;
@@ -205,13 +262,14 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
       drillable(stat('Lembar photobooth', summary.sheets.toLocaleString('id-ID'), `dalam ${days} hari`, 'aperture', 'soft'), () => open('Lembar photobooth', { kinds: ['photobooth'] }), 'Lembar photobooth'),
       drillable(stat('Hasil Edit AI', summary.aiEdits.toLocaleString('id-ID'), `lembar dalam ${days} hari`, 'sparkles', 'soft'), () => open('Hasil Edit AI', { kinds: ['ai'] }), 'Hasil Edit AI'),
       drillable(stat('Rata-rata per hari', perDay.toLocaleString('id-ID'), 'hasil foto', 'chart', 'soft'), () => open('Semua hasil foto'), 'Rata-rata per hari'),
-      drillable(stat('Booth aktif', String(active), `dari ${sites.points.length} booth`, 'point', 'soft'), () => handlers.onNavigate('cameras'), 'Booth aktif'),
+      ...(SHOW_BOOTHS ? [drillable(stat('Booth aktif', String(active), `dari ${sites.points.length} booth`, 'point', 'soft'), () => handlers.onNavigate('cameras'), 'Booth aktif')] : []),
     );
   }
 
   function renderRanks(summary: Summary, sites: Sites): void {
     const locationName = (point: Point) => sites.locations.find((location) => location.id === point.locationId)?.name ?? '';
     const points = $('#dashPoints');
+    points.closest<HTMLElement>('.card')!.hidden = !SHOW_BOOTHS;
     points.replaceChildren(
       ...(summary.points.length
         ? rankList(
@@ -265,11 +323,13 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
       const [sites, shots] = await Promise.all([backend.sites(), listShots()]);
       const summary = summarize(shots, sites, days, Date.now());
       $('#dashMenu').replaceChildren(handlers.menu());
+      renderSales();
       renderHero(summary);
       renderAttention(summary, await handlers.attention());
       renderStats(summary, sites);
       renderRanks(summary, sites);
       renderRecent(shots);
+      void refreshDevices();
     },
   };
   return view;

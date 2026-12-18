@@ -4,8 +4,9 @@
 // venue cameras caught and a place to draw them in (src/ai-booth.ts). Each screen is one step with
 // a pictogram, a title, a short instruction and one main button.
 // The camera side shows the AI photos (src/ai-showcase.ts) on the first screen, the faces the venue
-// cameras caught (src/face-reel.ts) on the bill, then the QRIS code, the live view, or the finished
-// sheet. The DSLR's live view runs only on the screens that show it (CAMERA_STEPS).
+// cameras caught (src/face-reel.ts) on Photobooth AI's bill, then the QRIS code, the live view, or
+// the finished sheet. The DSLR's live view runs only on the screens that show it (showsCamera):
+// Photobooth Biasa's bill, picking a layout, and the run.
 
 import { mountShowcase } from './ai-showcase';
 import { mountFaceReel } from './face-reel';
@@ -57,6 +58,9 @@ export interface BoothPanelHandlers {
 
 /** The screens that show the live view: picking a layout, and the run itself. */
 export const CAMERA_STEPS: readonly BoothStep[] = ['layout', 'ready'];
+
+/** Whether a screen shows the live view. Photobooth Biasa's bill does too, as a preview of the shot. */
+export const showsCamera = (step: BoothStep, service: BoothService): boolean => CAMERA_STEPS.includes(step) || (step === 'summary' && service === 'biasa');
 
 export type BoothStep = 'welcome' | 'summary' | 'pay' | 'layout' | 'ready' | 'faces' | 'place' | 'frame' | 'output';
 
@@ -245,13 +249,15 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     // The sheet takes the camera's place on the last two screens; the live view comes back after.
     result.hidden = target !== 'output';
     if (target !== 'frame' && target !== 'layout' && target !== 'ready') preview.hidden = true;
-    // The first screen shows the AI photos, the bill the faces the venue cameras caught.
-    if (target !== 'pay') showStage(target === 'welcome' ? showcase.stage : target === 'summary' ? faceReel.stage : null);
+    // The first screen shows the AI photos. On the bill Photobooth AI shows the faces the venue
+    // cameras caught, Photobooth Biasa the live view.
+    const reel = target === 'summary' && service === 'ai';
+    if (target !== 'pay') showStage(target === 'welcome' ? showcase.stage : reel ? faceReel.stage : null);
     if (target === 'welcome') showcase.start();
     else showcase.stop();
-    if (target === 'summary') faceReel.start();
+    if (reel) faceReel.start();
     else faceReel.stop();
-    handlers.onCameraNeeded(CAMERA_STEPS.includes(target));
+    handlers.onCameraNeeded(showsCamera(target, service));
     stageView.dataset.service = service;
     // The pickers fill the camera side; the panel shows what is picked.
     if (target === 'faces' || target === 'place') {
@@ -293,8 +299,8 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     if (!paywall) return;
     payment = paywall.mount($<HTMLElement>('#boothPay'), {
       phase: (phase) => step !== phase && (step === 'summary' || step === 'pay') && goTo(phase),
-      // The bill shows no QR yet, so the caught faces stay on the camera side.
-      stage: (node) => (step === 'summary' || step === 'pay') && showStage(node ?? (step === 'summary' ? faceReel.stage : null)),
+      // The bill shows no QR yet, so Photobooth AI's caught faces stay on the camera side.
+      stage: (node) => (step === 'summary' || step === 'pay') && showStage(node ?? (step === 'summary' && service === 'ai' ? faceReel.stage : null)),
       leave: reset,
       paid(bought, confirmed) {
         payment?.stop();

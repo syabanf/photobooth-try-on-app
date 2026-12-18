@@ -40,7 +40,7 @@ export function segmented(container: HTMLElement, onPick: (button: HTMLButtonEle
 }
 
 const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = {
-  dashboard: { kicker: 'Ringkasan', title: 'Beranda', capture: 'Buka kamera' },
+  dashboard: { kicker: 'Ringkasan', title: 'Dashboard', capture: 'Buka kamera' },
   photobooth: { kicker: 'Foto dengan timer', title: 'Photobooth', capture: 'Mulai photobooth' },
   gallery: { kicker: 'Tersimpan di perangkat ini', title: 'Galeri', capture: 'Buka kamera' },
   sites: { kicker: 'Lokasi dan booth yang berjalan', title: 'Booth', capture: 'Buka kamera' },
@@ -82,6 +82,9 @@ const MENU: { group: string; items: [View, string, IconName][] }[] = [
   {
     group: 'Operasional',
     items: [
+      // The first page after sign-in: the printers and the USB DSLR as the booth computer reads them,
+      // then the photos over time.
+      ['dashboard', 'Dashboard', 'dashboard'],
       // Every order, as Photobooth Biasa or Photobooth AI, with its payments and refunds.
       ['sales', 'Transaksi', 'receipt'],
       // Taps against payments, the softcopy pages and the sales reports.

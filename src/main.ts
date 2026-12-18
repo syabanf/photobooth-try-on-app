@@ -956,6 +956,8 @@ async function start(): Promise<void> {
     onShots: openShots,
     menu: () => renderMenuCards(ops, showView),
     attention: () => menuAttention(ops, showView),
+    printers: () => ops.state.printers,
+    orders: () => ops.state.orders,
   });
   ops.store.subscribe(() => {
     if (state.view === 'dashboard') void dashboard?.refresh();
@@ -990,10 +992,10 @@ async function start(): Promise<void> {
   document.addEventListener('click', () => {
     if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
   }, { once: true });
-  // Staff land on Transaksi, the first page of the short admin menu, or on the photobooth without it.
-  // Pages left off the menu open by address, such as /admin#settings for Harga dan aturan.
+  // Staff land on the Dashboard, the first page of the short admin menu; without it on Transaksi,
+  // or on the photobooth. Pages left off the menu open by address, such as /admin#settings.
   const linked = location.hash.slice(1) as View;
-  const landing: View = isOpsView(linked) && mayOpen(ops, linked) ? linked : mayOpen(ops, 'sales') ? 'sales' : 'photobooth';
+  const landing: View = (isOpsView(linked) || linked === 'dashboard') && mayOpen(ops, linked) ? linked : mayOpen(ops, 'dashboard') ? 'dashboard' : mayOpen(ops, 'sales') ? 'sales' : 'photobooth';
   // The page starts on the dashboard, so showing it again needs its numbers drawn by hand.
   if (landing === state.view) void dashboard.refresh();
   else showView(landing);

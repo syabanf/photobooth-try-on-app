@@ -10175,3 +10175,120 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 .face-reel[data-empty='true'] {
   align-content: center;
 }
+
+/* ---------- Dashboard: Printer & kamera, read from the booth computer (src/device-status.ts) ---------- */
+.device-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.device-list {
+  display: grid;
+  gap: 20px;
+}
+
+.device-group {
+  display: grid;
+  gap: 10px;
+}
+
+.device-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.device-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.device-name {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.device-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.device-problem {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #fde4e1;
+  color: #a5281b;
+  font-size: 0.9rem;
+}
+
+.device-pill {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.device-pill--ok {
+  background: #e3f4ea;
+  color: #1d6b3f;
+}
+
+.device-pill--warn {
+  background: #fff3d6;
+  color: #8a5a00;
+}
+
+.device-pill--error {
+  background: #fde4e1;
+  color: #a5281b;
+}
+
+.device-pill--muted {
+  background: #eef0f2;
+  color: #5b6470;
+}
+
+.device-stat--ok .stat-value {
+  color: #1d6b3f;
+}
+
+.device-stat--warn .stat-value {
+  color: #8a5a00;
+}
+
+.device-stat--error .stat-value {
+  color: #a5281b;
+}
+
+.device-sales-title {
+  margin: 4px 0 -4px;
+}
+
+/* One booth: the Booth teratas card is hidden, so Layout takes the whole row, and three stats share it. */
+@media (min-width: 1024px) {
+  .dash-lists:has(> .card[hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stat-row--cards:has(> :nth-child(3):last-child) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Long readings (118,7 GB, 96.427) stay on one line in the narrow device cards. */
+.device-stat .stat-value {
+  font-size: clamp(1.25rem, 2.2vw, 1.75rem);
+  white-space: nowrap;
+}
+
+.device-stat .stat-text {
+  min-width: 0;
+}
