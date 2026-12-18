@@ -75,6 +75,8 @@ export interface BoothPanel {
   pickFrame(): void;
   /** Whether the sheet holds Edit AI's shots, so the guest can go back to the camera's own. */
   setAiEdited(edited: boolean): void;
+  /** An Edit AI result went on the sheet: one of the run's MAX_AI_EDITS is spent. */
+  countAiEdit(): void;
   /** The finished sheet: the flow moves to the last screen. */
   setResult(blob: Blob): void;
   /** The phone download link for the latest sheet: 'loading' while it uploads, null when there is none. */
@@ -160,6 +162,8 @@ export const screenTitle = (step: BoothStep): string => SCREENS[step].title;
 
 /** Retakes a paid run allows, so one guest does not hold the booth. */
 export const MAX_RETAKES = 2;
+/** Edit AI results a paid run may put on its sheet; each one holds the face server about 40 seconds. */
+export const MAX_AI_EDITS = 2;
 /** Untouched this long, an unpaid summary or the finished screen gives way to the next guest. */
 const IDLE_MS: Partial<Record<BoothStep, number>> = { summary: 60_000, output: 120_000 };
 
@@ -219,6 +223,8 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   let paid = false;
   let receipt: Receipt | null = null;
   let retakes = 0;
+  let aiEdits = 0;
+  const aiEdit = $<HTMLButtonElement>('#boothAiEdit');
   let print: PrintState = 'hidden';
   let idle = 0;
   /** The booth sells one 4R photo for now: Layout L, the one-photo sheet, whatever Konten booth says. */
@@ -265,7 +271,10 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
       showStage(ai.stage);
       $<HTMLElement>('#boothAi').replaceChildren(ai.side);
     }
-    if (target === 'frame') labelRetake();
+    if (target === 'frame') {
+      labelRetake();
+      labelAiEdit();
+    }
     // The live preview redraws on its own beat; the frame screen draws the run's shots once.
     if (target === 'frame') handlers.onSettingsChange();
     describeRun();
@@ -276,6 +285,13 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
    * Ulangi foto says how many retakes are left. Once they are spent it stays on screen, switched
    * off, so the guest sees why instead of a button that vanished. Photobooth AI has no retake.
    */
+  /** Edit AI says how many edits are left, and stays on screen switched off once they are spent. */
+  function labelAiEdit(): void {
+    const left = MAX_AI_EDITS - aiEdits;
+    aiEdit.disabled = left <= 0;
+    aiEdit.replaceChildren(icon('sparkles'), left > 0 ? `Edit AI (sisa ${left})` : 'Jatah Edit AI habis');
+  }
+
   function labelRetake(): void {
     const left = MAX_RETAKES - retakes;
     retake.hidden = service === 'ai';
@@ -308,6 +324,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
         paid = true;
         receipt = bought;
         retakes = 0;
+        aiEdits = 0;
         if (service === 'ai') goTo('faces');
         else if (oneLayout()) startRun();
         else goTo('layout');
@@ -328,6 +345,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     paid = false;
     receipt = null;
     retakes = 0;
+    aiEdits = 0;
     print = 'hidden';
     if (latest) URL.revokeObjectURL(latest.url);
     latest = null;
@@ -435,7 +453,9 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     startRun();
   });
   $<HTMLButtonElement>('#boothOpenGallery').addEventListener('click', handlers.onOpenGallery);
-  $<HTMLButtonElement>('#boothAiEdit').addEventListener('click', handlers.onAiEdit);
+  aiEdit.addEventListener('click', () => {
+    if (aiEdits < MAX_AI_EDITS) handlers.onAiEdit();
+  });
   aiUndo.addEventListener('click', handlers.onAiUndo);
   $<HTMLButtonElement>('#boothShare').addEventListener('click', () => {
     if (latest) handlers.onShare(latest.blob);
@@ -475,6 +495,10 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     pickFrame: () => goTo('frame'),
     setAiEdited(edited) {
       aiUndo.hidden = !edited;
+    },
+    countAiEdit() {
+      aiEdits += 1;
+      labelAiEdit();
     },
     setResult(blob) {
       if (latest) URL.revokeObjectURL(latest.url);

@@ -246,6 +246,7 @@ const booth = mountBoothPanel({
     // Every edit starts from the camera's shots, so a second try does not edit an edit.
     openAiEdit(run.shots, places, (shots, place) => {
       useAiShots({ shots, place });
+      booth.countAiEdit();
       setStatus('Hasil Edit AI terpasang. Pilih frame, lalu lanjut.', 'ok');
     });
   },
