@@ -152,6 +152,33 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
   });
   $('#dashOpenGallery').addEventListener('click', () => handlers.onNavigate('gallery'));
 
+  /**
+   * Ke atas / Ke bawah: the Dashboard is long, so two floating buttons jump the page (the .main
+   * panel scrolls, not the window). Each shows only when there is somewhere to go.
+   */
+  const scroller = $('#dashboardView').closest<HTMLElement>('.main') ?? document.scrollingElement as HTMLElement;
+  const jumps = el('div', 'dash-jumps');
+  const jump = (label: string, iconName: 'arrowUp' | 'arrowDown', to: () => number) => {
+    const button = el('button', 'dash-jump');
+    button.type = 'button';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.append(icon(iconName));
+    button.addEventListener('click', () => scroller.scrollTo({ top: to(), behavior: 'smooth' }));
+    return button;
+  };
+  const up = jump('Ke atas', 'arrowUp', () => 0);
+  const down = jump('Ke bawah', 'arrowDown', () => scroller.scrollHeight);
+  jumps.append(up, down);
+  $('#dashboardView').append(jumps);
+  const placeJumps = () => {
+    const bottom = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    up.hidden = scroller.scrollTop < 200;
+    down.hidden = bottom < 200;
+  };
+  scroller.addEventListener('scroll', placeJumps, { passive: true });
+  new ResizeObserver(placeJumps).observe($('#dashboardView'));
+
   /** Printer & kamera reads the devices again every 30 seconds while the Dashboard is open. */
   const devices = $<HTMLElement>('#dashDevices');
   const deviceButton = $<HTMLButtonElement>('#dashDevicesRefresh');
