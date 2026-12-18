@@ -79,8 +79,7 @@ export function paymentHandler(gateway: PaymentGateway, tokens: readonly string[
       }
       const charge = /^\/v1\/charges\/([A-Za-z0-9_-]{1,40})$/.exec(path);
       if (charge && method === 'DELETE') {
-        gateway.release(charge[1]);
-        return send(res, 200, { ok: true });
+        return send(res, 200, { paid: await midtrans(() => gateway.release(charge[1])) });
       }
       if (path === '/v1/paid' && method === 'GET') {
         const refs = (url.searchParams.get('refs') ?? '').split(',').filter(Boolean);

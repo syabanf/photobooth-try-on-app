@@ -35,6 +35,11 @@ export interface PaymentGateway {
   /** Tells the gateway a waiting QR is cancelled or replaced, where it keeps track of them. */
   release?(reference: string): void;
   /**
+   * Closes a waiting QR for certain: true when the customer had paid it first, and onPaid reports it.
+   * Rejects when the gateway cannot say. A static QRIS has no such answer, so it leaves this out.
+   */
+  cancel?(reference: string): Promise<boolean>;
+  /**
    * Static QRIS only: milliseconds since the forwarding phone last reached the booth computer,
    * null when it never has, undefined before the booth computer has answered.
    */

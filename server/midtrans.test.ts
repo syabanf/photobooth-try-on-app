@@ -157,6 +157,23 @@ describe('QRIS through Midtrans', () => {
     expect(await midtrans.paid(['pay1'])).toEqual([]);
   });
 
+  it('cancels an unpaid QR, also a Snap page whose QR was never opened', async () => {
+    const { midtrans, asked } = await withKey({ '/v2/vto-pay1/cancel': { body: { status_code: '200', transaction_status: 'cancel' } } });
+    expect([await midtrans.release('pay1'), await midtrans.release('pay2')]).toEqual([false, false]);
+    expect(asked.map((entry) => `${entry.method} ${entry.url.split('/v2/')[1]}`)).toEqual(['POST vto-pay1/cancel', 'POST vto-pay2/cancel']);
+  });
+
+  it('says a QR was paid when Midtrans refuses to cancel it', async () => {
+    const { midtrans } = await withKey({ '/v2/vto-pay1/cancel': { body: { status_code: '412' } }, '/v2/vto-pay1/status': { body: { status_code: '200', transaction_status: 'settlement' } } });
+    expect(await midtrans.release('pay1')).toBe(true);
+    expect(await midtrans.paid(['pay1'])).toEqual([]);
+  });
+
+  it('does not call a QR closed while Midtrans is down', async () => {
+    const { midtrans } = await withKey({ '/v2/vto-pay1/cancel': { status: 503, body: {} }, '/v2/vto-pay1/status': { status: 503, body: {} } });
+    await expect(midtrans.release('pay1')).rejects.toThrow('Midtrans sedang gangguan');
+  });
+
   it('keeps the QR waiting when Get Status fails', async () => {
     let fail = true;
     const midtrans = createMidtrans(mkdtempSync(join(tmpdir(), 'midtrans-')), (async (url: string) => {

@@ -635,7 +635,9 @@ export class Ops {
     if (due <= 0) throw new Error('Tidak ada tagihan.');
     const waiting = order.payments.find((payment) => payment.method === 'qris' && payment.status === 'pending' && payment.amount === due && (payment.expiresAt ?? 0) > this.now());
     if (waiting) return waiting;
-    const reference = `${order.number}-${order.payments.length + 1}`;
+    // Midtrans takes an order id once, even when its answer never arrived or the booth's data was
+    // reset, so every try gets its own ending.
+    const reference = `${order.number}-${order.payments.length + 1}-${this.store.id().slice(0, 6)}`;
     const expiresInMs = this.payments.gateway.qrExpiryMinutes * 60_000;
     const charge = await this.gateway.createQris(due, reference, expiresInMs);
     // An earlier QR for a different amount gives its total back to the gateway.
@@ -663,6 +665,22 @@ export class Ops {
       }),
     );
     return payment;
+  }
+
+  /**
+   * Closes the order's waiting QR at the gateway, so the next chargeQris makes a new one. False when
+   * the customer had paid it first: the order then settles as usual.
+   */
+  async dropQris(orderId: string): Promise<boolean> {
+    const waiting = this.order(orderId).payments.filter((payment) => payment.method === 'qris' && payment.status === 'pending');
+    for (const { id, reference } of waiting) {
+      if (await this.gateway.cancel?.(reference)) return false;
+      this.store.update((draft) => {
+        const payment = draft.orders.find((entry) => entry.id === orderId)!.payments.find((entry) => entry.id === id)!;
+        if (payment.status === 'pending') payment.status = 'expired';
+      });
+    }
+    return this.order(orderId).status === 'open';
   }
 
   /** The gateway callback: marks the QRIS payment paid and unlocks whatever waited on it. */
@@ -764,6 +782,7 @@ export class Ops {
     const order = this.order(orderId);
     if (order.status !== 'open') return;
     if (order.payments.some((payment) => payment.status === 'paid')) throw new Error('Sebagian pesanan ini sudah dibayar. Lakukan refund.');
+    for (const payment of order.payments) if (payment.status === 'pending') this.gateway.release?.(payment.reference);
     this.commit('order.void', `Membatalkan ${order.number}.`, (draft) => {
       const target = draft.orders.find((entry) => entry.id === orderId)!;
       target.status = 'void';

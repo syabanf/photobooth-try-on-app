@@ -93,6 +93,8 @@ export interface PayView {
   phase(phase: 'summary' | 'pay'): void;
   /** Puts the QR code where the camera was; null gives the camera back. */
   stage(node: HTMLElement | null): void;
+  /** The guest left without paying: back to the welcome screen. */
+  leave(): void;
   /** The run is settled: confirmed by the gateway, or free. */
   paid(receipt: Receipt, confirmed: boolean): void;
 }
@@ -270,6 +272,7 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     payment = paywall.mount($<HTMLElement>('#boothPay'), {
       phase: (phase) => step !== phase && (step === 'summary' || step === 'pay') && goTo(phase),
       stage: (node) => (step === 'summary' || step === 'pay') && showStage(node),
+      leave: reset,
       paid(bought, confirmed) {
         payment?.stop();
         payment = null;

@@ -317,12 +317,30 @@ export function createMidtrans(dataDir: string, fetcher: typeof fetch = fetch) {
       return { status: String(body.transaction_status ?? 'refund'), refunded: Number(body.refund_amount) || amount };
     },
 
-    /** Cancels a QR nobody paid, so a late scan cannot pay it. */
-    release(reference: string): void {
-      const charge = charges.get(reference);
-      if (!charge) return;
+    /**
+     * Cancels a QR so a late scan cannot pay it. True when the guest had paid it first: Midtrans
+     * refuses to cancel a settled payment. Throws when Midtrans cannot say, and the QR keeps waiting.
+     */
+    async release(reference: string): Promise<boolean> {
+      if (!REFERENCE.test(reference)) throw new Error('Referensi pembayaran tidak dikenal.');
+      if (settled.has(reference) || reported.has(reference)) return true;
+      const path = `/v2/${encodeURIComponent(orderOf(reference))}`;
+      const cancel = await call(`${path}/cancel`, { method: 'POST' });
+      const code = Number(cancel.body.status_code) || cancel.status;
+      // 404: a Snap page whose QR the guest never opened has no transaction to cancel or pay.
+      if (code !== 200 && code !== 404) {
+        const { status, body } = await call(`${path}/status`);
+        const now = String(body.transaction_status ?? '');
+        if (PAID.has(now)) {
+          settled.delete(reference);
+          reported.set(reference, Date.now() + SETTLED_MS);
+          charges.delete(reference);
+          return true;
+        }
+        if (!OVER.has(now)) throw new Error(`Midtrans belum membatalkan QR lama: ${refusal(status, now ? cancel.body : body)}.`);
+      }
       charges.delete(reference);
-      void call(`/v2/${encodeURIComponent(charge.orderId)}/cancel`, { method: 'POST' }).catch(() => {});
+      return false;
     },
   };
 }
@@ -346,5 +364,5 @@ export interface PaymentGateway {
   notify(body: Record<string, unknown>): Promise<{ trusted: boolean; status: string }>;
   transaction(reference: string): Promise<MidtransTransaction>;
   refund(reference: string, amount: number, reason: string): Promise<{ status: string; refunded: number }>;
-  release(reference: string): void;
+  release(reference: string): Promise<boolean>;
 }

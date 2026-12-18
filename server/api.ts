@@ -491,10 +491,7 @@ export async function createApi(db: Db, dataDir: string, version: string, printD
           const { reference, amount, expiresInMs } = await json<{ reference: string; amount: number; expiresInMs: number }>(req);
           return gateway(() => midtrans.charge(String(reference), Number(amount), Number(expiresInMs)));
         }
-        if (pay[1] === 'charges' && pay[2] && method === 'DELETE') {
-          midtrans.release(pay[2]);
-          return { ok: true };
-        }
+        if (pay[1] === 'charges' && pay[2] && method === 'DELETE') return gateway(async () => ({ paid: await midtrans.release(pay[2]) }));
         if (pay[1] === 'paid' && method === 'GET') return gateway(async () => ({ paid: await midtrans.paid((url.searchParams.get('refs') ?? '').split(',').filter(Boolean)) }));
       }
       const session = await signedIn(req);

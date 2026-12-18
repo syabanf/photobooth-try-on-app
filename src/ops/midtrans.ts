@@ -65,8 +65,18 @@ export class MidtransGateway implements PaymentGateway {
   }
 
   release(reference: string): void {
-    if (!this.waiting.delete(reference)) return;
-    void fetch(`/api/midtrans/charges/${encodeURIComponent(reference)}`, { method: 'DELETE' }).catch(() => {});
+    void this.cancel(reference).catch(() => {});
+  }
+
+  async cancel(reference: string): Promise<boolean> {
+    if (!this.waiting.has(reference)) return false;
+    const reply = await fetch(`/api/midtrans/charges/${encodeURIComponent(reference)}`, { method: 'DELETE' }).catch(() => null);
+    if (!reply) throw new Error('Komputer booth tidak menjawab. Periksa jaringan lalu coba lagi.');
+    const { paid, error } = (await reply.json().catch(() => ({}))) as { paid?: boolean; error?: string };
+    if (!reply.ok) throw new Error(error ?? 'QR lama belum bisa dibatalkan. Coba lagi.');
+    if (paid) this.report(reference);
+    else this.waiting.delete(reference);
+    return Boolean(paid);
   }
 
   testUrl(reference: string): string | undefined {
@@ -83,9 +93,11 @@ export class MidtransGateway implements PaymentGateway {
     const reply = await fetch(`/api/midtrans/paid?refs=${encodeURIComponent(refs)}`).catch(() => null);
     if (!reply?.ok) return;
     const { paid } = (await reply.json()) as { paid: string[] };
-    for (const reference of paid) {
-      if (!this.waiting.delete(reference)) continue;
-      for (const listener of this.listeners) listener(reference);
-    }
+    for (const reference of paid) this.report(reference);
+  }
+
+  private report(reference: string): void {
+    if (!this.waiting.delete(reference)) return;
+    for (const listener of this.listeners) listener(reference);
   }
 }

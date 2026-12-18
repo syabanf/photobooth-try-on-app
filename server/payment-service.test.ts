@@ -22,7 +22,10 @@ function fakeGateway() {
     notify: async (body) => ({ trusted: body.signature_key === 'ok', status: 'settlement' }),
     transaction: async (reference) => ({ orderId: `vto-${reference}`, status: 'settlement', amount: 35000, paymentType: 'qris', issuer: null, time: null, settledAt: null }),
     refund: async (_reference, amount) => ({ status: 'refund', refunded: amount }),
-    release: (reference) => void calls.push(`release ${reference}`),
+    release: async (reference) => {
+      calls.push(`release ${reference}`);
+      return reference === 'lunas';
+    },
   };
   return { gateway, calls };
 }
@@ -53,9 +56,8 @@ describe('payment service', () => {
     expect((await remote.transaction('abc')).orderId).toBe('vto-abc');
     expect(await remote.refund('abc', 10000, 'salah cetak')).toEqual({ status: 'refund', refunded: 10000 });
     expect((await remote.view()).remote).toMatch(/^127\.0\.0\.1:\d+$/);
-    remote.release('abc');
-    await new Promise((done) => setTimeout(done, 50));
-    expect(calls).toEqual(['charge abc 35000', 'release abc']);
+    expect([await remote.release('abc'), await remote.release('lunas')]).toEqual([false, true]);
+    expect(calls).toEqual(['charge abc 35000', 'release abc', 'release lunas']);
   });
 
   it('refuses a booth with the wrong token and never lets the booth change keys', async () => {

@@ -8,6 +8,7 @@ import { can, permissionsOf, type Permission } from './access';
 import { crc16 } from './encoders';
 import { Ops } from './ops';
 import type { StaticQrisGateway } from './static-qris';
+import type { MidtransGateway } from './midtrans';
 import { OpsStore } from './store';
 
 const account: Account = { id: 'acc', business: 'Studio Rupa', createdAt: 0 };
@@ -165,6 +166,37 @@ describe('a day at the till', () => {
     ops.gateway.simulatePaid!(first.reference);
     expect(ops.order(order.id).payments.filter((payment) => payment.status === 'paid')).toHaveLength(1);
     expect(ops.order(order.id).status).toBe('paid');
+  });
+
+  it('makes a new QR with a new reference once the unpaid one is closed, and keeps one that was paid', async () => {
+    const { ops } = setup();
+    ops.openShift('mall', 0);
+    const order = ops.createOrder({ lines: [{ kind: 'session', refId: 'photobox', label: 'GIF', unitPrice: 30_000, qty: 1 }], presetId: null, voucherCode: '', channel: 'cashier', branchId: 'mall', boothId: null });
+    const charged: string[] = [];
+    let answer: 'used' | 'paid' | 'unpaid' = 'used';
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/ready')) return Response.json({ ready: true, mode: 'sandbox' });
+      if (init?.method === 'DELETE') return Response.json({ paid: answer === 'paid' });
+      charged.push(JSON.parse(String(init?.body)).reference);
+      return answer === 'used' ? Response.json({ error: 'order_id sudah digunakan' }, { status: 502 }) : Response.json({ checkoutUrl: `https://snap/${charged.length}` });
+    });
+    try {
+      ops.savePaymentSettings((draft) => void (draft.gateway.provider = 'midtrans'), 'Midtrans');
+      await (ops.gateway as MidtransGateway).refresh();
+      await expect(ops.chargeQris(order.id)).rejects.toThrow('sudah digunakan');
+      answer = 'unpaid';
+      const first = await ops.chargeQris(order.id);
+      expect(await ops.dropQris(order.id)).toBe(true);
+      const second = await ops.chargeQris(order.id);
+      expect(second.qrString).not.toBe(first.qrString);
+      expect(new Set(charged).size).toBe(3);
+      expect(ops.order(order.id).payments.map((payment) => payment.status)).toEqual(['expired', 'pending']);
+      answer = 'paid';
+      expect(await ops.dropQris(order.id)).toBe(false);
+      await vi.waitFor(() => expect(ops.order(order.id).status).toBe('paid'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('settles an open order when the gateway reports a QR this device had expired', async () => {

@@ -82,6 +82,29 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
       let error = '';
       let note = '';
       let stop: (() => void) | null = null;
+      /** An unpaid QR is being closed at the gateway. */
+      let dropping = false;
+
+      /**
+       * Closes the unpaid QR so the next payment gets a new one. False when the guest paid it first
+       * (the subscription in pay() moves the booth on) or the gateway could not close it.
+       */
+      const dropQr = async (): Promise<boolean> => {
+        if (dropping) return false;
+        dropping = true;
+        try {
+          if (!(await ops.dropQris(orderId!))) return false;
+          stop?.();
+          qr = '';
+          return true;
+        } catch (e) {
+          error = (e as Error).message;
+          draw();
+          return false;
+        } finally {
+          dropping = false;
+        }
+      };
 
       const order = async () => {
         if (orderId) return ops.order(orderId);
@@ -101,7 +124,9 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
       };
 
       const pay = async () => {
-        if (qr) return show(false);
+        // A static QRIS cannot be closed for certain, so its QR stays up until it runs out.
+        if (qr && !ops.gateway.cancel) return show(false);
+        if (qr && !(await dropQr())) return;
         try {
           // The stored printer status changes only when staff open Perangkat, so a printer unplugged
           // since then still looks ready. Ask the booth computer before the guest pays for a print.
@@ -205,7 +230,7 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
         } else if (!methodAllowed(ops.payments, 'qris', 'booth')) {
           parts.push(el('p', 'callout', 'QRIS belum aktif di booth ini. Minta bantuan petugas.'));
         } else {
-          parts.push(primary(qr ? 'Lihat QR lagi' : 'Lanjut Pembayaran', (button) => {
+          parts.push(primary(qr && !ops.gateway.cancel ? 'Lihat QR lagi' : 'Lanjut Pembayaran', (button) => {
             button.disabled = true;
             void pay();
           }));
@@ -233,6 +258,14 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
             return true;
           }
           if (!qr) return false;
+          if (ops.gateway.cancel) {
+            void dropQr().then((dropped) => {
+              if (!dropped) return;
+              ops.cancelOrder(orderId!);
+              view.leave();
+            });
+            return true;
+          }
           // The guest may have scanned it already; leaving now could lose a paid session.
           note = 'QR masih berlaku. Selesaikan pembayaran, atau tunggu sampai waktunya habis.';
           draw();

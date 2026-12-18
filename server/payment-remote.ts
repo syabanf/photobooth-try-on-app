@@ -43,8 +43,6 @@ export function createRemoteGateway(baseUrl: string, token: string, fetcher: typ
     notify: async () => ({ trusted: false, status: '' }),
     transaction: (reference) => call<MidtransTransaction>(`/v1/transactions/${encodeURIComponent(reference)}`),
     refund: (reference, amount, reason) => call('/v1/refunds', { method: 'POST', body: JSON.stringify({ reference, amount, reason }) }),
-    release(reference) {
-      void call(`/v1/charges/${encodeURIComponent(reference)}`, { method: 'DELETE' }).catch(() => {});
-    },
+    release: async (reference) => (await call<{ paid?: boolean }>(`/v1/charges/${encodeURIComponent(reference)}`, { method: 'DELETE' })).paid ?? false,
   };
 }
