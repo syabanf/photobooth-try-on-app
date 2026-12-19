@@ -262,11 +262,10 @@ Jalankan browser TV dan kiosk dalam mode layar penuh, misalnya `chrome --kiosk`,
 
 Komputer atau tablet di area photobooth bisa langsung membuka **Photobooth** layar penuh, **tanpa login** dan tanpa menu sistem. Photobooth hanya memakai kamera, galeri di perangkat itu, dan printernya, jadi tidak perlu akun. Perangkat staf tetap membuka sistem seperti biasa.
 
-Ada tiga cara menjadikan perangkat sebagai photobooth:
+Ada dua cara menjadikan perangkat sebagai photobooth:
 
 - Di halaman **Masuk**, tekan **Buka photobooth** di bagian bawah.
-- Buka tautan `http://<IP-komputer-booth>:4173/#photobooth` di perangkat itu.
-- Dari sistem, buka **Photobooth**, lalu tekan **Mode photobooth saja** di kanan atas.
+- Buka tautan `http://<IP-komputer-booth>:4173/` di perangkat itu. Admin ada di `/admin` dan tidak punya halaman Photobooth.
 
 Pilihan ini tersimpan di perangkat tersebut. Setelah dimuat ulang atau dinyalakan lagi, perangkat langsung kembali ke Photobooth. Menu dan tombol akun disembunyikan, jadi tamu hanya melihat kamera dan langkah photobooth.
 

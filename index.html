@@ -39,9 +39,6 @@
 
       <aside id="rail" class="rail" aria-label="Menu utama">
         <img class="rail-brand" src="/we/we-logo-mark.png" alt="WE Family Playground" />
-        <button id="railCapture" type="button" class="rail-action" aria-label="Ambil foto" title="Ambil foto">
-          <i data-icon="camera"></i>
-        </button>
         <!-- Built from the page menu in src/ui.ts. -->
         <nav id="railNav" class="rail-nav" aria-label="Halaman"></nav>
         <button id="railToggle" type="button" class="rail-toggle" aria-label="Bentangkan menu">
@@ -63,9 +60,6 @@
               <button id="retry" type="button" class="btn btn-outline btn-sm" hidden>Coba lagi</button>
             </p>
             <button id="boothModeToggle" type="button" class="btn btn-outline btn-sm" hidden>Kontrol staf</button>
-            <a id="studioLink" class="btn btn-outline" target="_blank" rel="noopener" title="Buka Generated Photo Studio">
-              <i data-icon="images"></i><span>Generated Photo Studio</span>
-            </a>
             <button id="cameraPick" type="button" class="btn btn-outline camera-pick" title="Pilih kamera">
               <i data-icon="camera"></i><span id="cameraName">Kamera</span>
             </button>
@@ -323,8 +317,10 @@
       </div>
 
       <nav class="bottombar" aria-label="Menu utama">
-        <button type="button" class="bar-item" data-view="photobooth"><i data-icon="aperture"></i><span class="bar-label">Photobooth</span></button>
-        <button id="barCapture" type="button" class="bar-action" aria-label="Ambil foto"><i data-icon="camera"></i></button>
+        <button type="button" class="bar-item" data-view="dashboard"><i data-icon="dashboard"></i><span class="bar-label">Dashboard</span></button>
+        <button type="button" class="bar-item" data-view="sales"><i data-icon="receipt"></i><span class="bar-label">Transaksi</span></button>
+        <button type="button" class="bar-item" data-view="help"><i data-icon="headset"></i><span class="bar-label">Bantuan</span></button>
+        <button id="barMore" type="button" class="bar-item"><i data-icon="more"></i><span class="bar-label">Lainnya</span></button>
       </nav>
 
       <div id="shareDialog" class="dialog-root" hidden>

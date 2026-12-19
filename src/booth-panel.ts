@@ -50,6 +50,8 @@ export interface BoothPanelHandlers {
   aiScreen(step: 'faces' | 'place', ready: (ok: boolean) => void): { stage: HTMLElement; side: HTMLElement };
   /** Photobooth AI: generate the photo from the picks; on success the frame screen opens. */
   onAiGenerate(): Promise<void>;
+  /** Photobooth AI: the pickers were left untouched; forgets the picks and says whether there were any. */
+  onAiIdle(): boolean;
   /**
    * Whether the screen now open shows the live view. The DSLR's live view loads the booth computer,
    * so it runs only on the screens that show it.
@@ -168,8 +170,11 @@ export const screenTitle = (step: BoothStep): string => SCREENS[step].title;
 export const MAX_RETAKES = 2;
 /** Edit AI results a paid run may put on its sheet; each one holds the face server about 40 seconds. */
 export const MAX_AI_EDITS = 2;
-/** Untouched this long, an unpaid summary or the finished screen gives way to the next guest. */
-const IDLE_MS: Partial<Record<BoothStep, number>> = { summary: 60_000, output: 120_000 };
+/**
+ * Untouched this long, an unpaid summary or the finished screen gives way to the next guest. The
+ * AI pickers keep the paid run but drop the faces picked, so they never join the next guest's photo.
+ */
+const IDLE_MS: Partial<Record<BoothStep, number>> = { summary: 60_000, faces: 90_000, place: 90_000, output: 120_000 };
 
 /** A pose to try on each shot, from around Dusun Bambu. */
 const POSES = [
@@ -221,6 +226,8 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   const settings: BoothSettings = { layout: 'L', frame: FRAMES[0], seconds: 10, caption: 'Dusun Bambu' };
   let step: BoothStep = 'layout';
   let running = false;
+  /** The AI photo is being made, which outlasts the idle limit with nobody touching the screen. */
+  let generating = false;
   let latest: { blob: Blob; url: string } | null = null;
   let paywall: Paywall | null = null;
   let payment: PayHandle | null = null;
@@ -365,9 +372,10 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
   function armIdle(): void {
     clearTimeout(idle);
     const limit = IDLE_MS[step];
-    if (!limit || running) return;
+    if (!limit || running || generating) return;
     idle = window.setTimeout(() => {
       if (step === 'output') return finish();
+      if ((step === 'faces' || step === 'place') && handlers.onAiIdle()) return goTo('faces');
       // A QR the guest may have scanned stays up until it expires.
       if (step === 'summary' && !payment?.pending()) reset();
     }, limit);
@@ -439,8 +447,14 @@ export function mountBoothPanel(handlers: BoothPanelHandlers): BoothPanel {
     else if (step === 'faces') goTo('place');
     else if (step === 'place') {
       next.disabled = true;
+      generating = true;
+      armIdle();
       // A failed generate stays here, so the guest can try again or pick another place.
-      void handlers.onAiGenerate().finally(() => (next.disabled = false));
+      void handlers.onAiGenerate().finally(() => {
+        next.disabled = false;
+        generating = false;
+        armIdle();
+      });
     } else if (step === 'ready') running ? handlers.onCancel() : handlers.onStart();
     else if (step === 'frame') {
       next.disabled = true;

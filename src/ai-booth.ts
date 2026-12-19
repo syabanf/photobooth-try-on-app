@@ -187,19 +187,43 @@ export function mountAiPicker(): AiPicker {
     return button;
   }
 
+  /** The picked faces. With `drop`, a tap takes one off, also when its tile sits on another page. */
+  function pickedStrip(drop?: (id: string) => void): HTMLElement {
+    const strip = el('div', 'ai-picked');
+    for (const id of faces) {
+      const image = document.createElement('img');
+      image.src = `/api/facegen/faces/${id}`;
+      image.alt = '';
+      if (!drop) {
+        strip.append(image);
+        continue;
+      }
+      const button = el('button', 'ai-picked-face');
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Hapus wajah ini');
+      button.append(image, icon('close'));
+      button.addEventListener('click', () => drop(id));
+      strip.append(button);
+    }
+    return strip;
+  }
+
   function facesScreen(ready: (ok: boolean) => void): AiScreen {
     const side = el('div', 'ai-side');
+    let tiles = new Map<string, HTMLButtonElement>();
+    const toggle = (id: string) => {
+      const at = faces.indexOf(id);
+      if (at >= 0) faces.splice(at, 1);
+      else if (faces.length < MAX_AI_FACES) faces.push(id);
+      const picked = faces.includes(id);
+      tiles.get(id)?.classList.toggle('is-picked', picked);
+      tiles.get(id)?.setAttribute('aria-pressed', String(picked));
+      drawSide();
+    };
     const drawSide = () => {
-      const strip = el('div', 'ai-picked');
-      for (const id of faces) {
-        const image = document.createElement('img');
-        image.src = `/api/facegen/faces/${id}`;
-        image.alt = '';
-        strip.append(image);
-      }
       side.replaceChildren(
         el('p', 'ai-count', `${faces.length} dari ${MAX_AI_FACES} wajah dipilih`),
-        faces.length ? strip : el('p', 'booth-hint', 'Ketuk wajahmu di samping. Ajak teman? Ketuk wajah mereka juga.'),
+        faces.length ? pickedStrip(toggle) : el('p', 'booth-hint', 'Ketuk wajahmu di samping. Ajak teman? Ketuk wajah mereka juga.'),
       );
       ready(faces.length > 0);
     };
@@ -207,17 +231,8 @@ export function mountAiPicker(): AiPicker {
       // A face the server no longer lists cannot be generated.
       faces = faces.filter((id) => items.some((item) => item.id === id));
       drawSide();
-      return items.map((item) =>
-          tile(item, null, faces.includes(item.id), (button) => {
-            const at = faces.indexOf(item.id);
-            if (at >= 0) faces.splice(at, 1);
-            else if (faces.length < MAX_AI_FACES) faces.push(item.id);
-            const picked = faces.includes(item.id);
-            button.classList.toggle('is-picked', picked);
-            button.setAttribute('aria-pressed', String(picked));
-            drawSide();
-          }),
-      );
+      tiles = new Map(items.map((item) => [item.id, tile(item, null, faces.includes(item.id), () => toggle(item.id))]));
+      return [...tiles.values()];
     });
     drawSide();
     return { stage, side };
@@ -226,7 +241,7 @@ export function mountAiPicker(): AiPicker {
   function placeScreen(ready: (ok: boolean) => void): AiScreen {
     const side = el('div', 'ai-side');
     const drawSide = () => {
-      side.replaceChildren(el('p', 'ai-count', place ? placeLabel(place) : 'Belum ada latar dipilih'), el('p', 'booth-hint', `${faces.length} wajah akan digambar di latar ini. Prosesnya sekitar 1 menit.`));
+      side.replaceChildren(el('p', 'ai-count', place ? placeLabel(place) : 'Belum ada latar dipilih'), el('p', 'booth-hint', `${faces.length} wajah akan digambar di latar ini. Prosesnya sekitar 1 menit.`), pickedStrip());
       ready(place !== null);
     };
     const stage = grid('place', (items) => {

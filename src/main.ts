@@ -57,7 +57,7 @@ import type { BoothContent } from './ops/model';
 
 /** Where the staff app lives; the site root is the guests' photobooth. */
 const ADMIN_PATH = '/admin';
-/** The Generated Photo Studio web app that Generated Photos shows and the photobooth links to. */
+/** The Generated Photo Studio web app that Generated Photos shows. */
 const STUDIO_URL = 'https://photobooth.reddie.id/';
 
 const video = document.querySelector<HTMLVideoElement>('#cam')!;
@@ -90,11 +90,6 @@ const state = {
 
 const ui = mountUi(document.body, {
   onView: showView,
-  onCapture() {
-    if (state.view === 'photobooth') void startPhotobooth();
-    // The booth flow has its own start button; the accent button leaves it alone mid-session.
-    else if (state.view !== 'session') showView('photobooth');
-  },
   onHandControl() {
     state.handControl = !state.handControl;
     ui.setHandControl(state.handControl);
@@ -225,6 +220,9 @@ const booth = mountBoothPanel({
   },
   onStart: () => void startPhotobooth(),
   onService(service) {
+    // A new order starts with no faces picked and no shots from the guest before.
+    aiPicker.clear();
+    lastRun = null;
     // Counted for Laporan, Klik dan bayar; a tap that fails to save never holds the guest up.
     void fetch('/api/public/taps', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ boothId: guestSales?.boothId, service }) }).catch(() => {});
   },
@@ -236,6 +234,11 @@ const booth = mountBoothPanel({
   },
   aiScreen: (step, ready) => aiPicker.screen(step, ready),
   onAiGenerate: generateForGuest,
+  onAiIdle() {
+    const picked = aiPicker.faces().length > 0;
+    aiPicker.clear();
+    return picked;
+  },
   async onAiEdit() {
     const run = lastRun;
     if (!run) return;
@@ -332,7 +335,7 @@ function openShots(filter: GalleryFilter): void {
 // Report rows on the business pages open the gallery the same way the dashboard numbers do.
 window.addEventListener(OPEN_SHOTS_EVENT, (event) => openShots((event as CustomEvent<GalleryFilter>).detail));
 const gallery = mountGalleryView({
-  onNewBooth: () => showView('photobooth'),
+  onNewBooth: () => location.assign('/'),
   onCount: (count) => ui.setGalleryCount(count),
   onShare: (shot) => void shareDialog.open(shot.blob, `${shot.kind}-${shot.createdAt}`),
   pointLabel: (id) => sites?.pointLabel(id) ?? null,
@@ -612,7 +615,6 @@ let camera: OpenedSource | null = null;
 document.addEventListener('vto:pick-camera', () => void pickCamera(() => void boot()));
 // The camera button on the photobooth: shows which camera is on, and opens the picker.
 const cameraName = document.querySelector<HTMLElement>('#cameraName')!;
-document.querySelector<HTMLAnchorElement>('#studioLink')!.href = STUDIO_URL;
 document.querySelector('#cameraPick')!.addEventListener('click', () => void pickCamera(() => void boot()));
 /** The name the camera itself reports, such as "FUJIFILM X-H2", or the chosen source's. */
 function showCameraName(): void {
@@ -749,13 +751,11 @@ function updateCustomerShell(): void {
   const atBooth = (state.view === 'session' && !!sites?.devicePointId()) || state.view === 'photobooth';
   document.querySelector('.shell')!.classList.toggle('booth-customer-mode', atBooth && customerMode);
   boothModeToggle.hidden = !atBooth;
-  boothModeToggle.textContent = customerMode ? 'Kontrol staf' : state.view === 'photobooth' ? 'Mode photobooth saja' : 'Mode pelanggan';
+  boothModeToggle.textContent = customerMode ? 'Kontrol staf' : 'Mode pelanggan';
 }
 
 boothModeToggle.addEventListener('click', () => {
   if (!customerMode) {
-    // The photobooth alone lives at the site root.
-    if (state.view === 'photobooth') return location.assign('/');
     customerMode = true;
     updateCustomerShell();
     return;
@@ -766,9 +766,10 @@ boothModeToggle.addEventListener('click', () => {
   }
   // The guests' photobooth hands staff over to the sign-in at /admin.
   if (!business) return location.assign(ADMIN_PATH);
+  const { ops } = business;
   const inSession = state.view === 'session' && business.session.step() !== 'mode';
   askStaff(
-    { accounts: business.ops.accounts, accountId: business.ops.account.id, staff: business.ops.state.staff },
+    { accounts: ops.accounts, accountId: ops.account.id, staff: ops.state.staff },
     {
       title: 'Buka kontrol staf',
       description: inSession
@@ -780,7 +781,7 @@ boothModeToggle.addEventListener('click', () => {
       customerMode = false;
       staffExitAuthorized = true;
       try {
-        showView('photobooth');
+        showView(homeView(ops));
       } finally {
         staffExitAuthorized = false;
       }
@@ -866,7 +867,7 @@ async function startBusiness(account: Account): Promise<Ops> {
       if (customerMode) boothModeToggle.click();
       else {
         staffExitAuthorized = true;
-        try { showView('photobooth'); }
+        try { showView(homeView(ops)); }
         finally { staffExitAuthorized = false; }
       }
     },
@@ -907,6 +908,9 @@ async function startBusiness(account: Account): Promise<Ops> {
 
   return ops;
 }
+
+/** Where staff land: the Dashboard, else Transaksi, else their own account. Guests have the photobooth. */
+const homeView = (ops: Ops): View => (['dashboard', 'sales'] as const).find((view) => mayOpen(ops, view)) ?? 'account';
 
 async function start(): Promise<void> {
   onServer = await hasServer();
@@ -1003,10 +1007,9 @@ async function start(): Promise<void> {
   document.addEventListener('click', () => {
     if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
   }, { once: true });
-  // Staff land on the Dashboard, the first page of the short admin menu; without it on Transaksi,
-  // or on the photobooth. Pages left off the menu open by address, such as /admin#settings.
+  // Pages left off the menu open by address, such as /admin#settings.
   const linked = location.hash.slice(1) as View;
-  const landing: View = (isOpsView(linked) || linked === 'dashboard') && mayOpen(ops, linked) ? linked : mayOpen(ops, 'dashboard') ? 'dashboard' : mayOpen(ops, 'sales') ? 'sales' : 'photobooth';
+  const landing: View = (isOpsView(linked) || linked === 'dashboard') && mayOpen(ops, linked) ? linked : homeView(ops);
   // The page starts on the dashboard, so showing it again needs its numbers drawn by hand.
   if (landing === state.view) void dashboard.refresh();
   else showView(landing);

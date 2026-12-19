@@ -16,8 +16,6 @@ export type StatusKind = 'info' | 'warn' | 'error' | 'ok';
 export interface UiHandlers {
   onHandControl(): void;
   onView(view: View): void;
-  /** The round accent button in the rail and the bottom bar. */
-  onCapture(): void;
   onRetry(): void;
 }
 
@@ -40,40 +38,40 @@ export function segmented(container: HTMLElement, onPick: (button: HTMLButtonEle
   });
 }
 
-const VIEWS: Record<View, { kicker: string; title: string; capture: string }> = {
-  dashboard: { kicker: 'Ringkasan', title: 'Dashboard', capture: 'Buka kamera' },
-  photobooth: { kicker: 'Foto dengan timer', title: 'Photobooth', capture: 'Mulai photobooth' },
-  gallery: { kicker: 'Tersimpan di perangkat ini', title: 'Galeri', capture: 'Buka kamera' },
-  sites: { kicker: 'Lokasi dan booth yang berjalan', title: 'Booth', capture: 'Buka kamera' },
-  session: { kicker: 'Sesi pelanggan', title: 'Booth', capture: 'Buka kamera' },
-  presets: { kicker: 'Foto dari kamera, di latar Dusun Bambu', title: 'Generated Photos', capture: 'Buka kamera' },
-  gate: { kicker: 'Pindai tiket, foto rombongan', title: 'Gerbang', capture: 'Buka kamera' },
-  setup: { kicker: 'Sebelum pelanggan datang', title: 'Panduan setup', capture: 'Buka kamera' },
-  usage: { kicker: 'Layout, latar dan Edit AI yang dipilih tamu', title: 'Laporan foto', capture: 'Buka kamera' },
-  layouts: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
-  backdrops: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
-  ai: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth', capture: 'Buka kamera' },
-  account: { kicker: 'Login Anda sendiri', title: 'Akun saya', capture: 'Buka kamera' },
-  cameras: { kicker: 'Kamera photobooth dan CCTV untuk AI', title: 'Kamera', capture: 'Buka kamera' },
-  faces: { kicker: 'Siapa saja yang datang', title: 'Wajah', capture: 'Buka kamera' },
-  inbox: { kicker: 'Panggilan petugas dan peringatan', title: 'Notifikasi', capture: 'Buka kamera' },
-  price: { kicker: 'Satu foto 4R', title: 'Harga', capture: 'Buka kamera' },
-  cctvFaces: { kicker: 'Wajah untuk Photobooth AI', title: 'Data wajah CCTV', capture: 'Buka kamera' },
-  pos: { kicker: 'Penjualan', title: 'Kasir', capture: 'Buka kamera' },
-  queue: { kicker: 'Pelanggan menunggu', title: 'Antrean', capture: 'Buka kamera' },
-  sales: { kicker: 'Setiap rupiah', title: 'Transaksi', capture: 'Buka kamera' },
-  payments: { kicker: 'Metode, biaya dan gateway', title: 'Pembayaran', capture: 'Buka kamera' },
-  reports: { kicker: 'Penjualan, kasir, jam ramai dan tutup hari', title: 'Laporan', capture: 'Buka kamera' },
-  vouchers: { kicker: 'Kode dan acara', title: 'Voucher', capture: 'Buka kamera' },
-  frames: { kicker: 'Template cetak', title: 'Bingkai', capture: 'Buka kamera' },
-  branding: { kicker: 'Layar booth dan galeri', title: 'Merek', capture: 'Buka kamera' },
-  devices: { kicker: 'Kamera, printer dan peringatan', title: 'Perangkat', capture: 'Buka kamera' },
-  help: { kicker: 'Tamu yang minta petugas', title: 'Bantuan', capture: 'Buka kamera' },
-  staff: { kicker: 'Akses · siapa yang bisa masuk', title: 'Pengguna', capture: 'Buka kamera' },
-  roles: { kicker: 'Akses · apa yang boleh tiap peran', title: 'Peran', capture: 'Buka kamera' },
-  signins: { kicker: 'Akses · siapa yang masuk dan kapan', title: 'Log masuk', capture: 'Buka kamera' },
-  history: { kicker: 'Semua perubahan', title: 'Riwayat aktivitas', capture: 'Buka kamera' },
-  settings: { kicker: 'Harga dan aturan main', title: 'Harga dan aturan', capture: 'Buka kamera' },
+const VIEWS: Record<View, { kicker: string; title: string }> = {
+  dashboard: { kicker: 'Ringkasan', title: 'Dashboard' },
+  photobooth: { kicker: 'Foto dengan timer', title: 'Photobooth' },
+  gallery: { kicker: 'Tersimpan di perangkat ini', title: 'Galeri' },
+  sites: { kicker: 'Lokasi dan booth yang berjalan', title: 'Booth' },
+  session: { kicker: 'Sesi pelanggan', title: 'Booth' },
+  presets: { kicker: 'Foto dari kamera, di latar Dusun Bambu', title: 'Generated Photos' },
+  gate: { kicker: 'Pindai tiket, foto rombongan', title: 'Gerbang' },
+  setup: { kicker: 'Sebelum pelanggan datang', title: 'Panduan setup' },
+  usage: { kicker: 'Layout, latar dan Edit AI yang dipilih tamu', title: 'Laporan foto' },
+  layouts: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth' },
+  backdrops: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth' },
+  ai: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth' },
+  account: { kicker: 'Login Anda sendiri', title: 'Akun saya' },
+  cameras: { kicker: 'Kamera photobooth dan CCTV untuk AI', title: 'Kamera' },
+  faces: { kicker: 'Siapa saja yang datang', title: 'Wajah' },
+  inbox: { kicker: 'Panggilan petugas dan peringatan', title: 'Notifikasi' },
+  price: { kicker: 'Satu foto 4R', title: 'Harga' },
+  cctvFaces: { kicker: 'Wajah untuk Photobooth AI', title: 'Data wajah CCTV' },
+  pos: { kicker: 'Penjualan', title: 'Kasir' },
+  queue: { kicker: 'Pelanggan menunggu', title: 'Antrean' },
+  sales: { kicker: 'Setiap rupiah', title: 'Transaksi' },
+  payments: { kicker: 'Metode, biaya dan gateway', title: 'Pembayaran' },
+  reports: { kicker: 'Penjualan, kasir, jam ramai dan tutup hari', title: 'Laporan' },
+  vouchers: { kicker: 'Kode dan acara', title: 'Voucher' },
+  frames: { kicker: 'Template cetak', title: 'Bingkai' },
+  branding: { kicker: 'Layar booth dan galeri', title: 'Merek' },
+  devices: { kicker: 'Kamera, printer dan peringatan', title: 'Perangkat' },
+  help: { kicker: 'Tamu yang minta petugas', title: 'Bantuan' },
+  staff: { kicker: 'Akses · siapa yang bisa masuk', title: 'Pengguna' },
+  roles: { kicker: 'Akses · apa yang boleh tiap peran', title: 'Peran' },
+  signins: { kicker: 'Akses · siapa yang masuk dan kapan', title: 'Log masuk' },
+  history: { kicker: 'Semua perubahan', title: 'Riwayat aktivitas' },
+  settings: { kicker: 'Harga dan aturan main', title: 'Harga dan aturan' },
 };
 
 /** Every page in the More sheet, grouped, with the icon its row shows. */
@@ -206,7 +204,6 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
   const retry = $<HTMLButtonElement>('#retry');
   const rail = $<HTMLElement>('#rail');
   const railToggle = $<HTMLButtonElement>('#railToggle');
-  const captureButtons = [$<HTMLButtonElement>('#railCapture'), $<HTMLButtonElement>('#barCapture')];
   buildRail($<HTMLElement>('#railNav'));
   const navButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-view]')];
   const countBadges = [...root.querySelectorAll<HTMLElement>('[data-gallery-count]')];
@@ -214,15 +211,13 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
   retry.addEventListener('click', handlers.onRetry);
   const handToggle = $<HTMLButtonElement>('#handToggle');
   handToggle.addEventListener('click', handlers.onHandControl);
-  for (const button of captureButtons) button.addEventListener('click', handlers.onCapture);
   for (const button of navButtons) {
     button.addEventListener('click', () => handlers.onView(button.dataset.view as View));
   }
 
   // The rail and the phone bar hold the busiest pages; More opens a sheet with the rest, leaving out
   // whatever the visible bar already shows.
-  // The phone bar has no More button while the menu holds the photobooth alone.
-  const moreButtons = [...root.querySelectorAll<HTMLButtonElement>('#barMore')];
+  const more = $<HTMLButtonElement>('#barMore');
   /** Pages the person on this device may open; the menus hide the rest. */
   let allowed: (view: View) => boolean = () => true;
   const openMore = () => {
@@ -258,8 +253,8 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
     // data-close on each row shuts the sheet after the view switches.
     openDialog({ title: 'Lainnya', body, footer: [] });
   };
-  for (const button of moreButtons) button.addEventListener('click', openMore);
-  const onMore = (view: View) => !navButtons.some((button) => button.dataset.view === view && button.getClientRects().length > 0);
+  more.addEventListener('click', openMore);
+  const onMore = (view: View) => !navButtons.some((button) => button.matches('.bar-item') && button.dataset.view === view);
 
   const setRailExpanded = (expanded: boolean) => {
     rail.classList.toggle('is-expanded', expanded);
@@ -294,7 +289,7 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
         current.classList.remove('is-closed');
         current.querySelector('.rail-group-head')?.setAttribute('aria-expanded', 'true');
       }
-      for (const button of moreButtons) button.dataset.active = String(onMore(view));
+      more.dataset.active = String(onMore(view));
       // Pages with their own look, such as the photobooth's forest green, style from this.
       $<HTMLElement>('.shell').dataset.view = view;
       $<HTMLElement>('#viewKicker').textContent = VIEWS[view].kicker;
@@ -305,7 +300,6 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
       $<HTMLElement>('.status-row').hidden = !camera;
       $<HTMLElement>('#handToggle').hidden = !camera;
       $<HTMLElement>('#cameraPick').hidden = !camera;
-      $<HTMLElement>('#studioLink').hidden = view !== 'photobooth';
       $<HTMLElement>('#galleryView').hidden = view !== 'gallery';
       $<HTMLElement>('#sitesView').hidden = view !== 'sites';
       $<HTMLElement>('#dashboardView').hidden = view !== 'dashboard';
@@ -317,10 +311,6 @@ export function mountUi(root: HTMLElement, handlers: UiHandlers): UiApi {
       $<HTMLElement>('#boothPanel').hidden = view !== 'photobooth';
       if (moved && view === 'dashboard') enter($('#dashboardView').children, { y: 16 });
       else if (moved && isOpsView(view)) enter([$('#opsView')], { y: 16 });
-      for (const button of captureButtons) {
-        button.setAttribute('aria-label', VIEWS[view].capture);
-        button.title = VIEWS[view].capture;
-      }
     },
     setHandControl(on) {
       handToggle.setAttribute('aria-pressed', String(on));

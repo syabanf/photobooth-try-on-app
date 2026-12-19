@@ -178,7 +178,7 @@
     transform: translateY(-2px);
   }
 
-  :is(.btn-primary, .btn-secondary, .rail-action, .bar-action):hover:not(:disabled) {
+  :is(.btn-primary, .btn-secondary):hover:not(:disabled) {
     box-shadow: 0 14px 26px -12px rgb(25 78 118 / 0.75);
   }
 
@@ -205,7 +205,7 @@
   }
 
   /* The pictogram answers too: it tilts in a tile, and the arrow points the way. */
-  :is(.booth-service-icon, .booth-help-icon, .stat .tile--soft, .rail-item .icon, .rail-action .icon, .booth-service > svg) {
+  :is(.booth-service-icon, .booth-help-icon, .stat .tile--soft, .rail-item .icon, .booth-service > svg) {
     transition: transform 0.4s var(--ease-spring);
   }
 
@@ -219,7 +219,7 @@
     transform: translateX(6px);
   }
 
-  :is(.rail-item, .rail-action):hover .icon {
+  .rail-item:hover .icon {
     transform: scale(1.2) rotate(-6deg);
   }
 
