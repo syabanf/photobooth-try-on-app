@@ -52,7 +52,7 @@ const VIEWS: Record<View, { kicker: string; title: string }> = {
   backdrops: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth' },
   ai: { kicker: 'Apa yang tampil di photobooth', title: 'Konten booth' },
   account: { kicker: 'Login Anda sendiri', title: 'Akun saya' },
-  cameras: { kicker: 'Kamera photobooth dan CCTV untuk AI', title: 'Kamera' },
+  cameras: { kicker: 'Kamera yang memotret tamu', title: 'Kamera' },
   faces: { kicker: 'Siapa saja yang datang', title: 'Wajah' },
   inbox: { kicker: 'Panggilan petugas dan peringatan', title: 'Notifikasi' },
   price: { kicker: 'Satu foto 4R', title: 'Harga' },

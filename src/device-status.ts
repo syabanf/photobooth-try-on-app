@@ -1,6 +1,7 @@
 // Beranda's Printer & kamera card: what the booth computer can read right now from its printers
 // (CUPS or the Windows spooler, through /api/printers) and its USB DSLR (gphoto2, through
-// /api/usb-camera/status), beside the prints and failures the records count today.
+// /api/usb-camera/status), beside the prints and failures the records count today. The AI server has
+// its own group, filled separately: it may take a minute to time out when its machine is off.
 
 import { el, stat } from './dom';
 import type { IconName } from './icons';
@@ -138,4 +139,38 @@ export async function renderDeviceStatus(host: HTMLElement, records: readonly Pr
   }
   blocks.push(camera.status === 'fulfilled' ? cameraGroup(camera.value) : failed('Kamera DSLR', (camera.reason as Error).message));
   host.replaceChildren(...blocks);
+}
+
+/** What GET /api/cctv-stream says: the AI server's CCTV stream and every face it keeps. */
+interface AiServerStatus {
+  running: boolean;
+  source: string;
+  fps: number;
+  faces: number;
+  error: string | null;
+}
+
+/** The AI server: whether its API answers, its CCTV, and the faces recorded. Hidden from staff who may not see faces. */
+export async function renderAiServer(host: HTMLElement): Promise<void> {
+  const read = async <T,>(path: string): Promise<T | null> => {
+    const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
+    if (response.status === 403) return null;
+    const body = (await response.json().catch(() => ({}))) as T & { error?: string };
+    if (!response.ok) throw new Error(body.error ?? `Server booth menjawab ${response.status}.`);
+    return body;
+  };
+  try {
+    const [server, recorded] = await Promise.all([read<AiServerStatus>('/api/cctv-stream'), read<{ days: { date: string; count: number }[] }>('/api/cctv-faces')]);
+    if (!server || !recorded) return host.replaceChildren();
+    const todayCount = recorded.days.find((day) => day.date === today())?.count ?? 0;
+    host.replaceChildren(
+      group('Server AI', pill('API aktif', 'ok'), [], server.error ? `CCTV: ${server.error}` : '', [
+        card('Wajah hari ini', count(todayCount), 'wajah terekam', 'users'),
+        card('Semua wajah', count(server.faces), `tersimpan dari ${count(recorded.days.length)} hari`, 'images'),
+        card('CCTV', server.running ? 'Berjalan' : 'Mati', server.running ? `${server.fps.toFixed(1)} fps` : 'nyalakan dari server AI', 'video', server.running ? 'ok' : 'warn'),
+      ]),
+    );
+  } catch (error) {
+    host.replaceChildren(group('Server AI', pill('API tidak aktif', 'error'), [], (error as Error).message, []));
+  }
 }

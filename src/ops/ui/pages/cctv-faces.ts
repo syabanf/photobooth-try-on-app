@@ -1,9 +1,9 @@
 // Data wajah CCTV: the local AI server's address and the faces it caught around the venue, which
-// guests pick from in Photobooth AI. The camera it reads is set on Kamera (cameras.ts). Staff see how many faces each
+// guests pick from in Photobooth AI. Dashboard shows whether its CCTV camera runs. Staff see how many faces each
 // day holds and delete a day, or all of them, so faces do not stay on that server longer than the
 // venue needs (UU PDP).
 
-import { confirmDialog, formDialog } from '../../../dialogs';
+import { confirmDialog, formDialog, openDialog } from '../../../dialogs';
 import type { PageContext } from '../router';
 import { act, badge, dateRange, el, inRange, page, section, statRow, table } from '../kit';
 
@@ -16,8 +16,6 @@ interface Day {
 let loaded: { days: Day[]; error: string } | null = null;
 let loading = false;
 const range = { from: '', to: '' };
-/** The day whose faces show as pictures under the table, with the pictures once loaded. */
-let opened: { date: string; faces: { id: string; url: string }[] | null } | null = null;
 
 /** GET /api/ai/config (scripts/ai-config.mjs): the address, never the token. */
 interface ServerConfig {
@@ -31,7 +29,7 @@ let config: ServerConfig | null = null;
 /** The last Tes koneksi answer, shown until the address changes. */
 let tested: { ok: boolean; message: string; backgrounds: number; faces: number } | null = null;
 
-export async function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', send?: unknown): Promise<T> {
+async function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', send?: unknown): Promise<T> {
   const response = await fetch(path, { method, cache: 'no-store', ...(send ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(send) } : {}) });
   const body = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok) throw new Error(body.error ?? `Server menjawab ${response.status}.`);
@@ -72,7 +70,6 @@ export function renderCctvFaces({ redraw }: PageContext): HTMLElement {
       async run() {
         await call('DELETE', date);
         loaded = null;
-        opened = null;
         redraw();
       },
     });
@@ -111,7 +108,7 @@ export function renderCctvFaces({ redraw }: PageContext): HTMLElement {
           cell: (day: Day) => {
             const actions = el('div', 'row-actions');
             actions.append(
-              act(opened?.date === day.date ? 'Tutup' : 'Lihat wajah', 'btn btn-outline btn-sm', () => showDay(opened?.date === day.date ? null : day.date, redraw), 'images'),
+              act('Detail', 'btn btn-outline btn-sm', () => showDay(day), 'images'),
               act('Hapus', 'btn btn-ghost btn-sm', () => remove(day.date, day.count), 'trash'),
             );
             return actions;
@@ -119,43 +116,29 @@ export function renderCctvFaces({ redraw }: PageContext): HTMLElement {
         },
       ],
       days,
-      { empty: 'Tidak ada wajah tersimpan di server face generate.' },
+      { empty: 'Tidak ada wajah tersimpan di server face generate.', onRow: showDay },
     ),
   );
-  if (opened) {
-    const faces = section(`Wajah ${dayLabel(opened.date)}`, 'Wajah yang ditangkap kamera CCTV hari itu, terbaru dulu. Tamu memilih dari wajah 24 jam terakhir.');
-    if (!opened.faces) faces.body.append(el('p', 'card-desc', 'Memuat wajah…'));
-    else if (!opened.faces.length) faces.body.append(el('p', 'card-desc', 'Tidak ada wajah.'));
-    else {
-      const grid = el('div', 'face-grid');
-      for (const face of opened.faces) {
-        const image = el('img') as HTMLImageElement;
+  return view.root;
+}
+
+/** Opens one day's face pictures in a dialog, so no face shows until staff ask for it. */
+function showDay(day: Day): void {
+  const grid = el('div', 'face-grid');
+  const note = el('p', 'card-desc', 'Memuat wajah…');
+  openDialog({ title: `Wajah ${dayLabel(day.date)}`, description: 'Terbaru dulu. Tamu memilih dari wajah 24 jam terakhir.', body: [note, grid], footer: [] });
+  request<{ faces: { id: string; url: string }[] }>(`/api/facegen/faces?date=${day.date}`, 'GET').then(
+    ({ faces }) => {
+      note.textContent = faces.length < day.count ? `${faces.length} wajah terbaru dari ${day.count.toLocaleString('id-ID')}.` : `${faces.length} wajah.`;
+      for (const face of faces) {
+        const image = el('img');
         image.src = face.url;
         image.alt = '';
         image.loading = 'lazy';
         grid.append(image);
       }
-      faces.body.append(grid);
-    }
-    view.body.append(faces.root);
-  }
-  return view.root;
-}
-
-/** Opens one day's face pictures under the table, or closes them with null. */
-function showDay(date: string | null, redraw: () => void): void {
-  opened = date ? { date, faces: null } : null;
-  redraw();
-  if (!date) return;
-  void request<{ faces: { id: string; url: string }[] }>(`/api/facegen/faces?date=${date}`, 'GET').then(
-    ({ faces }) => {
-      if (opened?.date === date) opened = { date, faces };
-      redraw();
     },
-    () => {
-      if (opened?.date === date) opened = { date, faces: [] };
-      redraw();
-    },
+    (error) => (note.textContent = (error as Error).message),
   );
 }
 

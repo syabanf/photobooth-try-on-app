@@ -26,7 +26,7 @@ const TROUBLESHOOT: Record<HelpRequest['category'], string[]> = {
     'Cek kamera menyala, lensa terbuka dan kabel USB terpasang.',
     'Buka Kamera di admin, lalu Kamera photobooth. Pastikan kameranya terpilih dan gambarnya masuk.',
     'Tutup aplikasi lain yang memakai kamera (Zoom, EOS Utility, Photo Booth), lalu muat ulang layar booth.',
-    'Untuk Photobooth AI tanpa wajah: buka Kamera, cek CCTV Berjalan, lalu minta tamu berdiri di depan CCTV sebentar.',
+    'Untuk Photobooth AI tanpa wajah: buka Dashboard, cek CCTV Berjalan di Server AI, lalu minta tamu berdiri di depan CCTV sebentar.',
   ],
   print: [
     'Buka Status & config alat, tab Printer. Status harus Siap.',

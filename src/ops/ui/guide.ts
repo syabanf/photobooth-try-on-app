@@ -38,13 +38,13 @@ export const GUIDES: readonly Guide[] = [
   },
   {
     view: 'cameras',
-    title: 'Memasang kamera photobooth dan CCTV',
-    steps: ['Klik [Kamera] di menu, lalu [Kamera photobooth].', 'Pilih booth, lalu cara tersambung: [Canon lewat Wi-Fi atau LAN], [DSLR lewat USB] atau [Webcam atau stream IP].', 'Untuk Fujifilm, EOS Webcam Utility atau webcam: pilih [USB atau bawaan], pilih kameranya, lalu [Pakai kamera ini].', 'Untuk CCTV Photobooth AI, klik [Sambungkan kamera], isi alamat RTSP, pilih mode, lalu [Mulai]. Alamatnya dikirim ke server AI.', 'Untuk menghentikan CCTV, klik [Hentikan].'],
+    title: 'Memasang kamera photobooth',
+    steps: ['Klik [Kamera] di menu, lalu [Kamera photobooth].', 'Pilih booth, lalu cara tersambung: [Canon lewat Wi-Fi atau LAN], [DSLR lewat USB] atau [Webcam atau stream IP].', 'Untuk Fujifilm, EOS Webcam Utility atau webcam: pilih [USB atau bawaan], pilih kameranya, lalu [Pakai kamera ini].'],
   },
   {
     view: 'cctvFaces',
     title: 'Server AI dan data wajah',
-    steps: ['Klik [Data wajah CCTV] di menu.', 'Di Server AI, klik [Ubah alamat], isi alamat server (mis. http://192.168.10.91:8000), klik [Simpan], lalu [Tes koneksi].', 'Hapus wajah satu hari dengan [Hapus] di barisnya, atau semua dengan [Hapus semua].'],
+    steps: ['Klik [Data wajah CCTV] di menu.', 'Di Server AI, klik [Ubah alamat], isi alamat server (mis. http://192.168.10.91:8000), klik [Simpan], lalu [Tes koneksi].', 'Klik satu tanggal di tabel, atau [Detail], untuk melihat wajahnya.', 'Hapus wajah satu hari dengan [Hapus] di barisnya, atau semua dengan [Hapus semua].'],
   },
   {
     view: 'staff',

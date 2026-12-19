@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { decodeImage, FaceGenerateError, faceGenerateHandler, faceServer } from '../scripts/face-generate.mjs';
 
 /** A stand-in for the face-generate server that records what the booth sent. */
-function fakeServer(detected = [{ filename: '2026-12-15/face_0001.jpg' }]) {
+function fakeServer(detected = [{ filename: '2026-12-15/face_0001.jpg' }], cctv: Record<string, unknown> = { running: false }) {
   const calls: { method: string; path: string; body?: unknown; auth?: string }[] = [];
   const fetcher = (async (url: string, init: RequestInit = {}) => {
     const { pathname: path, search } = new URL(url);
@@ -21,6 +21,7 @@ function fakeServer(detected = [{ filename: '2026-12-15/face_0001.jpg' }]) {
     if (path === '/api/stream/start') return Response.json({ status: 'started' });
     if (path === '/api/backgrounds') return Response.json({ backgrounds: [] });
     if (path === '/api/backgrounds/upload') return Response.json({ status: 'ok' });
+    if (path === '/api/status') return Response.json(cctv);
     if (path === '/api/image') return Response.json({ faces: detected });
     if (path === '/api/generate' || path === '/api/generate/selfie/keep-outfit') return Response.json({ filename: '2026-12-15/out.png', elapsed_ms: 42000 });
     if (path === '/api/generated/2026-12-15/out.png' && method === 'GET') return new Response(new Uint8Array([137, 80, 78, 71]));
@@ -63,14 +64,22 @@ describe('face generate', () => {
   it('crops the faces from a booth photo first when it gets one', async () => {
     const { calls, fetcher } = fakeServer();
     await faceServer('http://gpu:8000', '', fetcher).generate({ ...photo, background: 'Danau.jpg' });
-    expect(calls[0].path).toBe('/api/image');
-    expect(calls[1]).toMatchObject({ path: '/api/generate/selfie/keep-outfit', body: { faces: ['2026-12-15/face_0001.jpg'] } });
+    expect(calls[1].path).toBe('/api/image');
+    expect(calls[2]).toMatchObject({ path: '/api/generate/selfie/keep-outfit', body: { faces: ['2026-12-15/face_0001.jpg'] } });
+  });
+
+  it('starts the CCTV stream again after a booth photo stopped it', async () => {
+    const { calls, fetcher } = fakeServer(undefined, { running: true, source: 'rtsp://user:pw@cam/1', preset: 'fast' });
+    await faceServer('http://gpu:8000', '', fetcher).generate({ ...photo, background: 'Danau.jpg' });
+    const paths = calls.map((call) => call.path);
+    expect(paths.indexOf('/api/stream/start')).toBeGreaterThan(paths.indexOf('/api/image'));
+    expect(calls.find((call) => call.path === '/api/stream/start')?.body).toEqual({ source: 'rtsp://user:pw@cam/1', preset: 'fast' });
   });
 
   it('stops before the GPU when the photo has no face', async () => {
     const { calls, fetcher } = fakeServer([]);
     await expect(faceServer('http://gpu:8000', '', fetcher).generate({ ...photo, background: 'Danau.jpg' })).rejects.toMatchObject({ status: 422 });
-    expect(calls).toHaveLength(1);
+    expect(calls.map((call) => call.path)).toEqual(['/api/status', '/api/image']);
   });
 
   it('passes the server refusal on as a 502', async () => {

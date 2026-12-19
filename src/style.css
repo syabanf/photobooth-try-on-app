@@ -6427,6 +6427,11 @@ body.display-mode {
   flex: 0 1 340px;
 }
 
+/* Placed straight in a page, which stacks downward, the 340px would be its height. */
+.ops-body > .date-range {
+  flex: none;
+}
+
 .ops-filters .date-range .input {
   min-width: 0;
   width: 100%;
@@ -10244,6 +10249,10 @@ body:has(.shell:is([data-view='photobooth'], [data-view='presets'])) {
 .device-list {
   display: grid;
   gap: 20px;
+}
+
+.device-ai:not(:empty) {
+  margin-top: 20px;
 }
 
 .device-group {

@@ -136,9 +136,12 @@ export function faceServer(baseUrl, token = '', fetcher = fetch) {
      */
     async generate({ faces, image, type, background, format = '4r_landscape', notes = '' }) {
       if (image) {
+        // The server stops its CCTV stream to read a photo, so the booth starts the same one again.
+        const cctv = await json('/api/status').catch(() => null);
         const upload = new FormData();
         upload.append('file', new Blob([image], { type }), `booth.${type === 'image/png' ? 'png' : 'jpg'}`);
         faces = ((await json('/api/image', { method: 'POST', body: upload }))?.faces ?? []).map((face) => face.filename);
+        if (cctv?.running) void this.streamStart(cctv.source, cctv.preset).catch((error) => console.warn('CCTV stream restart failed', error?.message));
       }
       faces = (faces ?? []).slice(0, 6);
       if (!faces.length) throw new FaceGenerateError(422, 'Tidak ada wajah yang terlihat di foto. Ulangi foto dengan wajah menghadap kamera.');

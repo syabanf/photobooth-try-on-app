@@ -4,7 +4,7 @@
 
 import type { AccountBackend } from './account/backend';
 import type { Point, Sites } from './account/model';
-import { renderDeviceStatus } from './device-status';
+import { renderAiServer, renderDeviceStatus } from './device-status';
 import { dayStarts, percentChange, summarize, type DayCount, type Ranked, type Summary } from './dashboard-stats';
 import { actionButton, el, stat } from './dom';
 import { SHOT_LABELS, listShots, type Shot } from './gallery';
@@ -179,7 +179,7 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
   scroller.addEventListener('scroll', placeJumps, { passive: true });
   new ResizeObserver(placeJumps).observe($('#dashboardView'));
 
-  /** Printer & kamera reads the devices again every 30 seconds while the Dashboard is open. */
+  /** Printer, kamera & server AI reads everything again every 30 seconds while the Dashboard is open. */
   const devices = $<HTMLElement>('#dashDevices');
   const deviceButton = $<HTMLButtonElement>('#dashDevicesRefresh');
   let readingDevices = false;
@@ -195,9 +195,20 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
       deviceButton.disabled = false;
     }
   }
-  deviceButton.addEventListener('click', () => void refreshDevices());
+  const aiServer = $<HTMLElement>('#dashAi');
+  let readingAi = false;
+  async function refreshAi(): Promise<void> {
+    if (readingAi) return;
+    readingAi = true;
+    await renderAiServer(aiServer).finally(() => (readingAi = false));
+  }
+  const refreshStatus = () => {
+    void refreshDevices();
+    void refreshAi();
+  };
+  deviceButton.addEventListener('click', refreshStatus);
   setInterval(() => {
-    if (!$<HTMLElement>('#dashboardView').hidden && !document.hidden) void refreshDevices();
+    if (!$<HTMLElement>('#dashboardView').hidden && !document.hidden) refreshStatus();
   }, 30_000);
   /** The shots of the chosen period behind a number, narrowed by `extra`. */
   const period = () => ({ from: dayStarts(days, Date.now())[0] });
@@ -356,7 +367,7 @@ export function mountDashboard(backend: AccountBackend, handlers: DashboardHandl
       renderStats(summary, sites);
       renderRanks(summary, sites);
       renderRecent(shots);
-      void refreshDevices();
+      void refreshStatus();
     },
   };
   return view;

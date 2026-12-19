@@ -330,10 +330,11 @@ Buka **Harga → Ubah harga**, isi harga per foto (sekarang Rp45.000), lalu **Si
 
 ## 11. Kamera CCTV untuk Photobooth AI
 
-1. Buka **Kamera**.
-2. Di bagian Kamera CCTV untuk Photobooth AI, klik **Sambungkan kamera**, isi alamat RTSP kamera, pilih **Mode deteksi** (Akurat untuk bawaan), lalu **Mulai**.
-3. Booth meneruskan alamat itu ke server face generate (`POST /api/stream/start`). Server itu yang membuka kamera dan menyimpan wajah terbaik tiap orang.
-4. Status di halaman yang sama menunjukkan Berjalan atau Mati, fps dan frame yang diproses. Wajah baru muncul di **Data wajah CCTV**, per tanggal.
+1. Nyalakan CCTV dari server face generate (`POST /api/stream/start` dengan alamat RTSP kamera). Server itu yang membuka kamera dan menyimpan wajah terbaik tiap orang.
+2. Buka **Dashboard** di admin. Di bagian Server AI, API harus aktif dan CCTV harus Berjalan. Jumlah wajah hari ini dan semua wajah tampil di sana.
+3. Wajah baru muncul di **Data wajah CCTV**, per tanggal.
+
+Server itu menghentikan CCTV saat menerima foto Edit AI. Booth menyalakannya lagi sesudahnya.
 
 Tamu memilih wajah dari daftar hari itu di Photobooth AI. Hapus wajah secara rutin dengan **Hapus** per tanggal atau **Hapus semua**, karena itu data pribadi pengunjung.
 
@@ -385,7 +386,7 @@ cd deploy && docker compose up -d --build
 |---|---|
 | "Server face generate tidak menjawab" | Server AI mati, IP di `FACEGEN_URL` salah, atau (Mac) izin Local Network untuk Colima belum menyala. Lihat bagian 5 |
 | Kartu Photobooth AI tidak muncul | `FACEGEN_URL` kosong. Isi `.env`, lalu `docker compose up -d` dari `deploy` |
-| Daftar wajah kosong | Kamera CCTV belum disambungkan, atau belum ada orang lewat hari ini |
+| Daftar wajah kosong | CCTV mati di server AI, atau belum ada orang lewat hari ini |
 | Pembayaran tidak bisa dimulai | Printer belum siap, atau server key Midtrans salah |
 | Kamera tidak muncul di daftar | Kamera mati, kabel USB hanya untuk daya, atau aplikasi lain (Zoom, EOS Utility) sedang memakai kamera |
 | Live view Canon Wi-Fi tidak muncul | IP kamera berubah, atau kamera dan booth beda Wi-Fi. Cek IP di layar kamera |
