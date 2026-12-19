@@ -22,7 +22,7 @@ function fakeServer(detected = [{ filename: '2026-12-15/face_0001.jpg' }]) {
     if (path === '/api/backgrounds') return Response.json({ backgrounds: [] });
     if (path === '/api/backgrounds/upload') return Response.json({ status: 'ok' });
     if (path === '/api/image') return Response.json({ faces: detected });
-    if (path === '/api/generate') return Response.json({ filename: '2026-12-15/out.png', elapsed_ms: 42000 });
+    if (path === '/api/generate' || path === '/api/generate/selfie/keep-outfit') return Response.json({ filename: '2026-12-15/out.png', elapsed_ms: 42000 });
     if (path === '/api/generated/2026-12-15/out.png' && method === 'GET') return new Response(new Uint8Array([137, 80, 78, 71]));
     if (method === 'DELETE') return Response.json({ status: 'ok' });
     return Response.json({ detail: 'not found' }, { status: 404 });
@@ -64,7 +64,7 @@ describe('face generate', () => {
     const { calls, fetcher } = fakeServer();
     await faceServer('http://gpu:8000', '', fetcher).generate({ ...photo, background: 'Danau.jpg' });
     expect(calls[0].path).toBe('/api/image');
-    expect(calls[1].body).toMatchObject({ faces: ['2026-12-15/face_0001.jpg'], output_format: '4r_landscape' });
+    expect(calls[1]).toMatchObject({ path: '/api/generate/selfie/keep-outfit', body: { faces: ['2026-12-15/face_0001.jpg'] } });
   });
 
   it('stops before the GPU when the photo has no face', async () => {
@@ -113,13 +113,13 @@ describe('face generate', () => {
       return { status, generate: calls.find((call) => call.path.startsWith('/api/generate')) };
     }
 
-    it('draws the faces into the place through /api/generate, never the selfie endpoint', async () => {
+    it('moves the guests to the place in their own clothes, through the keep-outfit endpoint', async () => {
       expect(await edit({ mode: 'background', backgroundName: 'Danau.jpg', note: 'pakai topi' })).toMatchObject({
         status: 200,
-        generate: { path: '/api/generate', body: { background: 'Danau.jpg', notes: 'pakai topi', output_format: '4r_landscape' } },
+        generate: { path: '/api/generate/selfie/keep-outfit', body: { background: 'Danau.jpg', notes: 'pakai topi', output_format: '4r_photobooth' } },
       });
       const portrait = await edit({ mode: 'background', backgroundName: 'Danau.jpg', height: 1800, width: 1200 });
-      expect(portrait.generate).toMatchObject({ path: '/api/generate', body: { output_format: '4r_portrait' } });
+      expect(portrait.generate).toMatchObject({ path: '/api/generate/selfie/keep-outfit', body: { output_format: '4r_portrait' } });
       expect(portrait.generate?.body).not.toHaveProperty('selfie_mode');
       expect(portrait.generate?.body).not.toHaveProperty('notes');
     });

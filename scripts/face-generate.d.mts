@@ -4,7 +4,7 @@ export class FaceGenerateError extends Error {
   status: number;
   constructor(status: number, message: string);
 }
-type Format = '4r_landscape' | '4r_portrait' | '4r_auto';
+type Format = '4r_photobooth' | '4r_landscape' | '4r_portrait' | '4r_auto';
 export function faceServer(
   baseUrl: string,
   token?: string,

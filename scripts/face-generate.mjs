@@ -12,10 +12,9 @@
 //   GET  /api/facegen/backgrounds         the scenes the server offers
 //   GET  /api/facegen/backgrounds/<file>  one scene
 //   POST /api/facegen/generate            { faces: [path], background, format? } or { image: data URL, ... } -> PNG
-//   GET  /api/ai/status, POST /api/ai/edit   Edit AI (src/ai-edit.ts): the booth photo's faces drawn
-//                                          into the venue photo of the place picked, through the same
-//                                          /api/generate as Photobooth AI. The server's selfie endpoint
-//                                          is never called.
+//   GET  /api/ai/status, POST /api/ai/edit   Edit AI (src/ai-edit.ts): the guests of a booth photo moved
+//                                          into the venue photo of the place picked, in their own
+//                                          clothes, through /api/generate/selfie/keep-outfit.
 import { createHash } from 'node:crypto';
 import { readAiConfig, savedStream } from './ai-config.mjs';
 import { fromBoothNetwork } from './booth-only.mjs';
@@ -30,7 +29,7 @@ const MAX_FACES = 120;
 const RECENT_S = 24 * 3600;
 /** Edit AI's routes; the rest of /api/ai/ belongs to the business server. */
 const AI_EDIT = ['/api/ai/status', '/api/ai/edit'];
-const FORMATS = ['4r_landscape', '4r_portrait', '4r_auto'];
+const FORMATS = ['4r_photobooth', '4r_landscape', '4r_portrait', '4r_auto'];
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/;
 /** A face crop's path below the server's output folder, such as 2026-12-15/face_0001.jpg. */
 const FACE_PATH = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}(\/[A-Za-z0-9][A-Za-z0-9._-]{0,120}){0,3}$/;
@@ -130,9 +129,10 @@ export function faceServer(baseUrl, token = '', fetcher = fetch) {
     },
 
     /**
-     * Generates the people into `background` and returns the PNG. The faces are crops already on the
-     * server, or come from `image`, a booth photo the server crops first. The server draws full or
-     * half-body people with the faces locked in. `notes` is the guest's Catatan tambahan, if any.
+     * Generates the people into `background` and returns the PNG. Faces already on the server get a
+     * new body and clothes. From `image`, a booth photo, the server crops the faces, keeps the whole
+     * photo beside them, and draws the guests in the clothes it shows. `notes` is the guest's Catatan
+     * tambahan, if any.
      */
     async generate({ faces, image, type, background, format = '4r_landscape', notes = '' }) {
       if (image) {
@@ -144,7 +144,7 @@ export function faceServer(baseUrl, token = '', fetcher = fetch) {
       if (!faces.length) throw new FaceGenerateError(422, 'Tidak ada wajah yang terlihat di foto. Ulangi foto dengan wajah menghadap kamera.');
 
       const body = JSON.stringify({ background, faces, output_format: format, ...(notes ? { notes } : {}) });
-      const result = await json('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }, GENERATE_TIMEOUT_MS);
+      const result = await json(image ? '/api/generate/selfie/keep-outfit' : '/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }, GENERATE_TIMEOUT_MS);
       const png = Buffer.from(await (await call(`/api/generated/${result.filename}`)).arrayBuffer());
       // The booth keeps its own copy; the guest's picture does not stay on the GPU server.
       void call(`/api/generated/${result.filename}`, { method: 'DELETE' }).catch(() => {});
@@ -235,7 +235,7 @@ export function faceGenerateHandler(dataDir, env = process.env, fetcher = fetch)
     }
   }
 
-  /** Edit AI: the guests' faces from the booth photo, drawn into the venue photo of the place picked. */
+  /** Edit AI: the guests of the booth photo, moved into the venue photo of the place picked. */
   async function aiEdit(req, res, path, server) {
     if (path === 'status') return reply(res, 200, { enabled: Boolean(server) });
     if (path !== 'edit') return reply(res, 404, { error: 'Tidak ada.' });
@@ -250,10 +250,10 @@ export function faceGenerateHandler(dataDir, env = process.env, fetcher = fetch)
     const photo = decodeImage(input.image);
     if (!photo) return reply(res, 400, { error: 'Kirim foto sebagai data URL JPEG, PNG atau WebP.' });
     const refused = () => reply(res, 422, { error: 'AI lokal hanya bisa memindahkan foto ke tempat yang punya foto latar. Pilih salah satu tempat Dusun Bambu.' });
-    // /api/generate only draws people into a place, so a retouch or a template redraw ('preset')
-    // has nothing to call.
+    // The keep-outfit call only moves people to a place, so a retouch or a template redraw
+    // ('preset') has nothing to call.
     if (input.mode !== 'background') return refused();
-    const format = Number(input.width) >= Number(input.height) ? '4r_landscape' : '4r_portrait';
+    const format = Number(input.width) >= Number(input.height) ? '4r_photobooth' : '4r_portrait';
     const notes = typeof input.note === 'string' ? input.note.slice(0, 500) : '';
     // A background already on the face-generate server (the Photobooth AI list) goes by its name, so
     // Edit AI does not upload a re-cut copy of it that would then show twice in that list.

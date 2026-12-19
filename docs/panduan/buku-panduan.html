@@ -137,7 +137,7 @@
     <tr><td class="num">5</td><td>Pilih frame</td><td>Pilih bingkai, lalu ketuk <b class="btn">Cetak &amp; Download</b>.</td></tr>
     <tr><td class="num">6</td><td>Selesai!</td><td>Foto 4R tercetak dan QR download muncul, sama seperti Photobooth Biasa.</td></tr>
   </table>
-  <div class="box"><p><b>Kalau wajah tamu tidak muncul.</b> Pastikan CCTV berstatus <b>Berjalan</b> di menu <b>Data wajah CCTV</b>, lalu minta tamu berdiri sebentar di depan kamera CCTV. Wajah baru muncul di booth setelah server AI menangkapnya.</p></div>
+  <div class="box"><p><b>Kalau wajah tamu tidak muncul.</b> Pastikan CCTV berstatus <b>Berjalan</b> di menu <b>Kamera</b>, lalu minta tamu berdiri sebentar di depan kamera CCTV. Wajah baru muncul di booth setelah server AI menangkapnya.</p></div>
 </section>
 
 <section>
@@ -173,7 +173,7 @@
     <tr><td></td><td>Kamera</td><td>Memasang kamera photobooth dan CCTV untuk Photobooth AI.</td></tr>
     <tr><td></td><td>Harga</td><td>Harga satu foto 4R untuk Photobooth Biasa dan Photobooth AI.</td></tr>
     <tr><td>Foto</td><td>Galeri hasil foto</td><td>Hasil foto yang tersimpan di perangkat ini.</td></tr>
-    <tr><td></td><td>Data wajah CCTV</td><td>Alamat server AI, kamera CCTV, dan wajah yang tersimpan.</td></tr>
+    <tr><td></td><td>Data wajah CCTV</td><td>Alamat server AI dan wajah yang tersimpan.</td></tr>
     <tr><td>Akun</td><td>Pengguna</td><td>Menambah, mengubah, dan menghapus login kru.</td></tr>
   </table>
   <p class="note">Menu yang tampil mengikuti peran. Kalau seseorang membuka halaman di luar perannya, halaman itu menulis "Tidak tersedia untuk peran Anda".</p>
@@ -254,8 +254,8 @@
   </ol>
   <h3>CCTV untuk Photobooth AI</h3>
   <ol>
-    <li>Ketuk <b class="btn">CCTV untuk Photobooth AI</b>.</li>
-    <li>Isi alamat RTSP kamera CCTV, lalu ketuk <b class="btn">Mulai</b>. Alamat itu dikirim ke server AI.</li>
+    <li>Ketuk <b class="btn">Sambungkan kamera</b>, isi alamat RTSP, pilih mode, lalu ketuk <b class="btn">Mulai</b>. Alamat itu dikirim ke server AI.</li>
+    <li>Status kamera harus <b>Berjalan</b>. Untuk berhenti, ketuk <b class="btn">Hentikan</b>.</li>
   </ol>
 </section>
 
@@ -281,18 +281,13 @@
 
 <section>
   <h2>14 / Data Wajah CCTV dan Server AI</h2>
-  <p>Semua AI booth lewat satu server AI di jaringan booth: wajah CCTV, Photobooth AI, dan Edit AI. Halaman ini mengatur alamat server itu, kamera CCTV, dan wajah yang tersimpan.</p>
+  <p>Semua AI booth lewat satu server AI di jaringan booth: wajah CCTV, Photobooth AI, dan Edit AI. Halaman ini mengatur alamat server itu dan wajah yang tersimpan.</p>
   <figure><img src="img/a-cctvFaces.jpg"><figcaption>Gambar 11. Data wajah CCTV dengan kartu Server AI di atas.</figcaption></figure>
   <h3>Mengatur server AI</h3>
   <ol>
     <li>Di kartu <b>Server AI</b>, ketuk <b class="btn">Ubah alamat</b>.</li>
     <li>Isi alamat server, contoh <code>http://192.168.10.91:8000</code>, lalu ketuk <b class="btn">Simpan</b>.</li>
     <li>Ketuk <b class="btn">Tes koneksi</b>. Kalau gagal, cek server AI menyala dan berada di jaringan yang sama.</li>
-  </ol>
-  <h3>Menyambungkan CCTV</h3>
-  <ol>
-    <li>Ketuk <b class="btn">Sambungkan kamera</b>, isi alamat RTSP, pilih mode, lalu ketuk <b class="btn">Mulai</b>.</li>
-    <li>Status kamera harus <b>Berjalan</b>. Untuk berhenti, ketuk <b class="btn">Hentikan</b>.</li>
   </ol>
   <h3>Menghapus wajah</h3>
   <p>Hapus wajah satu hari dengan <b class="btn">Hapus</b> di barisnya, atau semua sekaligus dengan <b class="btn">Hapus semua</b>. Wajah yang dihapus tidak bisa dikembalikan, jadi pastikan tidak ada tamu yang sedang memakai Photobooth AI.</p>
@@ -334,7 +329,7 @@
     <tr><td>Harga</td><td>Mengubah harga per foto</td></tr>
     <tr><td>Galeri hasil foto</td><td>Melihat hasil foto</td></tr>
     <tr><td>Kamera</td><td>Memasang kamera photobooth dan CCTV</td></tr>
-    <tr><td>Data wajah CCTV</td><td>Server AI, kamera CCTV, dan data wajah</td></tr>
+    <tr><td>Data wajah CCTV</td><td>Server AI dan data wajah</td></tr>
     <tr><td>Pengguna</td><td>Mengelola pengguna</td></tr>
   </table>
 

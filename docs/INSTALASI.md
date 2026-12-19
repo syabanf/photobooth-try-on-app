@@ -330,10 +330,10 @@ Buka **Harga → Ubah harga**, isi harga per foto (sekarang Rp45.000), lalu **Si
 
 ## 11. Kamera CCTV untuk Photobooth AI
 
-1. Buka **Data wajah CCTV**.
-2. Klik **Sambungkan kamera**, isi alamat RTSP kamera, pilih **Mode deteksi** (Akurat untuk bawaan), lalu **Mulai**.
+1. Buka **Kamera**.
+2. Di bagian Kamera CCTV untuk Photobooth AI, klik **Sambungkan kamera**, isi alamat RTSP kamera, pilih **Mode deteksi** (Akurat untuk bawaan), lalu **Mulai**.
 3. Booth meneruskan alamat itu ke server face generate (`POST /api/stream/start`). Server itu yang membuka kamera dan menyimpan wajah terbaik tiap orang.
-4. Status di halaman yang sama menunjukkan Berjalan atau Mati, fps dan frame yang diproses. Wajah baru muncul di daftar per tanggal.
+4. Status di halaman yang sama menunjukkan Berjalan atau Mati, fps dan frame yang diproses. Wajah baru muncul di **Data wajah CCTV**, per tanggal.
 
 Tamu memilih wajah dari daftar hari itu di Photobooth AI. Hapus wajah secara rutin dengan **Hapus** per tanggal atau **Hapus semua**, karena itu data pribadi pengunjung.
 

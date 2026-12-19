@@ -1,5 +1,5 @@
-// Data wajah CCTV: the local AI server's address, the CCTV camera it reads faces from, and the faces
-// it caught around the venue, which guests pick from in Photobooth AI. Staff see how many faces each
+// Data wajah CCTV: the local AI server's address and the faces it caught around the venue, which
+// guests pick from in Photobooth AI. The camera it reads is set on Kamera (cameras.ts). Staff see how many faces each
 // day holds and delete a day, or all of them, so faces do not stay on that server longer than the
 // venue needs (UU PDP).
 
@@ -19,17 +19,6 @@ const range = { from: '', to: '' };
 /** The day whose faces show as pictures under the table, with the pictures once loaded. */
 let opened: { date: string; faces: { id: string; url: string }[] | null } | null = null;
 
-/** What the face server says about its CCTV stream; the camera password is already hidden. */
-interface Stream {
-  running: boolean;
-  source: string;
-  preset: string;
-  fps: number;
-  frames: number;
-  error: string | null;
-}
-let stream: Stream | null = null;
-
 /** GET /api/ai/config (scripts/ai-config.mjs): the address, never the token. */
 interface ServerConfig {
   url: string;
@@ -42,7 +31,7 @@ let config: ServerConfig | null = null;
 /** The last Tes koneksi answer, shown until the address changes. */
 let tested: { ok: boolean; message: string; backgrounds: number; faces: number } | null = null;
 
-async function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', send?: unknown): Promise<T> {
+export async function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', send?: unknown): Promise<T> {
   const response = await fetch(path, { method, cache: 'no-store', ...(send ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(send) } : {}) });
   const body = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok) throw new Error(body.error ?? `Server menjawab ${response.status}.`);
@@ -56,9 +45,7 @@ async function load(redraw: () => void): Promise<void> {
   loading = true;
   try {
     config = await request<ServerConfig>('/api/ai/config', 'GET');
-    const [faces, camera] = await Promise.all([call<{ days: Day[] }>('GET'), request<Stream>('/api/cctv-stream', 'GET')]);
-    loaded = { days: faces.days, error: '' };
-    stream = camera;
+    loaded = { days: (await call<{ days: Day[] }>('GET')).days, error: '' };
   } catch (error) {
     loaded = { days: [], error: (error as Error).message };
   } finally {
@@ -92,7 +79,6 @@ export function renderCctvFaces({ redraw }: PageContext): HTMLElement {
 
   view.body.append(serverSection(redraw));
   if (!config?.url) return view.root;
-  view.body.append(cameraSection(redraw));
   const days = loaded.days.filter((day) => inRange(range, day.date));
   const { error } = loaded;
   const total = days.reduce((sum, day) => sum + day.count, 0);
@@ -171,63 +157,6 @@ function showDay(date: string | null, redraw: () => void): void {
       redraw();
     },
   );
-}
-
-const PRESETS = [
-  { value: 'accurate', label: 'Akurat (bawaan)' },
-  { value: 'balanced', label: 'Seimbang' },
-  { value: 'fast', label: 'Cepat' },
-  { value: 'crowd-ultra', label: 'Keramaian' },
-];
-
-/** Asks for the RTSP address and sends it to the face server, which starts reading faces from it. */
-export function connectCctv(done: () => void): void {
-  formDialog({
-    title: 'Sambungkan kamera CCTV',
-    description: 'Alamat RTSP dari kamera atau NVR. Booth mengirimnya ke server AI, yang harus satu jaringan dengan kamera.',
-    submitLabel: 'Mulai',
-    fields: [
-      { name: 'source', label: 'Alamat RTSP', value: '', placeholder: 'rtsp://user:sandi@192.168.1.20:554/stream1' },
-      { name: 'preset', label: 'Mode deteksi', value: stream?.preset || 'accurate', options: PRESETS },
-    ],
-    async submit(values) {
-      stream = await request<Stream>('/api/cctv-stream', 'POST', { source: values.source, preset: values.preset });
-      done();
-    },
-  });
-}
-
-let streamAsked = false;
-
-/** The RTSP camera the face server watches: its state, and Sambungkan or Hentikan. Kamera shows it too. */
-export function cameraSection(redraw: () => void): HTMLElement {
-  if (!stream && !streamAsked) {
-    streamAsked = true;
-    void request<Stream>('/api/cctv-stream', 'GET').then((next) => {
-      stream = next;
-      redraw();
-    }, () => {});
-  }
-  const camera = section('Kamera CCTV untuk Photobooth AI', 'Server AI membaca kamera ini dan menyimpan wajah terbaik tiap orang. Booth menyalakannya lagi otomatis kalau stream berhenti sendiri, sampai petugas menekan Hentikan. Kata sandi kamera tidak ditampilkan.');
-  const refresh = (next: Stream) => {
-    stream = next;
-    redraw();
-  };
-  camera.actions.append(act(stream?.running ? 'Ganti kamera' : 'Sambungkan kamera', 'btn btn-primary btn-sm', () => connectCctv(redraw), 'camera'));
-  if (stream?.running) camera.actions.append(act('Hentikan', 'btn btn-outline btn-sm', async () => refresh(await request<Stream>('/api/cctv-stream', 'DELETE')), 'close'));
-  if (!stream) {
-    camera.body.append(el('p', 'card-desc', 'Status kamera belum terbaca.'));
-    return camera.root;
-  }
-  camera.body.append(
-    statRow([
-      { label: 'Status', value: stream.running ? 'Berjalan' : 'Mati', hint: stream.source || 'Belum ada kamera' },
-      { label: 'Kecepatan', value: `${stream.fps.toFixed(1)} fps`, hint: `${stream.frames.toLocaleString('id-ID')} frame diproses` },
-    ]),
-  );
-  if (stream.error) camera.body.append(el('p', 'callout', stream.error));
-  else if (stream.running) camera.body.append(badge('Wajah baru masuk ke daftar di bawah', 'ok'));
-  return camera.root;
 }
 
 /** Where the local AI server is: its address, Ubah, and Tes koneksi. */

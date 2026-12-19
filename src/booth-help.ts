@@ -39,7 +39,7 @@ const faq = (retentionDays: number): [question: string, answer: string][] => [
   ['Bisa ulangi foto?', `Bisa, sampai ${MAX_RETAKES} kali tanpa bayar lagi. Ketuk Ulangi foto setelah sesi selesai, sebelum fotomu dicetak.`],
   ...(SOFTCOPY_QR ? [['Bagaimana cara download fotonya?', `Scan QR di layar Selesai dengan kamera ponsel. Link-nya berlaku ${retentionDays} hari.`] as [string, string]] : []),
   ['Fotonya tidak keluar dari printer?', 'Cetak satu lembar butuh sekitar 15 detik. Kalau layar menulis foto belum tercetak, ketuk Cetak ulang atau pilih Foto tidak tercetak di atas.'],
-  ['Bisa ganti latar dengan AI?', 'Ketuk Edit AI di layar Pilih frame, kalau tombolnya ada. AI memakai wajahmu dan menggambar badan serta bajunya baru. Tiap foto butuh 20 sampai 60 detik.'],
+  ['Bisa ganti latar dengan AI?', 'Ketuk Edit AI di layar Pilih frame, kalau tombolnya ada. AI memindahkanmu ke latar Dusun Bambu dengan baju yang kamu pakai. Tiap foto butuh 20 sampai 60 detik.'],
 ];
 
 /** Saves a request and resolves once the server holds it. Throws when it could not be sent. */

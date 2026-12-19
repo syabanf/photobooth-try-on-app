@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FACE_ASPECT, FACE_OVAL, faceBox, stepBackScale } from './faces';
+import { FACE_ASPECT, FACE_OVAL, faceBox } from './faces';
 
 /** A face outline as a circle of landmarks, in normalised coordinates. */
 function face(cx: number, cy: number, r: number) {
@@ -32,25 +32,5 @@ describe('faceBox', () => {
     const box = faceBox(face(0.5, 0.5, 0.4), 1280, 720);
     expect(box.height).toBeLessThanOrEqual(720);
     expect(box.width / box.height).toBeCloseTo(FACE_ASPECT, 5);
-  });
-});
-
-describe('stepBackScale', () => {
-  /** Only the forehead and chin count, so the rest of the landmarks sit at the middle. */
-  const tall = (share: number) => {
-    const landmarks = face(0.5, 0.5, 0.1);
-    landmarks[10] = { x: 0.5, y: 0.5 - share / 2 };
-    landmarks[152] = { x: 0.5, y: 0.5 + share / 2 };
-    return landmarks;
-  };
-
-  it('shrinks by the biggest face, within reason', () => {
-    expect(stepBackScale([tall(0.2), tall(0.36)])).toBeCloseTo(0.5, 5);
-    expect(stepBackScale([tall(0.9)])).toBe(0.3);
-  });
-
-  it('leaves a group that is already far away, or a shot with no face, alone', () => {
-    expect(stepBackScale([tall(0.1), tall(0.15)])).toBe(1);
-    expect(stepBackScale([])).toBe(1);
   });
 });

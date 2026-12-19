@@ -1,25 +1,23 @@
 // Edit AI on Pilih frame, before the sheet prints: the guest or staff pick a new background, the booth
 // server sends each shot to the local face-generate server (scripts/face-generate.mjs), whose
-// /api/generate draws the faces into the Dusun Bambu photo of the place picked, the same call as
-// Photobooth AI, and the edited shots go back into the same sheet layout. The places come from
+// keep-outfit call moves the guests into the Dusun Bambu photo of the place picked, in the clothes
+// they wear, and the edited shots go back into the same sheet layout. The places come from
 // Konten booth. A retouch and typed places need a model that edits a whole photo, which the local
 // server does not have, so the dialog offers moving to a place only.
 
 import { SCENERY, loadBackground, type Background } from './backgrounds';
 import { openDialog, waitScreen } from './dialogs';
-import { stepBackScale } from './faces';
 import { coverCrop } from './fit';
 import type { AiPlace } from './ops/model';
-import { detectFaces } from './tracking/face';
 
 type Mode = 'background' | 'retouch' | 'both';
 
 /**
  * The modes the dialog offers. Retouch and Tempat + retouch went through the face-generate server's
- * selfie endpoint, which the booth no longer calls, so moving to a place is the one left and the
+ * general selfie endpoint, which the booth no longer calls, so moving to a place is the one left and the
  * picker stays hidden while it is.
  */
-const MODES: readonly [Mode, string, string][] = [['background', 'Pindah tempat', 'Wajahmu dipakai, badan, baju dan pose digambar baru']];
+const MODES: readonly [Mode, string, string][] = [['background', 'Pindah tempat', 'Latar diganti, baju dan celanamu tetap']];
 
 /** The backdrop photo a place sends along, if it has one: a face-generate server photo, or a built-in scenery. */
 const photoOf = (place: AiPlace): Background | undefined =>
@@ -63,45 +61,21 @@ export async function aiEditEnabled(): Promise<boolean> {
 /** Redraws a Preset AI template the booth filled with pasted faces, so the guests stand in it. */
 export const redrawPreset = (draft: HTMLCanvasElement, prompt: string): Promise<HTMLCanvasElement> => editShot(draft, 'preset', {}, prompt);
 
-/**
- * The shot as if the camera stood further back: shrunk on a grey margin until its biggest face is
- * small. The model copies head size from what it sees, so a close face would come back too big.
- */
-async function stepBack(shot: HTMLCanvasElement): Promise<HTMLCanvasElement> {
-  const scale = await detectFaces(shot).then(stepBackScale, (error) => {
-    console.warn('Edit AI: no face size, sending the shot as it is', error);
-    return 1;
-  });
-  if (scale === 1) return shot;
-  const out = document.createElement('canvas');
-  // At least 1536 wide, so the shrunken faces keep their detail.
-  out.width = Math.max(shot.width, 1536);
-  out.height = Math.round((out.width * shot.height) / shot.width);
-  const ctx = out.getContext('2d')!;
-  ctx.fillStyle = '#808080';
-  ctx.fillRect(0, 0, out.width, out.height);
-  const w = out.width * scale;
-  const h = out.height * scale;
-  ctx.drawImage(shot, (out.width - w) / 2, (out.height - h) / 2, w, h);
-  return out;
-}
-
-/** Sends one shot to the booth server and returns the edit in the shot's own shape. */
+/** Sends one shot to the booth server and returns the edit: a template in its own size, a photo as the model drew it. */
 async function editShot(shot: HTMLCanvasElement, mode: Mode | 'preset', place: Place, note: string): Promise<HTMLCanvasElement> {
-  // A retouch keeps the picture, and a template already has its people placed.
-  const sent = mode === 'retouch' || mode === 'preset' ? shot : await stepBack(shot);
   const response = await fetch('/api/ai/edit', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ image: sent.toDataURL('image/jpeg', 0.9), width: shot.width, height: shot.height, mode, backgroundName: place.backgroundName, reference: place.reference, background: place.text, note }),
+    body: JSON.stringify({ image: shot.toDataURL('image/jpeg', 0.9), width: shot.width, height: shot.height, mode, backgroundName: place.backgroundName, reference: place.reference, background: place.text, note }),
   });
   if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? `Edit AI gagal (${response.status}).`);
   const picture = await createImageBitmap(await response.blob());
   const out = document.createElement('canvas');
-  // Keep the model's extra pixels, since the people are small. A template prints at its own size.
-  const grow = mode === 'preset' ? 1 : Math.max(1, picture.width / shot.width);
-  out.width = Math.round(shot.width * grow);
-  out.height = Math.round(shot.height * grow);
+  // The model draws the photo box of the one-photo 4R sheet. Cutting that to the camera's shape
+  // first would cut it twice, and cost heads or shoulders.
+  const size = mode === 'preset' ? shot : picture;
+  out.width = size.width;
+  out.height = size.height;
   drawCover(out, picture);
   picture.close();
   return out;
@@ -249,7 +223,7 @@ export function openAiEdit(shots: readonly HTMLCanvasElement[], places: readonly
 
   const dialog = openDialog({
     title: 'Edit AI',
-    description: 'Ganti latar semua foto di lembar ini. Hasilnya dipakai di lembar yang akan dicetak.',
+    description: 'Ganti latar semua foto di lembar ini, bajumu tetap. Hasilnya dipakai di lembar yang akan dicetak.',
     body: [view, controls],
     footer: [cancel, run],
   });
