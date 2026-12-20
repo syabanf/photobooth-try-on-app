@@ -1,6 +1,6 @@
 import type { FaceLandmarker, GestureRecognizer } from '@mediapipe/tasks-vision';
 import { CAMERA_MESSAGES, classifyCameraError, startCamera } from './camera';
-import { PHOTOBOOTH_CAMERA, describeSource, readMirror, readSource, writeMirror, type OpenedSource } from './camera-source';
+import { cameraOrder, describeSource, readMirror, readSource, writeMirror, type OpenedSource } from './camera-source';
 import { pickCamera } from './camera-picker';
 import { publishGallery } from './ops/delivery';
 import { cropFace } from './faces';
@@ -223,6 +223,7 @@ const booth = mountBoothPanel({
     // A new order starts with no faces picked and no shots from the guest before.
     aiPicker.clear();
     lastRun = null;
+    setStatus('');
     // Counted for Laporan, Klik dan bayar; a tap that fails to save never holds the guest up.
     void fetch('/api/public/taps', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ boothId: guestSales?.boothId, service }) }).catch(() => {});
   },
@@ -480,10 +481,8 @@ let startWhenLive = false;
 
 async function startPhotobooth(): Promise<void> {
   if (state.booth.running) return;
-  if (!booth.canStart()) {
-    setStatus('Bayar dulu dengan QRIS, lalu buka Siap Foto.', 'warn');
-    return;
-  }
+  // A raised hand also asks for a run on the screens before Siap Foto, where nothing should happen.
+  if (!booth.canStart()) return;
   // The camera was off on the screen before this one. The status line already says how it is doing.
   if (!state.cameraLive) {
     startWhenLive = true;
@@ -689,23 +688,27 @@ function stopCamera(): void {
 }
 
 async function boot(): Promise<void> {
-  const source = readSource();
+  const [first, fallback] = cameraOrder(readSource());
   const turn = ++cameraTurn;
-  cameraStatus(`Menyalakan ${describeSource(source).toLowerCase()}…`);
+  cameraStatus(`Menyalakan ${describeSource(first)}…`);
   camera?.close();
   camera = null;
   state.cameraLive = false;
   let opened: OpenedSource | null = null;
   try {
-    // The USB DSLR comes first on every load, even where a webcam was picked before; the webcam is
-    // the fallback when the DSLR does not answer. A chosen IP or network camera is left as it is.
-    let shows = source;
-    if (source.kind === 'auto' || source.kind === 'device') {
-      opened = await startCamera(video, PHOTOBOOTH_CAMERA).catch(() => null);
-      if (opened) shows = PHOTOBOOTH_CAMERA;
+    let shows = first;
+    try {
+      opened = await startCamera(video, first);
+    } catch (firstError) {
+      if (!fallback || turn !== cameraTurn) throw firstError;
+      console.warn(`Camera: ${describeSource(first)} failed, trying ${describeSource(fallback)}.`, firstError);
+      cameraStatus(`Menyalakan ${describeSource(fallback)}…`);
+      shows = fallback;
+      // With no camera at all, why the DSLR failed is what staff can act on.
+      opened = await startCamera(video, fallback).catch(() => {
+        throw firstError;
+      });
     }
-    if (turn !== cameraTurn) return opened?.close();
-    opened ??= await startCamera(video, source);
     if (turn !== cameraTurn) return opened.close();
     camera = opened;
     liveSource = shows;
@@ -750,7 +753,8 @@ const boothModeToggle = document.querySelector<HTMLButtonElement>('#boothModeTog
 function updateCustomerShell(): void {
   const atBooth = (state.view === 'session' && !!sites?.devicePointId()) || state.view === 'photobooth';
   document.querySelector('.shell')!.classList.toggle('booth-customer-mode', atBooth && customerMode);
-  boothModeToggle.hidden = !atBooth;
+  // Guests at the site root get no staff button: staff open /admin. Signed in, it is the way back.
+  boothModeToggle.hidden = !atBooth || (customerMode && !business);
   boothModeToggle.textContent = customerMode ? 'Kontrol staf' : 'Mode pelanggan';
 }
 
@@ -764,8 +768,7 @@ boothModeToggle.addEventListener('click', () => {
     setStatus('Tunggu pemotretan selesai sebelum membuka kontrol staf.', 'warn');
     return;
   }
-  // The guests' photobooth hands staff over to the sign-in at /admin.
-  if (!business) return location.assign(ADMIN_PATH);
+  if (!business) return;
   const { ops } = business;
   const inSession = state.view === 'session' && business.session.step() !== 'mode';
   askStaff(
@@ -791,7 +794,7 @@ boothModeToggle.addEventListener('click', () => {
 
 /**
  * The site root: the photobooth alone, full width with no menus and no sign-in, since it needs only
- * the camera, this device's gallery and its printer. Kontrol staf leads to /admin.
+ * the camera, this device's gallery and its printer. Staff open /admin.
  */
 function openGuest(): void {
   document.querySelector<HTMLElement>('.shell')!.hidden = false;

@@ -58,6 +58,16 @@ export const USB_DSLR = 'gphoto2://usb';
 /** The photobooth camera, and the first one a device without a saved choice tries. */
 export const PHOTOBOOTH_CAMERA: CameraSource = { kind: 'ip', url: USB_DSLR, format: 'mjpeg' };
 const isUsb = (url: string) => url.toLowerCase().startsWith(USB_DSLR);
+
+/**
+ * The cameras to open, in order: the USB DSLR through gphoto2, then this device's own camera. Only
+ * a chosen IP or network camera stands alone.
+ */
+export function cameraOrder(source: CameraSource): CameraSource[] {
+  if (source.kind === 'ip' && isUsb(source.url)) return [PHOTOBOOTH_CAMERA, { kind: 'auto' }];
+  if (source.kind === 'auto' || source.kind === 'device') return [PHOTOBOOTH_CAMERA, source];
+  return [source];
+}
 /** Served by the booth server's bridge rather than by the camera itself. */
 const isRtsp = (url: string) => /^rtsps?:/i.test(url) || isUsb(url);
 

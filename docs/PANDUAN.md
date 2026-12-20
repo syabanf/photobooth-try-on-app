@@ -269,7 +269,7 @@ Ada dua cara menjadikan perangkat sebagai photobooth:
 
 Pilihan ini tersimpan di perangkat tersebut. Setelah dimuat ulang atau dinyalakan lagi, perangkat langsung kembali ke Photobooth. Menu dan tombol akun disembunyikan, jadi tamu hanya melihat kamera dan langkah photobooth.
 
-Untuk keluar, tekan **Kontrol staf** lalu masukkan email dan kata sandi anggota tim yang aktif. Perangkat kembali ke halaman Masuk, atau langsung ke sistem kalau browser itu masih menyimpan sesi. Kata sandi yang salah dihitung sama seperti saat masuk.
+Layar tamu tidak punya tombol untuk staf. Untuk keluar, buka `http://<IP-komputer-booth>:4173/admin` lalu masukkan email dan kata sandi anggota tim yang aktif. Kalau browser itu masih menyimpan sesi, sistem langsung terbuka. Kata sandi yang salah dihitung sama seperti saat masuk.
 
 Halaman **Booth** (sesi berbayar) tetap butuh login, karena halaman itu mencatat pesanan. Di perangkat yang terhubung ke booth, **Mode pelanggan** menyembunyikan menu, dan keluarnya juga dengan email serta kata sandi.
 

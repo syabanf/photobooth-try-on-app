@@ -243,7 +243,7 @@ function startUsbLive() {
 
 /** Turns gphoto2's last words into what staff should check (shown to staff, so in Indonesian). */
 function usbError(reason) {
-  if (/no camera found|autodetect|unknown model/i.test(reason)) return 'Tidak ada kamera di USB. Sambungkan dengan kabel data, nyalakan, putar dial ke mode movie.';
+  if (/no camera found|autodetect|unknown model/i.test(reason)) return 'Tidak ada kamera di USB. Sambungkan dengan kabel data, nyalakan, putar dial ke mode foto.';
   if (/claim|busy|in use/i.test(reason)) return 'Kamera sedang dipakai aplikasi lain. Tutup EOS Utility, EOS Webcam Utility, Zoom, dan Image Capture. Di Linux: systemctl --user mask --now gvfs-gphoto2-volume-monitor. Lalu coba lagi.';
   if (!reason.trim()) return 'DSLR USB tidak mengirim gambar. Pastikan gphoto2 terpasang di komputer booth (brew install gphoto2).';
   return `DSLR USB tidak mengirim gambar: ${reason.trim().split('\n').pop()}`;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkIpUrl, describeSource, guessFormat, playableUrl, splitJpegs } from './camera-source';
+import { PHOTOBOOTH_CAMERA, cameraOrder, checkIpUrl, describeSource, guessFormat, playableUrl, splitJpegs } from './camera-source';
 
 describe('IP camera links', () => {
   it('reads HLS and file links as video, the rest as MJPEG', () => {
@@ -15,6 +15,15 @@ describe('IP camera links', () => {
     expect(guessFormat(rtsp)).toBe('mjpeg');
     expect(playableUrl(rtsp)).toBe(`/api/rtsp?url=${encodeURIComponent(rtsp)}`);
     expect(playableUrl('http://192.168.1.30/video.cgi')).toBe('http://192.168.1.30/video.cgi');
+  });
+
+  it('opens gphoto2 before the own camera, and leaves a chosen IP camera alone', () => {
+    const webcam = { kind: 'device', deviceId: 'a', label: 'Webcam' } as const;
+    const ip = { kind: 'ip', url: 'http://10.0.0.5/live', format: 'mjpeg' } as const;
+    expect(cameraOrder({ kind: 'auto' })).toEqual([PHOTOBOOTH_CAMERA, { kind: 'auto' }]);
+    expect(cameraOrder(webcam)).toEqual([PHOTOBOOTH_CAMERA, webcam]);
+    expect(cameraOrder({ ...PHOTOBOOTH_CAMERA })).toEqual([PHOTOBOOTH_CAMERA, { kind: 'auto' }]);
+    expect(cameraOrder(ip)).toEqual([ip]);
   });
 
   it('plays a USB DSLR through the gphoto2 bridge', () => {

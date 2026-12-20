@@ -1,14 +1,10 @@
-// Kamera: the camera that photographs guests. It is always the DSLR on the booth computer's USB
-// port, read by gphoto2 through the booth server (gphoto2://usb), so there is one button, not a
-// wizard. The CCTV belongs to the AI server; Dashboard shows its status (device-status.ts).
+// Kamera: the camera that photographs guests. It is the DSLR on the booth computer's USB port,
+// read by gphoto2 through the booth server (gphoto2://usb), and this device's own camera when the
+// DSLR does not answer, so there is one button, not a wizard. The CCTV belongs to the AI server; Dashboard shows its status (device-status.ts).
 
-import { PHOTOBOOTH_CAMERA, USB_DSLR, describeSource, readSource, writeSource, type CameraSource } from '../../../camera-source';
+import { PHOTOBOOTH_CAMERA, cameraOrder, describeSource, readSource, writeSource } from '../../../camera-source';
 import type { PageContext } from '../router';
 import { act, el, notice, page } from '../kit';
-
-/** The one photobooth camera: the USB DSLR, as live view through the booth server. */
-
-const usesUsbDslr = (source: CameraSource) => source.kind === 'ip' && source.url === USB_DSLR;
 
 /** Makes this device's photobooth camera the USB DSLR, and restarts the camera on it. */
 export function usePhotoboothCamera(): void {
@@ -24,8 +20,9 @@ export function renderCameras({ redraw }: PageContext): HTMLElement {
   booth.append(el('h2', 'cam-ask-title', 'Kamera photobooth'));
   booth.append(el('p', 'card-desc', 'DSLR (Canon) di port USB komputer booth, dibaca lewat gphoto2. Nyalakan kamera, sambungkan kabel USB, dial di mode foto, Wi-Fi dan Bluetooth kamera mati.'));
 
-  const ready = usesUsbDslr(readSource());
-  const status = el('p', `cam-check-status`, ready ? `Terpasang: ${describeSource(readSource())}.` : `Perangkat ini masih memakai ${describeSource(readSource())}.`);
+  const order = cameraOrder(readSource());
+  const ready = order[0] === PHOTOBOOTH_CAMERA;
+  const status = el('p', `cam-check-status`, ready ? `Urutan: ${order.map(describeSource).join(', lalu ')}.` : `Perangkat ini masih memakai ${describeSource(order[0])}.`);
   status.dataset.state = ready ? 'ok' : 'error';
   booth.append(status);
 

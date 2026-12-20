@@ -100,7 +100,7 @@ function cameraGroup(camera: UsbCameraStatus): HTMLElement {
   const last = camera.lastRun;
   const problem = usb
     ? last?.error && !camera.live.running ? `Live view terakhir (${time(last.at)}) gagal: ${last.error}` : ''
-    : camera.usb ? 'Tidak ada kamera di USB. Sambungkan kabel data, nyalakan kamera, putar dial ke mode movie.' : '';
+    : camera.usb ? 'Tidak ada kamera di USB. Sambungkan kabel data, nyalakan kamera, putar dial ke mode foto.' : '';
   const cards: HTMLElement[] = [];
   if (info) {
     const battery = typeof info.battery === 'number' ? info.battery : null;

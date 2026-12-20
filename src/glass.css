@@ -246,6 +246,11 @@ body {
   display: none;
 }
 
+/* The first screen carries no messages. */
+.shell.booth-customer-mode:has(#stageView[data-step='welcome']) .status-row {
+  display: none;
+}
+
 /* How far along the visit is. The first screen has no bar. */
 #stageView {
   --done: 0%;
