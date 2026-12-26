@@ -22,12 +22,12 @@ import { APP_VERSION } from './version';
 export async function openGuestSales(backend: AccountBackend, boothId: string): Promise<Ops | null> {
   const account = (await backend.current()) ?? (await backend.business());
   if (!account) return null;
-  // A browser still signed in from /admin saves as that person, as the kiosk does; otherwise it sells for nobody.
-  const me = await backend.me!().catch(() => null);
-  const records = await openServerRecords(APP_VERSION, { display: me ? undefined : 'kiosk', onFailure: (message) => console.error(message), onVersion: () => location.reload(), onRoles: setRoleOverrides });
+  // Always as the kiosk, for nobody: staff sign in to /admin on this same browser, and when that
+  // sign-in ran out the server refused the guest's order and the QR never came.
+  const records = await openServerRecords(APP_VERSION, { display: 'kiosk', onFailure: (message) => console.error(message), onVersion: () => location.reload(), onRoles: setRoleOverrides });
   const ops = new Ops(new OpsStore(records, account.id, account.business), account, { toast: () => {}, devicePointId: () => boothId });
   ops.sites = (await (await fetch('/api/public/sites')).json()) as typeof ops.sites;
-  ops.useServer(me ?? { actorId: null, overrides: {} });
+  ops.useServer({ actorId: null, overrides: {} });
   return ops;
 }
 
@@ -57,8 +57,12 @@ function stageQr(code: string): HTMLElement {
   return box;
 }
 
-/** One photo session at this booth, paid by QRIS before the guest reaches the layouts. */
-export function qrisPaywall(ops: Ops, boothId: string): Paywall {
+/**
+ * One photo session at this booth, paid by QRIS before the guest reaches the layouts. Photobooth
+ * Biasa takes no money while `cameraLive` says the camera is off: a guest once paid outside opening
+ * hours with no camera plugged in.
+ */
+export function qrisPaywall(ops: Ops, boothId: string, cameraLive: () => boolean): Paywall {
   if (!ops.sites.points.some((point) => point.id === boothId && point.active)) return blockedPaywall('Booth perangkat ini tidak aktif. Aktifkan lagi di /admin, menu Booth.');
   const printPrice = () => ops.state.printPrices.find((entry) => entry.size === GUEST_PRINT)?.price ?? 0;
   /**
@@ -84,6 +88,9 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
       let stop: (() => void) | null = null;
       /** An unpaid QR is being closed at the gateway. */
       let dropping = false;
+      /** Looks again while Ringkasan waits for the camera, so the button comes back once it is on. */
+      let cameraCheck: ReturnType<typeof setTimeout> | undefined;
+      const cameraOff = () => service === 'biasa' && !orderId && !cameraLive();
 
       /**
        * Closes the unpaid QR so the next payment gets a new one. False when the guest paid it first
@@ -127,6 +134,7 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
         // A static QRIS cannot be closed for certain, so its QR stays up until it runs out.
         if (qr && !ops.gateway.cancel) return show(false);
         if (qr && !(await dropQr())) return;
+        if (cameraOff()) return draw();
         try {
           // The stored printer status changes only when staff open Perangkat, so a printer unplugged
           // since then still looks ready. Ask the booth computer before the guest pays for a print.
@@ -213,7 +221,12 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
         const parts: HTMLElement[] = [name, product(due), total];
         if (error) parts.push(el('p', 'callout', error));
         if (note) parts.push(el('p', 'callout', note));
-        if (!canPrint() && !orderId) {
+        clearTimeout(cameraCheck);
+        if (cameraOff()) {
+          parts.push(el('p', 'callout', 'Kamera belum menyala. Minta bantuan petugas.'));
+          const wait = () => (cameraCheck = setTimeout(() => (cameraOff() ? wait() : draw()), 1000));
+          wait();
+        } else if (!canPrint() && !orderId) {
           parts.push(el('p', 'callout', `${printBlocked()}. Minta bantuan petugas.`));
           // The stored status changes only when staff open Perangkat, so ask the booth computer too.
           if (Date.now() - asked > 5_000) {
@@ -250,6 +263,7 @@ export function qrisPaywall(ops: Ops, boothId: string): Paywall {
       return {
         stop: () => {
           stop?.();
+          clearTimeout(cameraCheck);
           view.stage(null);
         },
         back() {

@@ -825,7 +825,7 @@ async function startGuestPayments(): Promise<void> {
     }
     const ops = await openGuestSales(backend, boothId);
     guestSales = ops && { ops, boothId };
-    booth.setPaywall(ops ? qrisPaywall(ops, boothId) : blockedPaywall('Pemilik Dusun Bambu belum diatur di server booth.'));
+    booth.setPaywall(ops ? qrisPaywall(ops, boothId, () => state.cameraLive) : blockedPaywall('Pemilik Dusun Bambu belum diatur di server booth.'));
   } catch (error) {
     console.error('Photobooth payments unavailable', error);
     booth.setPaywall(blockedPaywall('Pembayaran tidak tersambung ke server booth. Muat ulang halaman ini.'));
